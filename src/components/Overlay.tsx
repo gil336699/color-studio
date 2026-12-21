@@ -1,0 +1,183 @@
+// The tooltip layer and in-app dialogs. Native title tooltips are slow or missing in some
+// browsers, and the Code tab blocks confirm(), so both are drawn by the app.
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+
+interface Tip {
+  text: string
+  key?: string
+  x: number
+  y: number
+  below: boolean
+}
+
+export function TooltipLayer() {
+  const [tip, setTip] = useState<Tip | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    const find = (t: EventTarget | null): HTMLElement | null => (t instanceof Element ? (t.closest('[data-tip]') as HTMLElement | null) : null)
+    const show = (el: HTMLElement, delay: number) => {
+      window.clearTimeout(timer.current)
+      const text = el.dataset.tip
+      if (!text) return
+      timer.current = window.setTimeout(() => {
+        if (!el.isConnected) return
+        const r = el.getBoundingClientRect()
+        const below = r.top < 90
+        setTip({ text, key: el.dataset.key, x: r.left + r.width / 2, y: below ? r.bottom + 8 : r.top - 8, below })
+      }, delay)
+    }
+    const hide = () => {
+      window.clearTimeout(timer.current)
+      setTip(null)
+    }
+    const over = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return
+      const el = find(e.target)
+      if (el) show(el, 450)
+      else hide()
+    }
+    const focus = (e: FocusEvent) => {
+      const el = find(e.target)
+      // Screen readers get the tip too, as the control's description.
+      if (el && el === e.target && el.dataset.tip && !el.hasAttribute('aria-description')) el.setAttribute('aria-description', el.dataset.tip)
+      if (el && (e.target as HTMLElement).matches(':focus-visible')) show(el, 150)
+    }
+    // Touch has no hover: press and hold a control to see its tip, which stays a moment after the finger lifts.
+    let held = false
+    const down = (e: PointerEvent) => {
+      hide()
+      held = false
+      if (e.pointerType !== 'touch') return
+      const el = find(e.target)
+      if (el) { show(el, 550); window.setTimeout(() => { held = true }, 560) }
+    }
+    const up = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return
+      if (held) timer.current = window.setTimeout(() => setTip(null), 2500)
+      else window.clearTimeout(timer.current)
+    }
+    document.addEventListener('pointerover', over)
+    document.addEventListener('focusin', focus)
+    document.addEventListener('focusout', hide)
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('pointerup', up)
+    document.addEventListener('pointercancel', hide)
+    document.addEventListener('keydown', hide)
+    window.addEventListener('scroll', hide, true)
+    return () => {
+      document.removeEventListener('pointerover', over)
+      document.removeEventListener('focusin', focus)
+      document.removeEventListener('focusout', hide)
+      document.removeEventListener('pointerdown', down)
+      document.removeEventListener('pointerup', up)
+      document.removeEventListener('pointercancel', hide)
+      document.removeEventListener('keydown', hide)
+      window.removeEventListener('scroll', hide, true)
+      window.clearTimeout(timer.current)
+    }
+  }, [])
+
+  if (!tip) return null
+  const w = 280
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, tip.x - w / 2))
+  return (
+    <div
+      className="tooltip"
+      role="tooltip"
+      style={{ left, width: 'max-content', maxWidth: w, top: tip.below ? tip.y : undefined, bottom: tip.below ? undefined : window.innerHeight - tip.y }}
+    >
+      {tip.text}
+      {tip.key ? <kbd>{tip.key}</kbd> : null}
+    </div>
+  )
+}
+
+/** A modal dialog that traps focus and closes on Escape. */
+export function Dialog(props: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  // Kept in a ref so a parent's new inline onClose on every render does not re-run the focus effect, which would pull
+  // focus out of a text field after each key.
+  const onCloseRef = useRef(props.onClose)
+  useLayoutEffect(() => { onCloseRef.current = props.onClose })
+  const onClose = useCallback(() => onCloseRef.current(), [])
+
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    const el = ref.current
+    const focusables = () => Array.from(el?.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') ?? []).filter((n) => !n.hasAttribute('disabled'))
+    const first = focusables()
+    // The main action (last button) takes focus, without scrolling a long dialog down to it.
+    ;(first[first.length - 1] ?? el)?.focus({ preventScroll: true })
+    if (el) el.scrollTop = 0
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        onClose()
+      } else if (e.key === 'Tab') {
+        const f = focusables()
+        if (!f.length) return
+        const i = f.indexOf(document.activeElement as HTMLElement)
+        if (e.shiftKey && i <= 0) {
+          e.preventDefault()
+          f[f.length - 1].focus()
+        } else if (!e.shiftKey && i === f.length - 1) {
+          e.preventDefault()
+          f[0].focus()
+        }
+      }
+    }
+    el?.addEventListener('keydown', key)
+    return () => {
+      el?.removeEventListener('keydown', key)
+      prev?.focus?.()
+    }
+  }, [onClose])
+
+  return (
+    <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={ref} className="dialog glass" role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1} style={props.wide ? { width: 'min(720px, 100%)' } : undefined}>
+        <h2>{props.title}</h2>
+        {props.children}
+        {props.actions ? <div className="actions">{props.actions}</div> : null}
+      </div>
+    </div>
+  )
+}
+
+export interface Confirm {
+  title: string
+  body: string
+  confirm: string
+  onConfirm: () => void
+}
+
+export function ConfirmDialog(props: { c: Confirm; onClose: () => void }) {
+  const { c, onClose } = props
+  return (
+    <Dialog
+      title={c.title}
+      onClose={onClose}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              onClose()
+              c.onConfirm()
+            }}
+          >
+            {c.confirm}
+          </button>
+        </>
+      }
+    >
+      <p>{c.body}</p>
+    </Dialog>
+  )
+}

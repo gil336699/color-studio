@@ -1,0 +1,46 @@
+import react from '@vitejs/plugin-react'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Plugin } from 'vite'
+import { defineConfig } from 'vitest/config'
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
+
+/** Writes third-party-notices.txt beside the site: the licence of every package the bundles use, and of color-engine. */
+function notices(): Plugin {
+  return {
+    name: 'third-party-notices',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      const dirs = new Set<string>()
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk') continue
+        for (const raw of Object.keys(chunk.modules)) {
+          const id = raw.replace(/^\0/, '').split('?')[0]
+          const at = id.lastIndexOf('/node_modules/')
+          if (at < 0) continue
+          const rest = id.slice(at + 14).split('/')
+          dirs.add(id.slice(0, at + 14) + (rest[0].startsWith('@') ? `${rest[0]}/${rest[1]}` : rest[0]))
+        }
+      }
+      const parts = ['Color Studio uses these open-source projects.\n', '\n----- color-engine (vendor/color-engine) -----\n\n' + readFileSync('vendor/color-engine/LICENSE', 'utf8')]
+      for (const dir of [...dirs].sort()) {
+        const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string; version: string; license?: string }
+        const file = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'license', 'LICENCE'].map((f) => join(dir, f)).find((f) => existsSync(f))
+        if (!file) this.error(`${p.name} has no licence file: add its notice by hand.`)
+        parts.push(`\n----- ${p.name} ${p.version} (${p.license ?? 'see its package'}) -----\n\n${readFileSync(file, 'utf8')}`)
+      }
+      this.emitFile({ type: 'asset', fileName: 'third-party-notices.txt', source: parts.join('') })
+    },
+  }
+}
+
+export default defineConfig({
+  // Relative asset paths, so the built site works from a GitHub Pages subfolder, another host or a custom domain.
+  base: './',
+  plugins: [react(), notices()],
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  // The 3D view's chunk is three.js's WebGL renderer (about 140 kB gzipped). It loads only when 3D is shown.
+  build: { chunkSizeWarningLimit: 600 },
+  test: { environment: 'node', exclude: ['node_modules/**', 'dist/**', 'local/**', 'vendor/**'] },
+})
