@@ -12,11 +12,11 @@
 @media (prefers-reduced-transparency: reduce) { .mode-explore .x-glass { background: var(--glass-dense); backdrop-filter: none; -webkit-backdrop-filter: none; } }
 .mode-explore [hidden] { display: none !important; }
 
-.mode-explore .x-pill { min-height: 30px; padding: 0 12px; font-size: 12.5px; }
+.mode-explore .x-pill { min-height: max(var(--target), 30px); padding: 0 12px; font-size: 12.5px; }
 .mode-explore .x-pill.on { background: var(--selected); color: var(--label); box-shadow: var(--selected-shadow); font-weight: 600; }
 
 .mode-explore .seg { display: inline-flex; background: var(--well); padding: 2px; border-radius: 999px; gap: 2px; }
-.mode-explore .seg button { background: none; padding: 0 11px; min-height: 28px; font-size: 12.5px; }
+.mode-explore .seg button { background: none; padding: 0 11px; min-height: max(var(--target), 28px); font-size: 12.5px; }
 .mode-explore .seg button.on { background: var(--selected); color: var(--label); box-shadow: var(--selected-shadow); font-weight: 600; }
 
 /* The model bar sits just under the app's top bar; the model card under it. */
@@ -38,7 +38,7 @@
 .mode-explore .x-rail-track:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 /* The thumb is set apart by a gap of the page colour, not a dark ring. */
 .mode-explore .x-rail-thumb { position: absolute; left: -7px; right: -7px; height: 6px; margin-top: -3px; border-radius: 3px; background: var(--label); box-shadow: 0 0 0 2px var(--x-gap); pointer-events: none; }
-.mode-explore .x-rail-scan { min-height: 28px; padding: 0 10px; font-size: 12px; }
+.mode-explore .x-rail-scan { min-height: max(var(--target), 28px); padding: 0 10px; font-size: 12px; }
 
 /* The dock: the look, the knife and the panels, just above the app's palette bar. */
 .mode-explore .x-dock { left: calc(var(--x-left) + (100% - var(--x-left) - var(--x-right)) / 2); transform: translateX(-50%); bottom: calc(var(--x-bottom) + 8px); max-width: calc(100% - 28px); padding: 6px; z-index: 3; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
@@ -55,7 +55,7 @@
 .mode-explore .x-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .mode-explore .x-card-title { font-size: 12px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mode-explore .x-card-title b { color: var(--label); }
-.mode-explore .x-card .seg button { padding: 0 9px; font-size: 11.5px; min-height: 28px; }
+.mode-explore .x-card .seg button { padding: 0 9px; font-size: 11.5px; min-height: max(var(--target), 28px); }
 .mode-explore .x-map2d { position: relative; width: 100%; border-radius: var(--r-group); overflow: hidden; }
 .mode-explore .x-map2d .field { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; }
 .mode-explore .x-map2d svg { position: absolute; inset: 0; display: block; overflow: visible; }
@@ -71,9 +71,9 @@
 
 /* Maps drawer */
 .mode-explore .x-drawer { right: var(--x-right); top: var(--x-top); bottom: calc(var(--x-bottom) + 8px); width: 420px; padding: 12px; z-index: 5; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
-.mode-explore .x-drawer-close { align-self: flex-end; min-height: 28px; }
+.mode-explore .x-drawer-close { align-self: flex-end; min-height: max(var(--target), 28px); }
 .mode-explore .x-tabs { display: flex; gap: 3px; background: var(--well); padding: 3px; border-radius: 999px; }
-.mode-explore .x-tabs button { flex: 1; background: none; padding: 0 6px; min-height: 28px; }
+.mode-explore .x-tabs button { flex: 1; background: none; padding: 0 6px; min-height: max(var(--target), 28px); }
 .mode-explore .x-tabs button.on { background: var(--selected); color: var(--label); box-shadow: var(--selected-shadow); font-weight: 600; }
 .mode-explore .x-drawer-body { display: flex; flex-direction: column; gap: 10px; }
 /* Two-choice switches in the maps drawer run the full width on one row. */
@@ -88,7 +88,7 @@
 .mode-explore .x-drawer-body .chips { display: flex; gap: 6px; }
 .mode-explore .x-drawer-body .chips div { flex: 1; text-align: center; font-size: 11px; color: var(--label-2); }
 .mode-explore .x-drawer-body .chips span { display: block; height: 34px; border-radius: 8px; margin-bottom: 3px; }
-.mode-explore .x-drawer-body .pill { min-height: 30px; padding: 0 12px; font-size: 12.5px; align-self: flex-start; }
+.mode-explore .x-drawer-body .pill { min-height: max(var(--target), 30px); padding: 0 12px; font-size: 12.5px; align-self: flex-start; }
 .mode-explore .x-drawer-body .pill.on { background: var(--selected); color: var(--label); box-shadow: var(--selected-shadow); font-weight: 600; }
 .mode-explore .x-drawer-body .bar { display: flex; gap: 6px; flex-wrap: wrap; }
 

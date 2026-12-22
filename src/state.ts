@@ -1,7 +1,7 @@
 // The studio's state as a pure reducer: palette, recipe, locks, view settings, undo history and the "what changed" log.
 // Everything random comes in with the action (a new seed), so the reducer is deterministic and testable.
 import type { Wall } from './lib/wall'
-import { generate, makeSwatch, normalShares, NOTE_NAMES, noteOfHue, ratioPreset, renamed, RULE_NAMES, valueOf, type Gamut, type Oklch, type RatioId, type Recipe, type Swatch, type Vision } from './engine'
+import { deltaEOK, generate, makeSwatch, normalShares, oklchToOklab, NOTE_NAMES, noteOfHue, ratioPreset, renamed, RULE_NAMES, valueOf, type Gamut, type Oklch, type RatioId, type Recipe, type Swatch, type Vision } from './engine'
 
 /** The modes (full-screen stages) and the two palette views from 0.1. */
 export type View = 'explore' | 'garden' | 'room' | 'grow' | 'previews' | 'bench'
@@ -23,7 +23,12 @@ export interface Palette {
   /** Hand changes since the recipe last made these colours (drags, picks, kept colours, a Garden child). The recipe
    *  card says so, so it never claims the rule made colours it didn't. A shuffle or a recipe change resets it. */
   readonly changes?: number
+  /** The scene that made these colours (a source and its knobs), so Undo and a reload put the scene back too. */
+  readonly scene?: SceneRef | null
 }
+
+/** Where a palette came from: a source's id and its knobs (the sun's height, the season, the temperature). */
+export interface SceneRef { readonly source: string; readonly knobs: Readonly<Record<string, number>> }
 
 /** The shares a preset gives these colours (null if the preset is unknown, so the caller falls back to equal). */
 const presetShares = (id: RatioId, colors: readonly Swatch[]): number[] | null => ratioPreset(id)?.make(colors.map((c) => c.lch)) ?? null
@@ -85,9 +90,19 @@ export type Action =
   | { type: 'squint'; on: boolean }
   | { type: 'view'; view: View }
   | { type: 'shares'; shares: readonly number[] | null; ratio: RatioId | null; at: number; text: string; group?: string }
-  | { type: 'set-palette'; colors: readonly Oklch[]; shares: readonly number[] | null; at: number; text: string; group?: string; fit?: Fit }
+  | {
+    type: 'set-palette'; colors: readonly Oklch[]; shares: readonly number[] | null; at: number; text: string; group?: string; fit?: Fit
+    /** Locked colours stay: each takes the place of the nearest new colour (keeping that colour's share). */
+    keepLocked?: boolean
+    /** The scene that made the colours, stored with them. */
+    scene?: SceneRef | null
+    /** The end of a drag: the next change starts a new undo step even if it comes quickly. */
+    close?: boolean
+  }
   | { type: 'keep'; lch: Oklch; at: number; text: string; fit?: Fit }
   | { type: 'remove'; index: number; at: number }
+  /** Forget the undo history (the first visit's opening scene is where history starts). */
+  | { type: 'clear-history' }
 
 /** Moves a colour inside a smaller gamut (the press, in CMYK mode). */
 export type Fit = (lch: Oklch) => Oklch
@@ -141,7 +156,8 @@ function settle(s: StudioState): StudioState {
 const remember = (s: StudioState): Pick<StudioState, 'past' | 'future' | 'held' | 'group'> =>
   ({ past: [snap(s), ...settle(s).past].slice(0, HISTORY), future: [], held: null, group: null })
 /** The same control again within GROUP_MS: no new undo step. */
-const grouped = (s: StudioState, key: string | undefined, at: number) => !!key && s.group?.key === key && at - s.group.at < GROUP_MS && !s.held
+/** A scene drag ("scene-<source>-<n>", one key per drag or key run) stays one step however long it pauses; it ends with close. */
+const grouped = (s: StudioState, key: string | undefined, at: number) => !!key && s.group?.key === key && (key.startsWith('scene-') || at - s.group.at < GROUP_MS) && !s.held
 /** A value-series step is labelled with its value ("Value 57"); keep the label true when the colour moves. */
 const restamp = (role: string | undefined, lch: Oklch, recipe?: Recipe, was?: Oklch): string | undefined => {
   if (!role) return role
@@ -154,6 +170,26 @@ const restamp = (role: string | undefined, lch: Oklch, recipe?: Recipe, was?: Ok
   return role
 }
 const changed = (p: Palette): number => (p.changes ?? 0) + 1
+
+/**
+ * Fit locked colours into a new list: each locked colour takes the place of the nearest new colour (OKLab distance),
+ * keeping that place's share; locked colours with no place left are added at the end with an average share.
+ */
+export function keepLocked(list: readonly Oklch[], shares: readonly number[] | null, old: Palette): { list: Oklch[]; shares: number[] | null; fixed: (Swatch | null)[] } {
+  const out = [...list]
+  const fixed: (Swatch | null)[] = list.map(() => null)
+  let sh = shares ? [...shares] : null
+  old.colors.forEach((c, i) => {
+    if (!old.locked[i]) return
+    let bi = -1, bd = Infinity
+    out.forEach((lch, j) => { if (fixed[j]) return; const d = deltaEOK(oklchToOklab(lch), oklchToOklab(c.lch)); if (d < bd) { bd = d; bi = j } })
+    if (bi >= 0) { out[bi] = c.lch; fixed[bi] = c; return }
+    if (out.length >= MAX_COLORS) return
+    out.push(c.lch); fixed.push(c)
+    if (sh) { const avg = 1 / out.length; sh = [...sh.map((v) => v * (1 - avg)), avg] }
+  })
+  return { list: out, shares: sh, fixed }
+}
 
 /** Keep a dragged colour inside the gamut: chroma stops at the wall for its lightness and hue. */
 export function clampToWall(lch: Oklch, wall: Pick<Wall, 'cMax'>): { lch: Oklch; atWall: boolean } {
@@ -269,24 +305,29 @@ export function reducer(s: StudioState, a: Action): StudioState {
       if (sameShares(palette, s.palette) && palette.ratio === (s.palette.ratio ?? null)) return { ...s, group }
       return { ...s, ...remember(s), group, palette, log: logged(s, a.text, a.at) }
     }
+    case 'clear-history':
+      return { ...s, past: [], future: [], log: [], held: null, group: null }
     case 'set-palette': {
       // A mode hands over a whole palette (a Garden child, a wheel scheme, colours levelled to one value).
       const list = a.colors.slice(0, MAX_COLORS)
       if (list.length < 2) return { ...s, log: logged(s, 'A palette needs at least two colours', a.at) }
-      const made = list.map((lch) => makeSwatch(a.fit ? a.fit(lch) : lch, s.gamut))
-      const colors = renamed(made, made.map(() => null))
+      const kept = a.keepLocked ? keepLocked(list, a.shares, s.palette) : { list, shares: a.shares, fixed: list.map(() => null) }
+      const made = kept.list.map((lch, j) => kept.fixed[j] ?? makeSwatch(a.fit ? a.fit(lch) : lch, s.gamut))
+      const colors = renamed(made, kept.fixed)
       // Shares follow the colours that fit: a longer list than MAX_COLORS drops the extra shares and rescales the rest.
-      const sh = a.shares && a.shares.length >= colors.length ? a.shares.slice(0, colors.length) : null
+      const sh = kept.shares && kept.shares.length >= colors.length ? kept.shares.slice(0, colors.length) : null
       const palette: Palette = {
-        colors, locked: colors.map(() => false), recipe: countTo(s.palette.recipe, colors.length), name: s.palette.name, changes: s.palette.changes ?? 0,
+        colors, locked: kept.fixed.map((f) => !!f), recipe: countTo(s.palette.recipe, colors.length), name: s.palette.name, changes: s.palette.changes ?? 0,
+        scene: a.scene === undefined ? s.palette.scene ?? null : a.scene,
         // No shares given: the user's shares stay when the count does (a preset is re-applied to the new colours).
         ...(sh ? { shares: normalShares(sh), ratio: null } : carryShares(colors, s.palette)),
       }
-      const group = a.group ? { key: a.group, at: a.at } : null
+      const group = a.group && !a.close ? { key: a.group, at: a.at } : null
       const selected = Math.min(s.selected, colors.length - 1)
       if (grouped(s, a.group, a.at)) return { ...s, palette, group, selected, log: relogged(s, a.text, a.at) }
-      // The same palette again (a second tap on the same spot): no new undo step.
-      if (sameColors(palette, s.palette) && sameShares(palette, s.palette)) return { ...s, group }
+      // The same palette again (a second tap on the same spot): no new undo step, but the scene still follows.
+      // A closed group stays closed: a late echo of the same colours must not reopen it and swallow the next drag.
+      if (sameColors(palette, s.palette) && sameShares(palette, s.palette)) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null } }
       return { ...s, ...remember(s), group, palette: { ...palette, changes: changed(s.palette) }, selected, log: logged(s, a.text, a.at) }
     }
     case 'keep': {

@@ -1,0 +1,63 @@
+// The contract between the frame and its sources. A source is a law of nature with one knob (the sun's height, the
+// season, the temperature) drawn full screen; it hands the frame a palette (colours with shares) whenever the knob moves.
+// Sources are plain TypeScript that draw into the element they are given, like the modes, so other apps can host them.
+import type { Oklch } from '../engine'
+
+/** A palette as sources and variations see it: colours and each colour's share of the picture (adding up to 1). */
+export interface Pal { readonly colors: readonly Oklch[]; readonly shares: readonly number[] }
+
+/** What a hold explains: a title, a small chart (trusted SVG written by us) and one or two sentences. */
+export interface Why { readonly title: string; readonly svg: string; readonly text: string }
+
+/** A source's knobs as plain numbers, saved with each palette so Undo and a reload put the scene back. */
+export type Scene = Readonly<Record<string, number>>
+
+export interface Source {
+  readonly id: string
+  readonly name: string
+  /** One line shown on arrival: what to touch. */
+  readonly hint: string
+  mount(host: HTMLElement, frame: Frame): void
+  show(on: boolean): void
+  resize(): void
+  /** Space: a new scene from the same source. A source without it (Picture) lets the frame run the generator. */
+  renew?(): void
+  /** Hold at (x, y), in window pixels: the picture and sentence that explain what is there. */
+  why(x: number, y: number): Why | null
+  /** A natural gradient from this scene (top to bottom), if it has one. */
+  gradient(): Oklch[] | null
+  /** "Say what you want": set the scene for a word (dusk, autumn, candle); returns a line to show, or null. */
+  tune?(word: string): string | null
+  /** The knobs now. */
+  scene?(): Scene
+  /** Put the knobs back (Undo, a reload) without handing the frame a new palette. */
+  restore?(scene: Scene): void
+  /** The one knob, for the keyboard and screen readers: its name, value, range, the value in words, and where it is on
+   *  screen (so "why" can open there). A source with no knob (Picture) leaves this out. */
+  knob?(): Knob
+  /** Turn the knob one step with the keyboard (big: Shift held). Steps in a row become one undo step. */
+  step?(dir: -1 | 1, big: boolean): void
+  /** Draw the picture now, in the caller's task (a WebGL canvas can only be copied before the browser clears it). */
+  drawNow?(): void
+  /** True while the scene behind the glass is light (for the palette on screen), so dark mode can make the glass dense enough to read. */
+  light?(shown: Pal): boolean
+  destroy?(): void
+}
+
+export interface Knob { readonly label: string; readonly value: number; readonly min: number; readonly max: number; readonly text: string; readonly at: readonly [number, number] }
+
+export interface Frame {
+  /** A new palette from the scene. `quiet` while a knob is still moving: the whole drag becomes one undo step. */
+  setPalette(p: Pal, quiet?: boolean): void
+  /** One line that fades: what just happened, named after it happened. */
+  whisper(text: string): void
+  /** The palette on screen now. */
+  readonly palette: Pal
+  /** Called with the palette on screen (a hovered variation shows as a preview, then reverts). */
+  /** Hear every palette shown (a preview too). Returns a function that stops listening. */
+  listen(fn: (p: Pal, preview: boolean) => void): () => void
+  /** The user asked for less motion. */
+  readonly reduced: boolean
+  /** True from the moment a hold opens its bubble until the finger lifts: letting go then must not act. */
+  readonly holding: boolean
+}

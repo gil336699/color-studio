@@ -27,7 +27,7 @@ export const info: ModeInfo = {
 <ul><li><b>Pick a pattern</b> (N). Each maps its structure to the palette: a field, a line, a branching tree, strokes or pebbles.</li>
 <li><b>Shares first.</b> Every pattern tries to give each colour its share from the share bar. Real, under the bar, shows what each colour really covers.</li>
 <li><b>Tap or drag</b> on the picture to seed it (or press A).</li>
-<li><b>Squint</b> shows values only: do figure and ground still separate? <b>See as</b> shows which colours a colour-blind viewer may confuse.</li></ul>
+<li>Tap <b>Reads in grey</b> under the strip to see values only: do figure and ground still separate? Tap <b>Red–green safe</b> to see which colours a colour-blind viewer may confuse.</li></ul>
 <p>60 · 30 · 10 and the golden split are designers\u2019 traditions, not lab findings.</p>`,
   keys: [
     ['N', 'Next pattern'],

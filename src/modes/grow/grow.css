@@ -20,7 +20,7 @@
 }
 
 .mode-grow .g-pill {
-  display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 32px; padding: 6px 14px; border: 0; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: max(var(--target), 32px); padding: 6px 14px; border: 0; border-radius: 999px;
   background: var(--well); color: inherit; font: 500 13px/1.2 var(--font); white-space: nowrap; cursor: pointer;
 }
 .mode-grow .g-pill:hover:not(:disabled) { background: rgba(118, 118, 128, .24); }
@@ -50,13 +50,13 @@
 .mode-grow .g-patterns::-webkit-scrollbar { display: none; }
 .mode-grow .g-tools { display: flex; gap: 4px 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
 .mode-grow .g-presets, .mode-grow .g-actions { display: flex; gap: 4px; flex-wrap: wrap; }
-.mode-grow .g-presets .g-pill { min-height: 28px; padding: 4px 11px; font-size: 12px; }
+.mode-grow .g-presets .g-pill { min-height: max(var(--target), 28px); padding: 4px 11px; font-size: 12px; }
 
 @media (max-width: 760px) {
   /* Phones: every control row is one line that scrolls inside its panel, so the picture keeps most of the screen. */
   .mode-grow .g-look { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; border-radius: 999px; padding: 4px; }
   .mode-grow .g-look::-webkit-scrollbar, .mode-grow .g-presets::-webkit-scrollbar { display: none; }
-  .mode-grow .g-pill { min-height: 32px; padding: 5px 12px; font-size: 13px; }
+  .mode-grow .g-pill { min-height: max(var(--target), 32px); padding: 5px 12px; font-size: 13px; }
   .mode-grow .g-dock { left: 0; right: 0; transform: none; width: auto; max-width: none; padding: 6px 8px; gap: 5px; border-radius: 18px; }
   .mode-grow .g-caption { font-size: 11.5px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .mode-grow .g-caption .hint, .mode-grow .g-note { display: none; }

@@ -75,7 +75,7 @@ export function rgbAt(model: ModelId, [x, y, z]: V3): Rgb {
 export const inside = (c: Rgb) => Math.min(c[0], c[1], c[2], 1 - c[0], 1 - c[1], 1 - c[2])
 
 export const MODELS: { id: ModelId; label: string; title: string; text: string; labels: [string, V3][] }[] = [
-  { id: 'rgb', label: 'RGB', title: 'RGB cube: three lights', text: 'How screens make colour. The cube stands on its black corner, so the greys run up the middle. Equal RGB steps are not equal steps of lightness: press Squint.',
+  { id: 'rgb', label: 'RGB', title: 'RGB cube: three lights', text: 'How screens make colour. The cube stands on its black corner, so the greys run up the middle. Equal RGB steps are not equal steps of lightness: press S, or tap Reads in grey, to see it.',
     labels: [['White', [0, 1.14, 0]], ['Black', [0, -1.14, 0]], ['Red', polar(0, 1.08, -0.33)], ['Green', polar(120, 1.08, -0.33)], ['Blue', polar(240, 1.08, -0.33)]] },
   { id: 'cmy', label: 'CMY', title: 'CMY cube: inks take light away', text: 'The same cube upside down: no ink is white, all three inks make the dark top. Presses add black (K) because three inks make a dark brown, not black.',
     labels: [['No ink', [0, -1.14, 0]], ['All inks', [0, 1.14, 0]], ['Cyan', polar(180, 1.08, -0.33)], ['Magenta', polar(300, 1.08, -0.33)], ['Yellow', polar(60, 1.08, -0.33)]] },

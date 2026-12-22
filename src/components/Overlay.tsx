@@ -123,8 +123,9 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
     const el = ref.current
     const focusables = () => Array.from(el?.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') ?? []).filter((n) => !n.hasAttribute('disabled'))
     const first = focusables()
-    // The main action (last button) takes focus, without scrolling a long dialog down to it.
-    ;(first[first.length - 1] ?? el)?.focus({ preventScroll: true })
+    // The main action takes focus, without scrolling a long dialog down to it; with no actions, Done at the top does.
+    const main = el?.querySelector<HTMLElement>('.actions button:last-child') ?? el?.querySelector<HTMLElement>('.dialog-done')
+    ;(main ?? first[first.length - 1] ?? el)?.focus({ preventScroll: true })
     if (el) el.scrollTop = 0
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -153,7 +154,10 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
   return (
     <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} className="dialog glass" role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1} style={props.wide ? { width: 'min(720px, 100%)' } : undefined}>
-        <h2>{props.title}</h2>
+        <div className="dialog-head">
+          <h2>{props.title}</h2>
+          <button type="button" className="dialog-done" onClick={onClose} data-tip="Close" data-key="Esc">Done</button>
+        </div>
         {props.children}
         {props.actions ? <div className="actions">{props.actions}</div> : null}
       </div>

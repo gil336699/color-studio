@@ -132,11 +132,13 @@ function Grid({ colors, look, gamut, onPick }: Props) {
           <tr key={j}>
             {list.map((fg, i) => {
               const r = contrastRatio(rgb(fg), rgb(bg))
+              // Rounded down, never up: 4.49 shows as 4.4, so the number and the pass/fail mark always agree.
+              const shown = (Math.floor(r * 10) / 10).toFixed(1)
               return (
-                <td key={i} style={{ background: cssOf(bg, look, gamut), color: cssOf(fg, look, gamut) }} data-tip={`${fg.name} on ${bg.name}: ${r.toFixed(2)} : 1. ${r >= 7 ? 'Passes AAA.' : r >= 4.5 ? 'Passes AA for body text.' : r >= 3 ? 'Large text and UI parts only.' : 'Too low for text.'}`}
-                  tabIndex={0} role="button" aria-label={`${fg.name} on ${bg.name}: ${r.toFixed(1)} to 1. Select ${fg.name}.`}
+                <td key={i} style={{ background: cssOf(bg, look, gamut), color: cssOf(fg, look, gamut) }} data-tip={`${fg.name} on ${bg.name}: ${(Math.floor(r * 100) / 100).toFixed(2)} : 1. ${r >= 7 ? 'Passes AAA.' : r >= 4.5 ? 'Passes AA for body text.' : r >= 3 ? 'Large text and UI parts only.' : 'Too low for text.'}`}
+                  tabIndex={0} role="button" aria-label={`${fg.name} on ${bg.name}: ${shown} to 1. Select ${fg.name}.`}
                   onClick={() => onPick(i)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onPick(i) } }}>
-                  {i === j ? '' : <><b>Aa</b><small>{r >= 4.5 ? r.toFixed(1) : r >= 3 ? `${r.toFixed(1)} L` : '✕'}</small></>}
+                  {i === j ? '' : <><b>Aa</b><small>{r >= 4.5 ? shown : r >= 3 ? `${shown} L` : '✕'}</small></>}
                 </td>
               )
             })}
@@ -149,7 +151,7 @@ function Grid({ colors, look, gamut, onPick }: Props) {
 
 function Print({ colors, look, gamut, print }: Props) {
   if (!print) {
-    return <div className="print-empty">Choose <b>Made for → Print</b> in the top bar to see each colour as ink percentages and which ones a press cannot print.</div>
+    return <div className="print-empty">In <b>Make</b>, choose <b>For print</b> to see each colour as ink percentages and which ones a press cannot print.</div>
   }
   return (
     <div className="print-list">
@@ -180,7 +182,7 @@ export function Previews(props: Props) {
       <Tile title="Chart" note="Bars and lines in palette order."><Chart {...props} /></Tile>
       <Tile title="Pattern" note="89 seeds on the golden-angle spiral."><Pattern {...props} /></Tile>
       <Tile title="Contrast grid" note={props.colors.length > 7 ? 'The first 7 colours as text on each other; L = large text only.' : 'Every colour as text on every other; L = large text only.'}><Grid {...props} /></Tile>
-      <Tile title="Print" note={props.print ? `Inks for ${props.print.profile}.` : 'Made for → Print shows inks.'}><Print {...props} /></Tile>
+      <Tile title="Print" note={props.print ? `Inks for ${props.print.profile}.` : 'Make → For print shows inks.'}><Print {...props} /></Tile>
     </div>
   )
 }

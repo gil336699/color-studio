@@ -1,0 +1,200 @@
+// The dock at the bottom of every screen: one quiet glass panel with the palette strip as its hero. Above the strip,
+// six named variations (hover or press and hold to preview, click to keep; the name is the lesson); under it, the
+// gradient and three checks, each a button that explains itself. The whisper floats above the panel and says what just
+// happened. The strip is the one constant: it shows the same palette whatever is on stage.
+import { Fragment, useRef, useState } from 'react'
+import { spanAt, TAP_SLOP } from '../lib/strip-hit'
+import { moveBorder, roundShares, sharesLabel, valueOf, type Gamut, type Oklch, type Swatch } from '../engine'
+import { cssOf, type Look } from '../views/raster'
+import { css } from '../modes/shared/kit'
+import type { Pal } from '../frame/types'
+
+export interface Offer { readonly id: string; readonly name: string; readonly lesson: string; readonly pal: Pal }
+export interface Check {
+  readonly id: string
+  readonly label: string
+  /** A shorter name for phones (the full one is still read out). */
+  short?: string
+  readonly ok: boolean
+  /** The measured value and what it means. */
+  readonly tip: string
+  /** A variation that makes this check pass, if one does. */
+  readonly fix?: Offer
+}
+
+const HOLD_MS = 450
+
+export function Dock(props: {
+  colors: readonly Swatch[]
+  shares: readonly number[]
+  locked: readonly boolean[]
+  previewing: string | null
+  open: number
+  selected: number
+  look: Look
+  gamut: Gamut
+  gradient: readonly Oklch[] | null
+  gradientTip: string
+  offers: readonly Offer[]
+  showVariations: boolean
+  checks: readonly Check[]
+  /** Checks whose view is on (grey, colour-blind): their buttons show pressed. */
+  showing: Readonly<Record<string, boolean>>
+  whisper: string | null
+  onPreview: (offer: Offer | null) => void
+  onKeep: (offer: Offer) => void
+  onShares: (shares: readonly number[], text: string, group: string) => void
+  onOpen: (i: number) => void
+  onExplain: (check: Check) => void
+  onGradient: () => void
+}) {
+  const row = useRef<HTMLDivElement>(null)
+  // After a click keeps a variation, the button under the pointer is a new one: it waits until the pointer leaves the row
+  // before it previews, so the palette just kept is what the strip shows.
+  const hush = useRef(false)
+  // Touch has no hover: press and hold previews (and shows the tip); letting go of a hold does not keep.
+  const press = useRef<{ timer: number; long: boolean } | null>(null)
+  const [dragging, setDragging] = useState(-1)
+  const { colors, shares } = props
+  const pct = roundShares(shares)
+  const before = (i: number, v: readonly number[]) => v.slice(0, i).reduce((a, b) => a + b, 0)
+  const previewing = props.previewing !== null
+
+  // A seam moves area between its two neighbours only, as in 0.2's palette row.
+  const dragSeam = (i: number, e: React.PointerEvent<HTMLElement>) => {
+    const box = row.current
+    const a = box?.querySelector<HTMLElement>(`[data-i="${i}"]`), b = box?.querySelector<HTMLElement>(`[data-i="${i + 1}"]`)
+    if (!a || !b || previewing) return
+    e.preventDefault()
+    e.stopPropagation()
+    const target = e.currentTarget
+    target.setPointerCapture(e.pointerId)
+    setDragging(i)
+    let now = [...shares]
+    const x0 = a.getBoundingClientRect().left, w = Math.max(1, b.getBoundingClientRect().right - x0)
+    const cum = before(i, now), pair = (now[i] ?? 0) + (now[i + 1] ?? 0)
+    const sx = e.clientX, sy = e.clientY
+    let moved = false
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < TAP_SLOP) return
+      moved = true
+      const t = Math.min(1, Math.max(0, (ev.clientX - x0) / w))
+      now = moveBorder(now, i, cum + pair * t)
+      props.onShares(now, `Shares ${sharesLabel(now)}`, `border-${i}`)
+    }
+    const up = (ev: PointerEvent) => {
+      setDragging(-1); target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up)
+      // A tap that never moved was meant for the colour under the finger, not the seam.
+      if (!moved && ev.type === 'pointerup') {
+        const segs = [...(box?.querySelectorAll<HTMLElement>('.f-seg') ?? [])]
+        const j = spanAt(segs.map((el) => el.getBoundingClientRect()), ev.clientX)
+        if (j >= 0) props.onOpen(props.open === j ? -1 : j)
+      }
+    }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', up)
+    target.addEventListener('pointercancel', up)
+  }
+  const nudge = (i: number, step: number) => {
+    const next = moveBorder(shares, i, before(i + 1, shares) + step)
+    props.onShares(next, `Shares ${sharesLabel(next)}`, `border-${i}`)
+  }
+  const grad = props.gradient && props.gradient.length > 1 ? props.gradient : null
+  const endPress = () => {
+    const p = press.current
+    if (!p) return
+    clearTimeout(p.timer)
+    if (p.long) props.onPreview(null)
+  }
+
+  return (
+    <div className="f-dock">
+      <div className={props.whisper ? 'f-whisper show' : 'f-whisper'} role="status" aria-live="polite">{props.whisper ?? ''}</div>
+
+      <div className="f-panel glass">
+        {props.showVariations ? (
+          <div className="f-vars" role="group" aria-label="Variations: hover or press and hold to preview, click to keep" onPointerLeave={() => { hush.current = false }}>
+            {props.offers.map((o, idx) => {
+              const tot = o.pal.shares.reduce((a, b) => a + b, 0) || 1
+              // Keyed by place, not by name: after a keep the focused button stays focused (its contents change).
+              return (
+                <button key={idx} type="button" className={props.previewing === o.id ? 'f-var on' : 'f-var'} data-tip={o.lesson}
+                  onPointerEnter={(e) => { if (e.pointerType !== 'touch' && !hush.current) props.onPreview(o) }}
+                  onPointerLeave={(e) => { if (e.pointerType !== 'touch') props.onPreview(null) }}
+                  onPointerDown={(e) => {
+                    if (e.pointerType !== 'touch') return
+                    const p = { timer: 0, long: false }
+                    p.timer = window.setTimeout(() => { p.long = true; props.onPreview(o) }, HOLD_MS)
+                    press.current = p
+                  }}
+                  onPointerUp={endPress} onPointerCancel={endPress}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) props.onPreview(o) }} onBlur={() => props.onPreview(null)}
+                  onClick={() => {
+                    const p = press.current
+                    press.current = null
+                    if (p?.long) return
+                    hush.current = true
+                    props.onKeep(o)
+                  }}>
+                  <span className="f-mini" aria-hidden="true">
+                    {o.pal.colors.map((c, i) => <i key={i} style={{ background: css(c, props.gamut), flexGrow: Math.max(0.06, (o.pal.shares[i] ?? 0) / tot) }} />)}
+                  </span>
+                  <span className="f-var-name">{o.name}</span>
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+
+        <div className={previewing ? 'f-strip f-previewing' : 'f-strip'} ref={row} role="group"
+          aria-label={previewing ? `Previewing ${props.offers.find((o) => o.id === props.previewing)?.name ?? 'a variation'}. Click it to keep.` : 'Your palette. Each colour is as wide as its share of the picture.'}>
+          {colors.map((s, i) => (
+            <Fragment key={i}>
+              {i > 0 ? (
+                <span className={dragging === i - 1 ? 'f-seam dragging' : 'f-seam'} role="slider" tabIndex={previewing ? -1 : 0}
+                  aria-label={`Share between ${colors[i - 1]?.name ?? `colour ${i}`} and ${s.name}`}
+                  aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(before(i, shares) * 100)} aria-valuetext={`${pct[i - 1] ?? 0} and ${pct[i] ?? 0} percent`}
+                  data-tip="Drag to give one neighbour more of the picture. Arrow keys move it 1 %."
+                  onPointerDown={(e) => dragSeam(i - 1, e)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); nudge(i - 1, -0.01) }
+                    else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); nudge(i - 1, 0.01) }
+                  }} />
+              ) : null}
+              <button type="button" data-i={i} className={`f-seg${props.open === i ? ' open' : ''}${props.locked[i] ? ' locked' : ''}`}
+                style={{ flexGrow: Math.max(0.035, shares[i] ?? 0), background: cssOf(s, props.look, props.gamut) }}
+                aria-label={`${s.name}, ${s.hex.toUpperCase()}, ${pct[i] ?? 0} percent${props.locked[i] ? ', locked' : ''}. Open its card.`}
+                aria-expanded={props.open === i} aria-current={props.selected === i ? 'true' : undefined}
+                data-tip={`${s.name} · ${s.hex.toUpperCase()} · value ${Math.round(valueOf(s.lch))} · ${pct[i] ?? 0} %${props.locked[i] ? ' · locked' : ''}`}
+                onClick={() => props.onOpen(props.open === i ? -1 : i)} />
+            </Fragment>
+          ))}
+        </div>
+
+        {grad ? (
+          <button type="button" className="f-grad" aria-label="The gradient. Open Make to take it out." data-tip={`${props.gradientTip} Click to take it out in Make.`}
+            style={{ background: `linear-gradient(90deg in oklab, ${grad.map((c) => css(c, props.gamut)).join(', ')})` }} onClick={props.onGradient} />
+        ) : null}
+
+        <div className="f-checks" role="group" aria-label="Checks">
+          {props.checks.map((c) => (
+            <span key={c.id} className={c.ok ? 'f-check-row ok' : 'f-check-row weak'}>
+              {/* A shape and a word, not colour alone: ✓ passes, ! needs a look. The button says why. */}
+              <button type="button" className={props.showing[c.id] ? 'f-check on' : 'f-check'} aria-label={`${c.label}: ${c.ok ? 'passes' : 'weak'}.${c.id in props.showing ? ' Show it.' : ' Tell me why.'}`}
+                aria-pressed={c.id in props.showing ? !!props.showing[c.id] : undefined} data-tip={c.tip} onClick={() => props.onExplain(c)}>
+                <i aria-hidden="true">{c.ok ? '✓' : '!'}</i>{c.short ? <><span className="f-long">{c.label}</span><span className="f-short" aria-hidden="true">{c.short}</span></> : c.label}
+              </button>
+              {!c.ok && c.fix ? (
+                <button type="button" className="f-fix" data-tip={`${c.fix.name}: ${c.fix.lesson}`} aria-label={`Fix ${c.label} with ${c.fix.name}`}
+                  onPointerEnter={(e) => { if (e.pointerType !== 'touch' && c.fix) props.onPreview(c.fix) }} onPointerLeave={(e) => { if (e.pointerType !== 'touch') props.onPreview(null) }}
+                  onFocus={(e) => { if (c.fix && e.currentTarget.matches(':focus-visible')) props.onPreview(c.fix) }} onBlur={() => props.onPreview(null)}
+                  onClick={() => c.fix && props.onKeep(c.fix)}>Fix</button>
+              ) : null}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}

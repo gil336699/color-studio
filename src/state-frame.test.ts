@@ -1,0 +1,105 @@
+// The reducer's 0.3 frame actions: scenes that hand over whole palettes, locks that survive them, one undo step
+// per drag, and a clean start.
+import { describe, expect, it } from 'vitest'
+import { GROUP_MS, initialState, keepLocked, reducer, type StudioState } from './state'
+import type { Oklch } from './engine'
+
+const A: Oklch[] = [{ l: 0.92, c: 0.03, h: 90 }, { l: 0.7, c: 0.1, h: 60 }, { l: 0.5, c: 0.12, h: 30 }, { l: 0.3, c: 0.05, h: 260 }]
+const B: Oklch[] = [{ l: 0.88, c: 0.05, h: 200 }, { l: 0.66, c: 0.09, h: 220 }, { l: 0.48, c: 0.1, h: 240 }, { l: 0.28, c: 0.06, h: 280 }]
+const SH = [0.4, 0.3, 0.2, 0.1]
+const scene = (az: number) => ({ source: 'sky', knobs: { el: 4, az } })
+const set = (s: StudioState, colors: Oklch[], at: number, extra: Record<string, unknown> = {}) =>
+  reducer(s, { type: 'set-palette', colors, shares: SH, at, text: 'Sky', ...extra })
+
+describe('scenes', () => {
+  it('a drag (quiet emissions, then a closing one) is one undo step, and undo restores the scene', () => {
+    let s = set(initialState(), A, 1, { scene: scene(0), close: true })
+    const before = s.palette.colors.map((c) => c.hex)
+    const pastBefore = s.past.length
+    for (let i = 1; i <= 8; i++) s = set(s, i % 2 ? B : A, 2 + i * 0.01, { group: 'scene-sky', scene: scene(i) })
+    s = set(s, B, 2.2, { group: 'scene-sky', scene: scene(9), close: true })
+    expect(s.past.length).toBe(pastBefore + 1)
+    expect(s.group).toBeNull()
+    expect(s.palette.scene).toEqual(scene(9))
+    s = reducer(s, { type: 'undo', at: 3 })
+    expect(s.palette.colors.map((c) => c.hex)).toEqual(before)
+    expect(s.palette.scene).toEqual(scene(0))
+  })
+  it('a closed step does not swallow the next drag', () => {
+    let s = set(initialState(), A, 1, { close: true })
+    s = set(s, B, 2, { group: 'scene-sky', close: true })
+    const n = s.past.length
+    s = set(s, A, 2.1, { group: 'scene-sky' })
+    expect(s.past.length).toBe(n + 1)
+  })
+  it('a drag that pauses longer than the grouping time is still one undo step', () => {
+    let s = set(initialState(), A, 1000, { close: true })
+    const n = s.past.length
+    s = set(s, B, 2000, { group: 'scene-sky-3', scene: scene(1) })
+    s = set(s, A, 2000 + GROUP_MS * 4, { group: 'scene-sky-3', scene: scene(2) })
+    s = set(s, B, 2000 + GROUP_MS * 9, { group: 'scene-sky-3', scene: scene(3), close: true })
+    expect(s.past.length).toBe(n + 1)
+  })
+  it('a late quiet echo of the same colours does not reopen a closed drag', () => {
+    let s = set(initialState(), A, 1, { close: true })
+    s = set(s, B, 2, { group: 'scene-sky-4', close: true })
+    s = set(s, B, 2.05, { group: 'scene-sky-4' })
+    expect(s.group).toBeNull()
+    const n = s.past.length
+    s = set(s, A, 2.1, { group: 'scene-sky-4' })
+    expect(s.past.length).toBe(n + 1)
+  })
+  it('the same colours again update the scene without a new undo step', () => {
+    let s = set(initialState(), A, 1, { scene: scene(1), close: true })
+    const n = s.past.length
+    s = set(s, A, 2, { scene: scene(2), close: true })
+    expect(s.past.length).toBe(n)
+    expect(s.palette.scene).toEqual(scene(2))
+  })
+  it('a palette from a rule clears the scene; leaving scene out keeps it', () => {
+    let s = set(initialState(), A, 1, { scene: scene(1), close: true })
+    s = set(s, B, 2, { close: true })
+    expect(s.palette.scene).toEqual(scene(1))
+    s = set(s, A, 3, { scene: null, close: true })
+    expect(s.palette.scene).toBeNull()
+  })
+})
+
+describe('locks survive a new scene', () => {
+  it('a locked colour replaces the nearest new colour and stays locked', () => {
+    let s = set(initialState(), A, 1, { close: true })
+    s = reducer(s, { type: 'lock', index: 2, at: 2 })
+    const kept = s.palette.colors[2]!
+    s = set(s, B, 3, { keepLocked: true, close: true })
+    const at = s.palette.colors.findIndex((c) => c.hex === kept.hex)
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(s.palette.locked[at]).toBe(true)
+    expect(s.palette.locked.filter(Boolean)).toHaveLength(1)
+    expect(s.palette.colors).toHaveLength(4)
+    expect(s.palette.colors[at]!.name).toBe(kept.name)
+  })
+  it('keepLocked swaps the closest colour, not the first', () => {
+    const s = reducer(set(initialState(), A, 1, { close: true }), { type: 'lock', index: 3, at: 2 })
+    const out = keepLocked(B, SH, s.palette)
+    expect(out.fixed.findIndex((f) => f !== null)).toBe(3)
+    expect(out.list[3]).toEqual(s.palette.colors[3]!.lch)
+    expect(out.shares).toEqual(SH)
+  })
+  it('without keepLocked, a new palette replaces everything', () => {
+    let s = reducer(set(initialState(), A, 1, { close: true }), { type: 'lock', index: 0, at: 2 })
+    s = set(s, B, 3, { close: true })
+    expect(s.palette.locked.some(Boolean)).toBe(false)
+  })
+})
+
+describe('clear-history', () => {
+  it('a first visit starts with nothing to undo', () => {
+    let s = set(initialState(), A, 1, { close: true })
+    s = set(s, B, 2, { close: true })
+    s = reducer(s, { type: 'clear-history' })
+    expect(s.past).toHaveLength(0)
+    expect(s.future).toHaveLength(0)
+    expect(s.log).toHaveLength(0)
+    expect(s.palette.colors).toHaveLength(4)
+  })
+})
