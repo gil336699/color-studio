@@ -71,7 +71,7 @@ export function ExportDialog(props: { palette: ExportPalette; gradient: Gradient
     </>}>
       <label className="field export-name">
         <span className="flabel">Palette name</span>
-        <input type="text" value={typed} maxLength={80} placeholder="Untitled palette" onChange={(e) => props.onRename(e.target.value)} data-tip="Goes in every file and its file name" />
+        <input type="text" value={typed} maxLength={80} placeholder="Untitled palette" onFocus={(e) => e.currentTarget.select()} onChange={(e) => props.onRename(e.target.value)} data-tip="Goes in every file and its file name" />
       </label>
       <div className="export">
         <div className="formats" role="radiogroup" aria-label="Format" onKeyDown={(e) => arrowTo(e, (i) => { const x = FORMATS[i]; if (x) setFmt(x.id) })}>

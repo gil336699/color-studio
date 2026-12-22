@@ -104,14 +104,14 @@ export function GradientTile(props: { colors: readonly Swatch[]; look: Look; gam
             <title>From above</title>
             <circle cx="60" cy="60" r="52" fill="none" stroke={ink} strokeOpacity=".12" />
             <path d="M56 60 H64 M60 56 V64" stroke={ink} strokeOpacity=".5" />
-            <text x="66" y="57" fontSize="8" fill={ink} fillOpacity=".6">grey</text>
+            <text x="66" y="57" fontSize="9.5" fill={ink} fillOpacity=".75">grey</text>
             {MIX_ORDER.map((s) => <polyline key={s} points={line(paths[s].map(top))} fill="none" stroke={ink} strokeOpacity={settings.space === s ? 1 : 0.45} strokeWidth={settings.space === s ? 1.6 : 0.9} strokeDasharray={DASH[s]} />)}
             {ordered.map((sw, i) => { const [x, y] = top(sw.lch); return <circle key={i} cx={x} cy={y} r="4" fill={cssOf(sw, look, gamut)} stroke="#fff" strokeWidth="1.2" /> })}
             <text x="2" y="118" fontSize="8.5" fill={ink} fillOpacity=".75">From above</text>
           </svg>
           <svg viewBox="0 0 170 120" role="img" aria-label="Value along each gradient, light at the top">
             <title>Value along the way</title>
-            {[vLo, (vLo + vHi) / 2, vHi].map((v) => { const y = along(0, 2, v)[1]; return <g key={v}><line x1="20" x2="164" y1={y} y2={y} stroke={ink} strokeOpacity=".1" /><text x="17" y={y + 2.8} fontSize="8" textAnchor="end" fill={ink} fillOpacity=".6">{Math.round(v)}</text></g> })}
+            {[vLo, (vLo + vHi) / 2, vHi].map((v) => { const y = along(0, 2, v)[1]; return <g key={v}><line x1="20" x2="164" y1={y} y2={y} stroke={ink} strokeOpacity=".1" /><text x="17" y={y + 3} fontSize="9" textAnchor="end" fill={ink} fillOpacity=".75">{Math.round(v)}</text></g> })}
             {MIX_ORDER.map((s) => { const pts = paths[s]; return <polyline key={s} points={line(pts.map((p, i) => along(i, pts.length, valueOf(p))))} fill="none" stroke={ink} strokeOpacity={settings.space === s ? 1 : 0.45} strokeWidth={settings.space === s ? 1.6 : 0.9} strokeDasharray={DASH[s]} /> })}
             {ordered.map((sw, i) => { const [x, y] = along(i, ordered.length, valueOf(sw.lch)); return <circle key={i} cx={x} cy={y} r="3.4" fill={cssOf(sw, look, gamut)} stroke="#fff" strokeWidth="1.2" /> })}
             <text x="20" y="118" fontSize="8.5" fill={ink} fillOpacity=".75">Value along the way</text>

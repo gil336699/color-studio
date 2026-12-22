@@ -6,7 +6,7 @@ import { defineConfig } from 'vitest/config'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
 
-/** Writes third-party-notices.txt beside the site: the licence of every package the bundles use, and of color-engine. */
+/** Writes third-party-notices.txt beside the site: the licence of every package the bundles use, and of color-engine and voronoi-studio. */
 function notices(): Plugin {
   return {
     name: 'third-party-notices',
@@ -23,7 +23,7 @@ function notices(): Plugin {
           dirs.add(id.slice(0, at + 14) + (rest[0].startsWith('@') ? `${rest[0]}/${rest[1]}` : rest[0]))
         }
       }
-      const parts = ['Color Studio uses these open-source projects.\n', '\n----- color-engine (vendor/color-engine) -----\n\n' + readFileSync('vendor/color-engine/LICENSE', 'utf8')]
+      const parts = ['Color Studio uses these open-source projects.\n', '\n----- color-engine (vendor/color-engine) -----\n\n' + readFileSync('vendor/color-engine/LICENSE', 'utf8'), '\n----- voronoi-studio (vendor/voronoi-studio, its Voronoi engine) -----\n\n' + readFileSync('vendor/voronoi-studio/LICENSE', 'utf8')]
       for (const dir of [...dirs].sort()) {
         const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string; version: string; license?: string }
         const file = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'license', 'LICENCE'].map((f) => join(dir, f)).find((f) => existsSync(f))
@@ -40,7 +40,7 @@ export default defineConfig({
   base: './',
   plugins: [react(), notices()],
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
-  // The 3D view's chunk is three.js's WebGL renderer (about 140 kB gzipped). It loads only when 3D is shown.
-  build: { chunkSizeWarningLimit: 600 },
+  // three.js gets its own chunk (about 140 kB gzipped), shared by the views that draw in 3D and loaded only when one is shown.
+  build: { chunkSizeWarningLimit: 600, rollupOptions: { output: { manualChunks: (id) => (id.includes('/node_modules/three/') ? 'three' : undefined) } } },
   test: { environment: 'node', exclude: ['node_modules/**', 'dist/**', 'local/**', 'vendor/**'] },
 })

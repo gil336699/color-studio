@@ -1,30 +1,44 @@
 // The floating glass panels: the top bar (brand, views, looks, mode), the inspector (rule, settings, reasons, strips,
 // print, log) and the dock (the palette itself, Shuffle and the challenge). Swatches always sit on opaque fills.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { contrastRatio, parseHex, RULE_NAMES, textOn, valueOf, type Gamut, type Reason, type Recipe, type Rule, type Swatch, type Vision } from '../engine'
+import { useEffect, useState, type ReactNode } from 'react'
+import { CHORDS, DEFAULT_PATH, RATIO_PRESETS, RULE_NAMES, type ChordType, type Gamut, type RatioId, type Reason, type Recipe, type Rule, type Swatch, type Vision } from '../engine'
+import { SwatchBar, type Achieved } from './Swatches'
 import type { PrintCheck } from '../lib/print'
 import { PROFILES, type PrintProfile } from '../lib/print-profiles'
 import type { LogEntry, Mode, View } from '../state'
 import { cssOf, type Look } from '../views/raster'
-import { Seg, Slider, Switch } from './controls'
+import { HexField, Menu, Seg, Slider, Switch } from './controls'
+import { MoodPad } from './MoodPad'
 import { arrowTo } from '../lib/keys'
-import { swatchRows } from '../lib/layout'
 import { defaultDark, defaultLight, defaultStrength, usesHue, usesLightDark } from '../lib/recipe-defaults'
 
 const VIEWS: { value: View; label: string; key: string; tip: string }[] = [
-  { value: '3d', label: '3D', key: '1', tip: 'The solid of every colour the gamut can show, lightness up. Drag a bead to move a colour; drag elsewhere to turn.' },
-  { value: 'top', label: 'Top', key: '2', tip: 'Looking down the lightness axis: the hue wheel at the selected colour’s value. Drag a bead to change hue and chroma.' },
-  { value: 'side', label: 'Side', key: '3', tip: 'A slice through one hue: value up, chroma out. Drag a bead to change value and chroma; the wall is the most this hue can show.' },
-  { value: 'previews', label: 'Previews', key: '4', tip: 'The palette in use: a painting, an interface, a chart, a pattern, a contrast grid and print.' },
-  { value: 'bench', label: 'Bench', key: '5', tip: 'Each colour with its own value series, light to dark. Click a step to swap it in.' },
+  { value: 'explore', label: 'Explore', key: '1', tip: 'Step inside colour: the solid of every colour in seven models. Cut it, scan it, hover to read any colour, click to keep it.' },
+  { value: 'garden', label: 'Garden', key: '2', tip: 'Grow palettes: tap the child you like, or split one colour into two, four, eight.' },
+  { value: 'room', label: 'Room', key: '3', tip: 'The screen becomes one colour. Drag to change it, and try experiments your own eyes run.' },
+  { value: 'grow', label: 'Grow', key: '4', tip: 'Your palette, living: growth patterns paint with it at its shares.' },
+  { value: 'previews', label: 'Previews', key: '5', tip: 'The palette in use: a painting, an interface, a chart, a pattern, a contrast grid and print.' },
+  { value: 'bench', label: 'Bench', key: '6', tip: 'Each colour with its own value series, light to dark. Click a step to swap it in.' },
 ]
 
 const VISIONS: { value: Vision; label: string; tip: string }[] = [
   { value: 'normal', label: 'Normal', tip: 'Normal colour vision.' },
   { value: 'deutan', label: 'Deutan', tip: 'Deuteranopia (no working green cones). Deutan types, most of them milder, are the most common colour-vision deficiency. A simulation of which colours can be confused, not a picture of what a person sees.' },
   { value: 'protan', label: 'Protan', tip: 'Protanopia (no red cones): reds also look darker.' },
-  { value: 'tritan', label: 'Tritan', tip: 'Tritanopia (no blue cones), rare: blues and greens, yellows and pinks merge.' },
+  { value: 'tritan', label: 'Tritan', tip: 'Tritanopia (no blue cones), rare: blues and greens merge, and so do yellows and violet-pinks.' },
 ]
+
+/** What the screen shows: true colour, values only (squint) or one colour-vision simulation. One menu for all of them. */
+type See = 'colour' | 'values' | Exclude<Vision, 'normal'>
+const SEE: { value: See; label: string; tip: string }[] = [
+  { value: 'colour', label: 'Colour', tip: 'True colour.' },
+  { value: 'values', label: 'Values', tip: 'Squint: every colour as the grey of its value, and the picture softened, the way painters squint to judge values. Colours that merge here make shapes with weak edges.' },
+  ...VISIONS.filter((v) => v.value !== 'normal').map((v) => ({ value: v.value as See, label: v.label, tip: v.tip })),
+]
+/** Who the colours are for: a normal screen, a wide-gamut screen or a printing press. Sets the wall in every view. */
+type For = 'srgb' | 'p3' | 'cmyk'
+
+/** A menu that looks like a pill: a native select (keyboard, screen readers and phones all know it) with its label. */
 
 export function TopBar(props: {
   view: View
@@ -45,49 +59,48 @@ export function TopBar(props: {
   onShare: () => void
   onExport: () => void
   onHelp: () => void
+  sheet: boolean
+  onSheet: () => void
 }) {
+  const see: See = props.look.squint ? 'values' : props.look.vision === 'normal' ? 'colour' : props.look.vision
+  const forValue: For = props.mode === 'cmyk' ? 'cmyk' : props.gamut
+  const seeTip = SEE.find((o) => o.value === see)?.tip ?? ''
+  const forTip = forValue === 'cmyk'
+    ? 'For print: the wall is what a standard offset press can print, from Fogra’s reference data. Each colour gets its inks.'
+    : forValue === 'p3'
+      ? `For wide screens (Display P3): about a third more colour, mostly vivid greens and cyans.${props.p3Screen ? '' : ' Your screen shows only sRGB, so P3 colours look clipped here.'} Hex formats get the nearest sRGB colour.`
+      : 'For screens (sRGB): what almost every screen shows.'
   return (
     <header className="topbar">
       <div className="glass pill brand">
-        <div>
-          <div className="kicker">Palettes with reasons</div>
-          <h1>Color Studio</h1>
-        </div>
-        <button type="button" className="icon" onClick={props.onHelp} data-tip="Shortcuts, what the views show and what the grades mean" data-key="?" aria-label="Help">?</button>
+        <h1>Color Studio</h1>
+        <button type="button" className="icon" onClick={props.onHelp} data-tip="Shortcuts, the words, and how sure each reason is" data-key="?" aria-label="Help">?</button>
       </div>
-      <div className="glass pill stagebar">
+      <div className="glass pill stagebar views">
         <div className="seg" role="tablist" aria-label="View" onKeyDown={(e) => arrowTo(e, (i) => { const v = VIEWS[i]; if (v) props.onView(v.value) })}>
           {VIEWS.map((v) => (
             <button key={v.value} type="button" role="tab" aria-selected={props.view === v.value} aria-controls="stage" tabIndex={props.view === v.value ? 0 : -1} aria-keyshortcuts={v.key} data-tip={v.tip} data-key={v.key} onClick={() => props.onView(v.value)}>
-              {v.label}<span className="key" aria-hidden="true">{v.key}</span>
+              {v.label}
             </button>
           ))}
         </div>
       </div>
-      <div className="glass pill stagebar">
-        <button type="button" aria-pressed={props.look.squint} className={props.look.squint ? 'toggle on' : 'toggle'} onClick={() => props.onSquint(!props.look.squint)} data-tip="Squint: every colour as the grey of the same value. If two colours merge here, a shape made of them will have a weak edge." data-key="V">
-          Squint<span className="key" aria-hidden="true">V</span>
-        </button>
-        <Seg label="Colour vision" value={props.look.vision} options={VISIONS} onChange={props.onVision} />
-      </div>
-      <div className="glass pill stagebar">
-        <Seg label="Colour model" value={props.mode} onChange={props.onMode} options={[
-          { value: 'rgb', label: 'RGB', tip: 'Colours for screens: the wall is what a screen can show.' },
-          { value: 'cmyk', label: 'CMYK', tip: 'Colours for print: the wall is what a standard offset press can print (and your screen can show), from Fogra’s reference data. Each colour gets its inks.' },
-        ]} />
-        {props.mode === 'rgb' ? (
-          <Seg label="Gamut" value={props.gamut} onChange={props.onGamut} options={[
-            { value: 'srgb', label: 'sRGB', tip: 'The standard web gamut: almost every screen shows it.' },
-            { value: 'p3', label: 'P3', tip: props.p3Screen ? 'Display P3: about a third more colour, most of it in vivid greens and cyans. Your screen shows it. CSS, Tailwind 4, design tokens and the palette file keep P3 colours; hex formats get the nearest sRGB colour.' : 'Display P3: about a third more colour, most of it in vivid greens and cyans. Your screen shows only sRGB, so P3 colours look clipped here. CSS, Tailwind 4, design tokens and the palette file keep them; hex formats get the nearest sRGB colour.' },
-          ]} />
-        ) : null}
+      <div className="glass pill stagebar looks">
+        <Menu<See> label="See as" prefix="See" icon="◐" value={see} options={SEE} tip={`See as. ${seeTip}`} shortcut="S, V"
+          onChange={(v) => { if (v === 'values') { props.onVision('normal'); props.onSquint(true) } else { props.onSquint(false); props.onVision(v === 'colour' ? 'normal' : v) } }} />
+        <Menu<For> label="Made for" prefix="For" value={forValue} tip={forTip}
+          options={[{ value: 'srgb', label: 'Screen' }, { value: 'p3', label: 'Wide screen' }, { value: 'cmyk', label: 'Print' }]}
+          onChange={(v) => { if (v === 'cmyk') props.onMode('cmyk'); else { if (props.mode !== 'rgb') props.onMode('rgb'); if (props.gamut !== v) props.onGamut(v) } }} />
       </div>
       <div className="glass pill stagebar end">
-        <button type="button" className="icon" disabled={!props.canUndo} onClick={props.onUndo} data-tip={props.canUndo ? 'Undo' : 'Nothing to undo'} data-key="⌘Z" aria-label="Undo">↶</button>
-        <button type="button" className="icon" disabled={!props.canRedo} onClick={props.onRedo} data-tip={props.canRedo ? 'Redo' : 'Nothing to redo'} data-key="⇧⌘Z" aria-label="Redo">↷</button>
-        <button type="button" onClick={props.onOpen} data-tip="Open a palette file, GIMP palette or text with hex codes. You can also paste or drop one anywhere." data-key="⌘O">Open</button>
-        <button type="button" onClick={props.onShare} data-tip="Copy a link that opens this palette, with its recipe">Share</button>
+        {props.canUndo || props.canRedo ? <>
+          <button type="button" className="icon" disabled={!props.canUndo} onClick={props.onUndo} data-tip={props.canUndo ? 'Undo' : 'Nothing to undo'} data-key="⌘Z" aria-label="Undo">↶</button>
+          <button type="button" className="icon" disabled={!props.canRedo} onClick={props.onRedo} data-tip={props.canRedo ? 'Redo' : 'Nothing to redo'} data-key="⇧⌘Z" aria-label="Redo">↷</button>
+        </> : null}
+        <button type="button" className="quiet" onClick={props.onOpen} data-tip="Open a palette file, GIMP palette or text with hex codes. You can also paste or drop one anywhere." data-key="⌘O">Open</button>
+        <button type="button" className="quiet" onClick={props.onShare} data-tip="Copy a link that opens this palette, with its recipe">Share</button>
         <button type="button" className="primary" onClick={props.onExport} data-tip="CSS, Tailwind, design tokens, Adobe swatches, GIMP, SVG and PNG cards" data-key="⌘E">Export</button>
+        <button type="button" className={props.sheet ? 'icon sheet-btn on' : 'icon sheet-btn'} aria-pressed={props.sheet} onClick={props.onSheet} aria-label="Recipe and checks" data-tip={props.sheet ? 'Close the recipe and checks' : 'The recipe, why it works, the checks and the log'}>☰</button>
       </div>
     </header>
   )
@@ -98,9 +111,18 @@ const RULES: { value: Rule; label: string; who: string; tip: string }[] = [
   { value: 'sunflower', label: 'Sunflower', who: 'Generative', tip: 'Hues spread like seeds in a sunflower head: each turned 137.5° from the last, with no clumps.' },
   { value: 'harmony', label: 'Harmony', who: 'Tradition', tip: 'Colour-wheel schemes, built in OKLCH with even values. Similar hues with a clear light–dark step have the most evidence behind them.' },
   { value: 'value-series', label: 'Value series', who: 'Painters', tip: 'One hue in even value steps, light to dark, with warm lights and cool shadows.' },
-  { value: 'accent', label: 'Accent set', who: 'Designers', tip: 'Calm tinted neutrals, a main colour and one loud accent opposite in hue. Text passes AAA.' },
+  { value: 'accent', label: 'Accent set', who: 'Designers', tip: 'Quiet tinted neutrals, a main colour and one loud accent opposite in hue. Text passes AAA.' },
   { value: 'data', label: 'Chart colours', who: 'Data', tip: 'Categorical colours picked to stay apart for red–green colour-blind viewers too, or ordered ramps.' },
+  { value: 'mood', label: 'Mood flow', who: 'Feeling', tip: 'Draw a path through how colours read: cool to warm, light to heavy, passive to active (the three scales of Ou et al. 2018). The colours follow it in order, like a film’s colour script.' },
+  { value: 'chord', label: 'Chord', who: 'Music', tip: 'A chord as colours: the bass note is the darkest, each note up is lighter (people match higher pitch to lighter colours). Hue as the note name is an analogy.' },
 ]
+/** Switching rule: a value series wants at least 5 steps, and a chord starts with as many colours as it has notes. */
+const ruleStart = (rule: Rule, r: Recipe): Partial<Recipe> => ({
+  rule,
+  ...(rule === 'value-series' && r.n < 5 ? { n: 7 } : {}),
+  ...(rule === 'chord' && r.rule !== 'chord' ? { n: CHORDS[r.chord ?? 'major'].steps.length } : {}),
+  ...(rule === 'mood' && r.rule !== 'mood' ? { n: Math.max(5, r.n) } : {}),
+})
 
 const GRADE_TIP: Record<Reason['grade'], string> = {
   A: 'Grade A: several studies or a firm basis in vision science agree.',
@@ -108,9 +130,9 @@ const GRADE_TIP: Record<Reason['grade'], string> = {
   C: 'Grade C: practice and theory, little direct testing.',
   standard: 'A standard measure (WCAG, CSS Color 4), not a study.',
   maths: 'Maths: a property of the method, not a claim about beauty.',
-  tradition: 'Tradition: a rule of thumb with no study behind it.',
+  tradition: 'Tradition: a rule of thumb that no study supports.',
 }
-const GRADE_LABEL: Record<Reason['grade'], string> = { A: 'A', B: 'B', C: 'C', standard: 'Std', maths: 'Maths', tradition: 'Trad' }
+const GRADE_LABEL: Record<Reason['grade'], string> = { A: 'A', B: 'B', C: 'C', standard: 'Standard', maths: 'Maths', tradition: 'Tradition' }
 
 export interface TryThis { label: string; tip: string; run: () => void }
 
@@ -195,9 +217,9 @@ export function Inspector(props: {
       ) : null}
 
       <Section title="Rule" tip="How the palette is made. Most rules plan value first, then hue, then chroma as a share of what the wall allows.">
-        <div className="rules" role="radiogroup" aria-label="Rule" onKeyDown={(e) => arrowTo(e, (i) => { const x = RULES[i]; if (x) props.onRecipe({ rule: x.value, ...(x.value === 'value-series' && r.n < 5 ? { n: 7 } : {}) }, `Rule: ${x.label}`) })}>
+        <div className="rules" role="radiogroup" aria-label="Rule" onKeyDown={(e) => arrowTo(e, (i) => { const x = RULES[i]; if (x) props.onRecipe(ruleStart(x.value, r), `Rule: ${x.label}`) })}>
           {RULES.map((x) => (
-            <button key={x.value} type="button" role="radio" aria-checked={r.rule === x.value} tabIndex={r.rule === x.value ? 0 : -1} className="rule" data-tip={x.tip} onClick={() => props.onRecipe({ rule: x.value, ...(x.value === 'value-series' && r.n < 5 ? { n: 7 } : {}) }, `Rule: ${x.label}`)}>
+            <button key={x.value} type="button" role="radio" aria-checked={r.rule === x.value} tabIndex={r.rule === x.value ? 0 : -1} className="rule" data-tip={x.tip} onClick={() => props.onRecipe(ruleStart(x.value, r), `Rule: ${x.label}`)}>
               <b>{x.label}</b><span>{x.who}</span>
             </button>
           ))}
@@ -221,12 +243,34 @@ export function Inspector(props: {
           <div className="field"><span className="flabel">Scheme</span>
             <Seg label="Scheme" full value={r.scheme ?? 'analogous'} onChange={(scheme) => props.onRecipe({ scheme }, `Scheme: ${scheme}`)} options={[
               { value: 'analogous', label: 'Analogous', tip: 'Neighbouring hues (±30°, ±60°). Similar hues, with a clear light–dark step, are the best-supported harmony finding.' },
-              { value: 'complementary', label: 'Compl.', tip: 'Opposite hues in OKLCH (red’s opposite is teal). Good for emphasis. Strong opposites were rated less harmonious. Muted opposites lose less. One large Budapest study rated near-opposite pairs well.' },
+              { value: 'complementary', label: 'Opposite', tip: 'Opposite hues in OKLCH (red’s opposite is teal). Good for emphasis. Strong opposites were rated less harmonious. Muted opposites lose less. One large Budapest study rated near-opposite pairs well.' },
               { value: 'split', label: 'Split', tip: 'One hue and the two beside its opposite. Tradition; not tested as a set.' },
               { value: 'triad', label: 'Triad', tip: 'Three hues 120° apart. Tradition. In two screen studies, triads were rated lower than neighbouring hues (Szabó 2010; Ou 2011).' },
               { value: 'square', label: 'Square', tip: 'Four hues 90° apart. Tradition; not tested as a set.' },
             ]} />
           </div>
+        ) : null}
+        {r.rule === 'mood' ? (
+          <MoodPad path={r.path ?? DEFAULT_PATH} colors={props.colors} gamut={props.gamut} onPath={(path, text) => props.onRecipe({ path }, text)} />
+        ) : null}
+        {r.rule === 'chord' ? (
+          <>
+            <div className="field"><span className="flabel dotted" data-tip="Which notes sound together. The colours follow: one colour per note, the bass darkest.">Chord</span>
+              <select aria-label="Chord" value={r.chord ?? 'major'} onChange={(e) => { const chord = e.target.value as ChordType; props.onRecipe({ chord, n: CHORDS[chord].steps.length, inversion: 0 }, `Chord: ${CHORDS[chord].name}`); e.currentTarget.blur() }}>
+                {(Object.keys(CHORDS) as ChordType[]).map((k) => <option key={k} value={k}>{CHORDS[k].name}</option>)}
+              </select>
+            </div>
+            <div className="field"><span className="flabel dotted" data-tip="How the 12 notes go round the hue wheel, 30° each. An analogy, not a finding.">Notes round the wheel</span>
+              <Seg label="Notes round the wheel" full value={r.circle ?? 'fifths'} onChange={(circle) => props.onRecipe({ circle }, circle === 'fifths' ? 'Notes: circle of fifths' : 'Notes: one semitone per 30°')} options={[
+                { value: 'fifths', label: 'Circle of fifths', tip: 'Scriabin’s order: notes a fifth apart are neighbouring hues, so related notes look related.' },
+                { value: 'chromatic', label: 'Semitones', tip: 'One semitone per 30°, in pitch order. Simple, but every chord becomes a wide wheel scheme.' },
+              ]} />
+            </div>
+            <div className="field"><span className="flabel dotted" data-tip="Which note is the bass, so the darkest colour. Inverting a chord moves its lowest note up an octave.">Inversion</span>
+              <Seg label="Inversion" full value={Math.min(r.inversion ?? 0, CHORDS[r.chord ?? 'major'].steps.length - 1)} onChange={(inversion) => props.onRecipe({ inversion }, inversion ? `Inversion ${inversion}` : 'Root position')}
+                options={CHORDS[r.chord ?? 'major'].steps.map((_, k) => ({ value: k, label: k === 0 ? 'Root' : k === 1 ? '1st' : k === 2 ? '2nd' : '3rd', tip: k === 0 ? 'The root is the bass, the darkest colour.' : `Another note is the bass, so another hue is the darkest.` }))} />
+            </div>
+          </>
         ) : null}
         {r.rule === 'data' ? (
           <div className="field"><span className="flabel">Chart</span>
@@ -249,7 +293,7 @@ export function Inspector(props: {
             <Slider label="Darkest value" value={Math.round(r.dark ?? defaultDark(r))} min={5} max={60} step={1} onChange={(dark) => props.onRecipe({ dark }, `Darkest value: ${dark}`)} tip="Value of the darkest colour. A wide range from light to dark makes shapes read." />
           </>
         ) : null}
-        <Slider label="Calm to vivid" value={Math.round((r.strength ?? defaultStrength(r)) * 100)} min={10} max={100} step={1} onChange={(v) => props.onRecipe({ strength: v / 100 }, `Strength: ${v} % of the wall`)} format={(v) => `${v} %`} tip="How much of the most chroma each colour may use. At 100 % colours reach the wall, except very light and very dark ones, which stay calmer." />
+        {r.rule === 'mood' ? null : <Slider label="Muted to vivid" value={Math.round((r.strength ?? defaultStrength(r)) * 100)} min={10} max={100} step={1} onChange={(v) => props.onRecipe({ strength: v / 100 }, `Strength: ${v} % of the wall`)} format={(v) => `${v} %`} tip="How much of the most chroma each colour may use. At 100 % colours reach the wall, except very light and very dark ones, which stay more muted." />}
       </Section>
 
       <Section title="Why it works" tip="Each check with its source and how strong the evidence is. Hover a line for the source.">
@@ -307,52 +351,47 @@ export function Dock(props: {
   recipe: Recipe
   print: PrintCheck | null
   challenge: { label: string; done: boolean; tip: string }
+  shares: readonly number[]
+  ratio: RatioId | null
+  achieved: Achieved | null
+  onShares: (shares: readonly number[], ratio: RatioId | null, text: string, group?: string) => void
   onSelect: (i: number) => void
   onLock: (i: number) => void
+  onRemove: (i: number) => void
+  onHex: (hex: string) => boolean
   onShuffle: () => void
   onChallenge: () => void
+  onRecipe: () => void
+  /** Hand changes since the recipe last made these colours. */
+  changes: number
 }) {
-  const n = props.colors.length
-  // Rows from the room there is: a swatch needs about 88 px for a name such as "Terracotta", so a narrow dock or a
-  // long palette goes onto two or three even rows instead of cutting names.
-  const grid = useRef<HTMLDivElement>(null)
-  const [room, setRoom] = useState(0)
-  useEffect(() => {
-    const el = grid.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setRoom(el.clientWidth))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const rows = swatchRows(n, room)
-  const cols = Math.ceil(n / rows)
+  // Shares nobody set are equal: the menu says Equal, and Custom appears only for shares you dragged.
+  const even = props.shares.every((x) => Math.abs(x - 1 / props.shares.length) < 0.005)
+  const ratioValue: RatioId | 'custom' = props.ratio ?? (even ? 'equal' : 'custom')
+  const presets: { value: RatioId | 'custom'; label: string }[] = [
+    ...RATIO_PRESETS.map((p) => ({ value: p.id, label: p.label })),
+    ...(ratioValue === 'custom' ? [{ value: 'custom' as const, label: 'Custom' }] : []),
+  ]
+  const preset = RATIO_PRESETS.find((p) => p.id === ratioValue)
   return (
     <section className="glass dock" aria-label="Palette">
-      <div ref={grid} className={rows > 1 ? 'swatches rows' : 'swatches'} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-        {props.colors.map((s, i) => {
-          const rgb = parseHex(s.hex) ?? [0, 0, 0]
-          const ink = textOn(rgb).rgb[0] > 0.5 ? '#fff' : '#000'
-          const p = props.print?.colors[i]
-          return (
-            <div key={i} className={i === props.selected ? 'swatch on' : 'swatch'} style={{ background: cssOf(s, props.look, props.gamut), color: ink }}>
-              <button type="button" className="pick" aria-pressed={i === props.selected} onClick={() => props.onSelect(i)} data-tip={`${s.name}${s.role ? `, ${s.role}` : ''}. Value ${Math.round(valueOf(s.lch))}, chroma ${s.lch.c.toFixed(2)}${Number.isFinite(s.lch.h) ? `, hue ${Math.round(s.lch.h)}°` : ''}. Contrast on white ${contrastRatio(rgb, [1, 1, 1]).toFixed(1)} : 1.`}>
-                <span className="sname">{s.name}</span>
-                <span className="shex num">{s.hex.toUpperCase()}</span>
-                {p ? <span className="sink num">{p.cmyk.map((v) => Math.round(v * 100)).join(' ')}{p.fits ? '' : ' ⚠︎'}</span> : <span className="sink num">{s.role ?? `value ${Math.round(valueOf(s.lch))}`}</span>}
-              </button>
-              <button type="button" className={props.locked[i] ? 'lock on' : 'lock'} aria-pressed={!!props.locked[i]} aria-label={`${props.locked[i] ? 'Unlock' : 'Lock'} ${s.name}`} onClick={() => props.onLock(i)} data-tip={props.locked[i] ? 'Locked: Shuffle keeps this colour. Click to unlock.' : 'Lock this colour so Shuffle keeps it.'} data-key="L">
-                {props.locked[i] ? '●' : '○'}
-              </button>
-            </div>
-          )
-        })}
-      </div>
+      <SwatchBar colors={props.colors} locked={props.locked} selected={props.selected} shares={props.shares} look={props.look} gamut={props.gamut}
+        print={props.print} achieved={props.achieved} onShares={props.onShares} onSelect={props.onSelect} onLock={props.onLock} onRemove={props.onRemove} />
       <div className="dock-side">
-        <div className="chips">
-          <span className="chip" data-tip="The recipe: rule, seed and settings. The same recipe always gives the same palette, in every app that uses the engine.">{RULE_NAMES[props.recipe.rule]} · seed {props.recipe.seed}</span>
-          <button type="button" className={props.challenge.done ? 'chip challenge done' : 'chip challenge'} onClick={props.onChallenge} data-tip={props.challenge.tip}>{props.challenge.done ? '✓ ' : '◎ '}{props.challenge.label}</button>
+        <div className="dock-row">
+          <HexField value={props.colors[props.selected]?.hex ?? '#000000'} label={`Hex code of ${props.colors[props.selected]?.name ?? 'the selected colour'}`} onSet={props.onHex} />
+          {/* Phones: the selected swatch is too narrow for a × beside its lock, so Remove sits here. */}
+          <button type="button" className="icon dock-remove" disabled={props.colors.length <= 2} onClick={() => props.onRemove(props.selected)}
+            aria-label={`Remove ${props.colors[props.selected]?.name ?? 'the selected colour'}`} data-tip={props.colors.length <= 2 ? 'A palette needs at least two colours' : 'Remove the selected colour. Undo brings it back.'}>×</button>
+          <Menu<RatioId | 'custom'> label="Shares" value={ratioValue} options={presets}
+            tip={preset ? `Shares: ${preset.note}${preset.grade === 'tradition' ? ' (Tradition, not a lab finding.)' : ''}` : 'Shares you set by dragging the seams. Pick a preset to set them all at once.'}
+            onChange={(v) => { if (v === 'custom') return; const p = RATIO_PRESETS.find((r) => r.id === v); if (p) props.onShares(p.make(props.colors.map((c) => c.lch)), p.id, `Shares: ${p.label}`) }} />
+          <button type="button" className="chip recipe-chip" onClick={props.onRecipe} data-tip={props.changes
+            ? `The rule made these colours, then you changed them ${props.changes === 1 ? 'once' : `${props.changes} times`} (drags, picks, kept colours). Locked colours stay; Shuffle remakes the rest from the rule. Click to open the recipe.`
+            : 'The recipe: rule, seed and settings. The same recipe always gives the same palette, in every app that uses the engine. Click to open it.'}>{RULE_NAMES[props.recipe.rule]} · {props.recipe.seed}{props.changes ? ` · ${props.changes} change${props.changes === 1 ? '' : 's'}` : ''}</button>
         </div>
-        <button type="button" className="primary shuffle" onClick={props.onShuffle} data-tip="A new seed for every unlocked colour" data-key="Space" aria-keyshortcuts="Space">Shuffle <span className="kbd" aria-hidden="true">Space</span></button>
+        <button type="button" className={props.challenge.done ? 'chip challenge done' : 'chip challenge'} onClick={props.onChallenge} data-tip={props.challenge.tip}>{props.challenge.done ? '✓ ' : '◎ '}{props.challenge.label}</button>
+        <button type="button" className="primary shuffle" onClick={props.onShuffle} data-tip="A new seed for every unlocked colour" data-key="Space" aria-keyshortcuts="Space">Shuffle</button>
       </div>
     </section>
   )

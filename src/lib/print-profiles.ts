@@ -15,7 +15,7 @@ export interface PrintProfile {
 export const PROFILES: readonly PrintProfile[] = [
   { id: 'fogra51', name: 'Coated paper (FOGRA51)', short: 'FOGRA51', file: 'FOGRA51.txt', tac: 300, maxK: 96, note: 'Offset on premium coated paper, ISO 12647-2:2013; the data behind PSO Coated v3. Ink limit 300 %.' },
   { id: 'fogra52', name: 'Uncoated paper (FOGRA52)', short: 'FOGRA52', file: 'FOGRA52.txt', tac: 300, maxK: 96, note: 'Offset on wood-free uncoated paper; the data behind PSO Uncoated v3. Duller colours and lighter blacks. Ink limit 300 %.' },
-  { id: 'fogra39', name: 'Coated, older standard (FOGRA39)', short: 'FOGRA39', file: 'FOGRA39.txt', tac: 330, maxK: 95, note: 'ISO 12647-2:2004 coated; the data behind ISO Coated v2 and Adobe Coated FOGRA39, Its printed colours are close to Japan Color 2001, the usual default in Taiwan, but Japan Color uses other ink numbers. Ink limit 330 %.' },
+  { id: 'fogra39', name: 'Coated, older standard (FOGRA39)', short: 'FOGRA39', file: 'FOGRA39.txt', tac: 330, maxK: 95, note: 'ISO 12647-2:2004 coated; the data behind ISO Coated v2 and Adobe Coated FOGRA39. Its printed colours are close to Japan Color 2001, common in East Asia, but Japan Color uses other ink numbers. Ink limit 330 % (ISO Coated v2).' },
 ]
 
 export const PRINT_NOTICE = FOGRA_NOTICE

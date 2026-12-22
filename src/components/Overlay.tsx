@@ -7,13 +7,24 @@ interface Tip {
   text: string
   key?: string
   x: number
-  y: number
+  /** The control's top and bottom edges: the tip sits above it, or below when there is no room above. */
+  top: number
+  bottom: number
   below: boolean
 }
 
 export function TooltipLayer() {
   const [tip, setTip] = useState<Tip | null>(null)
   const timer = useRef<number | undefined>(undefined)
+  const box = useRef<HTMLDivElement>(null)
+  // A long tip can still run off the window: measure it once drawn and flip it to the other side of its control.
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || !tip) return
+    const r = el.getBoundingClientRect()
+    if (!tip.below && r.top < 8) { el.style.bottom = ''; el.style.top = `${tip.bottom + 8}px` }
+    else if (tip.below && r.bottom > window.innerHeight - 8) { el.style.top = ''; el.style.bottom = `${window.innerHeight - tip.top + 8}px` }
+  }, [tip])
 
   useEffect(() => {
     const find = (t: EventTarget | null): HTMLElement | null => (t instanceof Element ? (t.closest('[data-tip]') as HTMLElement | null) : null)
@@ -25,7 +36,7 @@ export function TooltipLayer() {
         if (!el.isConnected) return
         const r = el.getBoundingClientRect()
         const below = r.top < 90
-        setTip({ text, key: el.dataset.key, x: r.left + r.width / 2, y: below ? r.bottom + 8 : r.top - 8, below })
+        setTip({ text, key: el.dataset.key, x: r.left + r.width / 2, top: r.top, bottom: r.bottom, below })
       }, delay)
     }
     const hide = () => {
@@ -41,7 +52,8 @@ export function TooltipLayer() {
     const focus = (e: FocusEvent) => {
       const el = find(e.target)
       // Screen readers get the tip too, as the control's description.
-      if (el && el === e.target && el.dataset.tip && !el.hasAttribute('aria-description')) el.setAttribute('aria-description', el.dataset.tip)
+      // Refreshed on every focus, so a tip that changed (a control that became unavailable) is read as it is now.
+      if (el && el === e.target && el.dataset.tip) el.setAttribute('aria-description', el.dataset.tip)
       if (el && (e.target as HTMLElement).matches(':focus-visible')) show(el, 150)
     }
     // Touch has no hover: press and hold a control to see its tip, which stays a moment after the finger lifts.
@@ -84,9 +96,12 @@ export function TooltipLayer() {
   const left = Math.max(8, Math.min(window.innerWidth - w - 8, tip.x - w / 2))
   return (
     <div
+      // A fresh element per tip, so a flip made for the last tip never carries over.
+      key={`${tip.x},${tip.top},${tip.text}`}
+      ref={box}
       className="tooltip"
       role="tooltip"
-      style={{ left, width: 'max-content', maxWidth: w, top: tip.below ? tip.y : undefined, bottom: tip.below ? undefined : window.innerHeight - tip.y }}
+      style={{ left, width: 'max-content', maxWidth: w, top: tip.below ? tip.bottom + 8 : undefined, bottom: tip.below ? undefined : window.innerHeight - (tip.top - 8) }}
     >
       {tip.text}
       {tip.key ? <kbd>{tip.key}</kbd> : null}

@@ -1,7 +1,7 @@
 // Small controls in the Liquid Glass style. Every control can carry a tooltip (data-tip) and its
 // keyboard shortcut (data-key); the tooltip layer shows both.
 
-import { useId, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { arrowTo } from '../lib/keys'
 
 export interface SegOption<T extends string | number> {
@@ -150,5 +150,35 @@ export function Spark(props: { values: number[]; width: number; height: number; 
       ))}
       <path d={d} fill="none" stroke="var(--tint)" strokeWidth={1.6} strokeLinejoin="round" />
     </svg>
+  )
+}
+
+/** A quiet pill that opens the system menu: one choice from a list, the current one shown as text. */
+export function Menu<T extends string>(props: { label: string; prefix?: string; icon?: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; tip: string; shortcut?: string }) {
+  const cur = props.options.find((o) => o.value === props.value)
+  return (
+    <span className="menu" data-tip={props.tip} {...(props.shortcut ? { 'data-key': props.shortcut } : {})}>
+      {props.icon ? <span className="menu-icon" aria-hidden="true">{props.icon}</span> : null}
+      {props.prefix ? <span className="menu-prefix" aria-hidden="true">{props.prefix}</span> : null}
+      <span className="menu-text" aria-hidden="true">{cur?.label ?? ''}</span>
+      <select aria-label={props.label} value={props.value} onChange={(e) => { props.onChange(e.target.value as T); e.currentTarget.blur() }}>
+        {props.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </span>
+  )
+}
+
+/** The selected colour as a hex code you can type over: Enter or leaving the field sets it. */
+export function HexField(props: { value: string; label: string; onSet: (hex: string) => boolean }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const commit = (el: HTMLInputElement) => { if (draft === null) return; const ok = props.onSet(draft.trim()); setDraft(null); if (!ok) el.select() }
+  return (
+    <label className="hexfield" data-tip="Type a hex code, such as #1E6FD9, to set the selected colour. It is locked, so Shuffle builds around it.">
+      <span className="hex-chip" style={{ background: props.value }} aria-hidden="true" />
+      <input className="num" value={draft ?? props.value.toUpperCase()} aria-label={props.label} spellCheck={false} maxLength={9}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') commit(e.currentTarget); if (e.key === 'Escape') { setDraft(null); e.currentTarget.blur() } }}
+        onBlur={(e) => commit(e.currentTarget)} />
+    </label>
   )
 }

@@ -1,0 +1,144 @@
+/* Garden: palettes grow as flowers. Mutate: pick the child you like. Split: one colour halves into 2, 4, 8.
+   Shapes are separated by real gaps (the backdrop shows through), never by outlines; hover lifts instead of stroking.
+   Every selector is scoped under .mode-garden; tokens come from the app's :root. --in-* are the app's insets. */
+.mode-garden .garden-root {
+  position: absolute; inset: 0; overflow: hidden; color: var(--label); font: 13px/1.4 var(--font); color-scheme: light;
+  user-select: none; -webkit-user-select: none;
+  --in-t: 12px; --in-r: 12px; --in-b: 12px; --in-l: 12px;
+}
+.mode-garden .garden-root.dark { color-scheme: dark; }
+.mode-garden .garden-root[data-mode="split"] .g-field { display: none; }
+.mode-garden .garden-root[data-mode="mutate"] .split-stage,
+.mode-garden .garden-root[data-mode="mutate"] .split-panel { display: none; }
+
+/* Glass floats only over controls; every colour inside sits on its own opaque fill. */
+.mode-garden .panel {
+  border: 1px solid var(--glass-line); background: var(--glass); border-radius: var(--r-panel);
+  -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter);
+  box-shadow: inset 0 1px 0 var(--glass-rim), var(--glass-shadow);
+}
+
+/* ---- Mutate: golden-angle flowers, vector ---- */
+.mode-garden .g-field { position: absolute; inset: 0; }
+.mode-garden .flower {
+  position: absolute; display: block; border: 0; padding: 0; min-height: 0; background: none; border-radius: 50%;
+  cursor: pointer; touch-action: manipulation; transition: transform .22s cubic-bezier(.2, .8, .2, 1);
+}
+.mode-garden .flower:hover:not(:disabled) { background: none; }
+.mode-garden .flower svg.bloom { width: 100%; height: 100%; display: block; overflow: visible; }
+.mode-garden .flower svg.breathe { animation: garden-breathe 2.83s ease-in-out infinite alternate; }
+@keyframes garden-breathe { from { transform: rotate(-1.15deg); } to { transform: rotate(1.15deg); } }
+.mode-garden .flower.parent { cursor: default; }
+.mode-garden .flower.leaving { pointer-events: none; }
+.mode-garden .flower.child:hover { transform: scale(1.05); }
+.mode-garden .flower:focus-visible { outline: 3px solid var(--focus); outline-offset: 6px; }
+.mode-garden .tag {
+  position: absolute; transform: translate(-50%, 0); padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+  white-space: nowrap; pointer-events: none;
+}
+.mode-garden .tag small { font-weight: 500; color: var(--label-2); font-family: var(--mono); font-size: 10.5px; }
+
+/* ---- The garden's own bar: how it grows, the family line, planting ---- */
+.mode-garden .g-top {
+  position: absolute; left: var(--in-l); top: var(--in-t); max-width: calc(100% - var(--in-l) - var(--in-r));
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; z-index: 3;
+}
+.mode-garden .g-modes { display: flex; gap: 6px; align-items: center; padding: 6px; border-radius: 999px; }
+.mode-garden .g-modes > button { min-height: max(30px, var(--target)); }
+.mode-garden .g-seg { display: inline-flex; background: var(--well); padding: 2px; border-radius: 999px; gap: 2px; }
+.mode-garden .g-seg button { background: transparent; padding: 0 13px; min-height: max(30px, var(--target)); font-size: 13px; font-weight: 500; }
+.mode-garden .g-seg button:hover:not(:disabled) { background: var(--well-strong); }
+.mode-garden .g-seg button.on, .mode-garden .g-seg button.on:hover { background: var(--selected); box-shadow: var(--selected-shadow); font-weight: 600; }
+.mode-garden .g-lineage { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; min-height: 46px; border-radius: 999px; }
+.mode-garden .g-lineage .kicker { font-size: 11px; font-weight: 600; color: var(--label-2); margin-right: 4px; }
+/* A family member: its colours at their shares, with hairline gaps between them (no outlines). */
+.mode-garden .g-lineage button {
+  display: flex; flex: none; align-items: stretch; gap: 1px; width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%;
+  overflow: hidden; background: transparent;
+}
+.mode-garden .g-lineage button:hover:not(:disabled) { background: transparent; transform: scale(1.12); }
+.mode-garden .g-lineage button span { flex: 1 1 0; min-width: 0; }
+
+/* ---- The taste mirror ---- */
+.mode-garden .mirror {
+  position: absolute; left: var(--in-l); bottom: var(--in-b); z-index: 3; display: none; padding: 14px 16px;
+  width: min(330px, calc(100% - var(--in-l) - var(--in-r)));
+}
+.mode-garden .mirror.show { display: block; }
+.mode-garden .mirror h3 { margin: 0 0 6px; font: 700 14px var(--display); }
+.mode-garden .mirror p { margin: 0 0 6px; color: var(--label-2); }
+.mode-garden .mirror p:last-child { margin-bottom: 0; }
+
+.mode-garden .drop-hint {
+  position: absolute; inset: 0; z-index: 6; display: none; align-items: center; justify-content: center; pointer-events: none;
+  font: 700 28px var(--display); background: var(--scrim); color: #fff;
+}
+.mode-garden .garden-root.dragging .drop-hint { display: flex; }
+
+/* ---- Chinese: Taiwan Ministry of Education standard forms, plain sans (never Songti or a brush face) ---- */
+.mode-garden [lang|="zh"] { font-family: "PingFang TC", "Noto Sans TC", "Source Han Sans TC", "Microsoft JhengHei", sans-serif; font-weight: 500; }
+
+/* ---- The hover card for a node of the split ---- */
+.mode-garden .node-card {
+  position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .12s;
+  min-width: 190px; max-width: 280px; padding: 10px 13px 9px; border-radius: var(--r-group); font-size: 12px; line-height: 1.4;
+  color: var(--label); background: var(--glass-dense); border: 1px solid var(--glass-line); box-shadow: var(--glass-shadow);
+}
+.mode-garden .node-card.show { opacity: 1; }
+.mode-garden .node-card .card-head { display: flex; align-items: center; gap: 9px; margin-bottom: 4px; }
+.mode-garden .node-card .card-head span:not(.sign) { color: var(--label-2); }
+.mode-garden .node-card .sign { font-size: 26px; line-height: 1; font-family: "Apple Symbols", "Segoe UI Symbol", "Noto Sans Symbols 2", "PingFang TC", sans-serif; }
+.mode-garden .node-card .zh { font-size: 19px; line-height: 1.1; }
+.mode-garden .node-card .lines { fill: currentColor; flex: none; }
+.mode-garden .node-card p { margin: 0 0 3px; }
+.mode-garden .node-card .words { font-weight: 600; }
+.mode-garden .node-card .hexv { display: flex; align-items: center; gap: 6px; font: 500 11.5px var(--mono); color: var(--label-2); }
+.mode-garden .node-card .hexv i { width: 11px; height: 11px; border-radius: 3px; flex: none; }
+.mode-garden .node-card .bin { font: 500 11px var(--mono); color: var(--label-3); }
+
+/* ---- Split: the sunburst ---- */
+.mode-garden .split-stage { position: absolute; z-index: 1; }
+.mode-garden .sunburst { width: 100%; height: 100%; display: block; overflow: visible; }
+.mode-garden .sunburst .node { cursor: pointer; transition: transform .18s cubic-bezier(.2, .8, .2, 1); outline: none; }
+.mode-garden .sunburst .node.centre { cursor: default; }
+.mode-garden .sunburst .ring { transition: opacity .2s; }
+
+/* The lines panel: rows stack from the bottom, like the lines of a trigram. */
+.mode-garden .split-panel { position: absolute; left: var(--in-l); top: var(--top-b, 80px); z-index: 3; display: grid; gap: 8px; padding: 12px 14px; }
+.mode-garden .split-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mode-garden .split-head .kicker, .mode-garden .split-cols { font-size: 11px; font-weight: 600; color: var(--label-2); }
+.mode-garden .split-head .g-seg button { padding: 0 9px; min-height: 26px; font: 600 12px var(--mono); }
+.mode-garden .split-rows { display: flex; flex-direction: column-reverse; gap: 6px; }
+.mode-garden .split-row, .mode-garden .split-cols { display: grid; grid-template-columns: 62px 104px 40px 86px 34px; gap: 8px; align-items: center; }
+.mode-garden .split-row[hidden] { display: none; }
+.mode-garden .split-cols { color: var(--label-3); font-weight: 500; }
+.mode-garden .line-name { font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+.mode-garden .line-name small { font: 600 10px var(--mono); color: var(--label-3); margin-right: 6px; }
+.mode-garden .room { position: relative; height: 22px; cursor: ew-resize; touch-action: none; border-radius: 7px; }
+.mode-garden .room .yin, .mode-garden .room .yang { position: absolute; top: 0; bottom: 0; transition: background-color .2s; }
+.mode-garden .room .yin { left: 0; border-radius: 7px 3px 3px 7px; }
+.mode-garden .room .yang { border-radius: 3px 7px 7px 3px; }
+.mode-garden .room .knob { position: absolute; top: -3px; bottom: -3px; width: 14px; margin-left: -7px; }
+.mode-garden .room:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.mode-garden .split-row .num, .mode-garden .split-row .sval { font: 600 11px var(--mono); color: var(--label-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mode-garden .split-row input[type="range"] { width: 100%; height: 24px; }
+.mode-garden .split-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.mode-garden .split-chips { display: flex; gap: 6px; }
+.mode-garden .split-chips .chip { min-height: 26px; padding: 0 10px; font-size: 12px; font-weight: 500; }
+.mode-garden .split-chips .chip.on, .mode-garden .split-chips .chip.on:hover { background: var(--selected); box-shadow: var(--selected-shadow); font-weight: 600; }
+.mode-garden .split-foot .use { min-height: max(30px, var(--target)); font-size: 12.5px; }
+
+/* ---- Phones: the lines panel sits at the bottom, above the app's panels ---- */
+.mode-garden .garden-root.phone .g-top { gap: 6px; }
+.mode-garden .garden-root.phone .g-lineage { min-height: 42px; padding: 7px 10px; }
+.mode-garden .garden-root.phone .tag { font-size: 11px; padding: 3px 8px; }
+.mode-garden .garden-root.phone .tag small { display: none; }
+.mode-garden .garden-root.cramped .tag { display: none; }
+.mode-garden .garden-root.phone[data-mode="split"] .mirror { display: none; }
+.mode-garden .garden-root.phone .split-panel { top: auto; left: var(--in-l); right: var(--in-r); bottom: var(--in-b); padding: 10px 12px; gap: 6px; }
+.mode-garden .garden-root.phone .split-row, .mode-garden .garden-root.phone .split-cols { grid-template-columns: 58px minmax(0, 1fr) 38px minmax(0, 1fr); }
+.mode-garden .garden-root.phone .split-row .sval, .mode-garden .garden-root.phone .split-cols span:last-child { display: none; }
+.mode-garden .garden-root.phone .split-head .g-seg button { padding: 0 7px; }
+
+/* No motion when the app asks for none. */
+.mode-garden .garden-root.still *, .mode-garden .garden-root.still *::before, .mode-garden .garden-root.still *::after { animation: none !important; transition: none !important; }

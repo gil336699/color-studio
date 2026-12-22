@@ -1,0 +1,126 @@
+/* Room: the screen is the selected colour. Glass floats over it; the colour fills everything else. Every selector is
+   scoped under .mode-room. --t, --r, --b and --l are the app's insets (its floating panels); controls stay inside them.
+   Shapes are separated by gaps, never outlines or halos. Fades last 0.3 s or more; none when motion is reduced. */
+.mode-room .room {
+  position: absolute; inset: 0; overflow: hidden; container-type: inline-size;
+  font: 13px/1.4 var(--font); color: var(--label);
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  /* The room's centre and the chips' line, between the insets. */
+  --cy: calc(var(--t, 0px) + (100% - var(--t, 0px) - var(--b, 0px)) * .44);
+  --chip-y: calc(var(--t, 0px) + (100% - var(--t, 0px) - var(--b, 0px)) * .42);
+}
+.mode-room .room button { font: inherit; color: inherit; }
+
+.mode-room .room-floor { position: absolute; inset: -12px; cursor: grab; touch-action: none; }
+.mode-room .room-floor:active { cursor: grabbing; }
+.mode-room .room-cover { position: absolute; inset: -12px; z-index: 1; pointer-events: none; }
+
+/* The neighbouring rooms, seen at the edges. */
+.mode-room .room-peek { position: absolute; z-index: 2; pointer-events: none; }
+.mode-room .room-peek.l { left: 0; top: 0; bottom: 0; width: calc(var(--l, 0px) + 72px); }
+.mode-room .room-peek.r { right: 0; top: 0; bottom: 0; width: calc(var(--r, 0px) + 72px); }
+.mode-room .room-peek.t { left: 0; right: 0; top: 0; height: calc(var(--t, 0px) + 72px); }
+.mode-room .room-peek.b { left: 0; right: 0; bottom: 0; height: calc(var(--b, 0px) + 72px); }
+.mode-room .room-hint { position: absolute; z-index: 3; font: 600 11px var(--font); letter-spacing: .02em; color: var(--room-ink); opacity: .6; pointer-events: none; white-space: nowrap; }
+.mode-room .room-hint.l { left: calc(var(--l, 0px) + 6px); top: var(--cy); transform: translateY(-50%) rotate(-90deg); transform-origin: left center; }
+.mode-room .room-hint.r { right: calc(var(--r, 0px) + 6px); top: var(--cy); transform: translateY(-50%) rotate(90deg); transform-origin: right center; }
+.mode-room .room-hint.t { top: calc(var(--hud-b, 0px) + 10px); left: 50%; transform: translateX(-50%); }
+.mode-room .room-doors .room-hint { position: static; }
+.mode-room .room-dot { position: absolute; z-index: 3; left: 50%; top: var(--cy); width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--room-ink); pointer-events: none; }
+
+/* Glass panels and pills, from the app's tokens. */
+.mode-room .room-panel {
+  background: var(--glass); border: 1px solid var(--glass-line); border-radius: var(--r-panel);
+  -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter);
+  box-shadow: inset 0 1px 0 var(--glass-rim), var(--glass-shadow);
+}
+.mode-room .room-pill {
+  display: inline-flex; align-items: center; gap: 6px; min-height: max(32px, var(--target, 32px)); padding: 6px 14px;
+  border: 0; border-radius: 999px; background: var(--well); color: var(--label); font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.mode-room .room-pill:hover { background: var(--well-strong, rgba(118, 118, 128, .24)); }
+.mode-room .room-pill[aria-pressed='true'] { background: var(--selected); color: var(--label); box-shadow: var(--selected-shadow); font-weight: 600; }
+.mode-room .room button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.mode-room .room-hud {
+  position: absolute; z-index: 5; top: calc(var(--t, 0px) + 10px); left: calc(var(--l, 0px) + 2px); right: calc(var(--r, 0px) + 2px);
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; pointer-events: none;
+}
+.mode-room .room-hud > * { pointer-events: auto; }
+.mode-room .room-here { padding: 10px 16px; min-width: 210px; }
+.mode-room .room-here b { display: block; font: 700 22px/1.15 var(--display); letter-spacing: -.02em; }
+.mode-room .room-here span { font: 12px var(--mono); color: var(--label-2); }
+.mode-room .room-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; align-items: center; }
+.mode-room .room-lab { margin-left: auto; }
+.mode-room .room.cramped .room-lab { display: none; }
+.mode-room .room-kicker { font-size: 11px; font-weight: 600; color: var(--label-2); padding: 0 4px 0 8px; }
+
+.mode-room .room-wall {
+  position: absolute; z-index: 6; left: 50%; top: calc(var(--hud-b, 0px) + 40px); transform: translateX(-50%);
+  width: max-content; max-width: min(440px, calc(100% - var(--l, 0px) - var(--r, 0px) - 24px)); padding: 10px 16px;
+  text-align: center; opacity: 0; transition: opacity .3s; pointer-events: none;
+}
+.mode-room .room-wall.show { opacity: 1; }
+
+/* The doors: your palette, standing on the floor just above the app's dock. The one you stand in is an open doorway. */
+.mode-room .room-doors {
+  position: absolute; z-index: 4; left: calc(var(--l, 0px) + 8px); right: calc(var(--r, 0px) + 8px); bottom: calc(var(--b, 0px) + 12px);
+  display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
+}
+.mode-room .room-door-row { display: flex; gap: 10px; align-items: flex-end; justify-content: center; width: 100%; }
+.mode-room .room-door {
+  position: relative; flex: 0 1 52px; min-width: 14px; height: 84px; padding: 0; border: 0;
+  border-radius: 50% 50% 8px 8px / 30% 30% 8px 8px; cursor: pointer; pointer-events: auto; transition: transform .3s;
+}
+.mode-room .room-door:hover { transform: translateY(-4px); }
+.mode-room .room-door.here {
+  height: 98px; cursor: default; background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); box-shadow: inset 0 1px 0 var(--glass-rim);
+}
+.mode-room .room-door.here:hover { transform: none; }
+.mode-room .room-door small { position: absolute; left: 0; right: 0; bottom: 8px; font: 600 11px var(--font); text-align: center; }
+.mode-room .room-door.here small { color: var(--label); }
+
+/* Experiments cover the room. */
+.mode-room .room-exp { position: absolute; inset: 0; z-index: 10; display: none; }
+.mode-room .room-exp.on { display: block; }
+.mode-room .room-field { position: absolute; inset: 0; transition: background-color .4s; }
+.mode-room .room-fix { position: absolute; left: 50%; top: var(--cy); width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--exp-ink); pointer-events: none; }
+.mode-room .room-ring { position: absolute; left: 50%; top: var(--cy); width: 120px; height: 120px; margin: -60px; color: var(--exp-ink); pointer-events: none; }
+.mode-room .room-ring svg { display: block; width: 100%; height: 100%; }
+.mode-room .room-ring circle { fill: none; stroke: currentColor; stroke-width: 3; }
+.mode-room .room-ring .track { stroke-opacity: .25; }
+.mode-room .room-ring .prog { stroke-opacity: .7; }
+.mode-room .room-card {
+  position: absolute; z-index: 1; left: 50%; bottom: calc(var(--b, 0px) + 12px); transform: translateX(-50%);
+  width: min(560px, calc(100% - var(--l, 0px) - var(--r, 0px) - 16px)); padding: 14px 18px; text-align: center;
+}
+.mode-room .room-card p { margin: 0 0 10px; }
+.mode-room .room-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.mode-room .room-split { position: absolute; inset: 0; display: flex; }
+.mode-room .room-split > div { flex: 1; position: relative; }
+.mode-room .room-chip { position: absolute; left: 50%; top: var(--chip-y); width: 110px; height: 110px; margin: -55px; border-radius: 6px; }
+.mode-room .room-bridge {
+  position: absolute; top: calc(var(--chip-y) - 14px); height: 28px; left: calc(25% + 53px); right: calc(25% + 53px);
+  opacity: 0; transition: opacity .5s; pointer-events: none;
+}
+.mode-room .room-bridge.show { opacity: 1; }
+.mode-room .room-grey { cursor: ns-resize; touch-action: none; }
+
+/* Reduced motion: no movement, instant changes. */
+.mode-room .room.reduced .room-wall,
+.mode-room .room.reduced .room-field,
+.mode-room .room.reduced .room-bridge,
+.mode-room .room.reduced .room-door { transition: none; }
+.mode-room .room.reduced .room-door:hover { transform: none; }
+
+/* Narrow rooms (phones). */
+@container (max-width: 700px) {
+  .mode-room .room-here { min-width: 0; flex: 1 1 auto; padding: 8px 14px; }
+  .mode-room .room-here b { font-size: 18px; }
+  .mode-room .room-lab { margin-left: 0; }
+  .mode-room .room-pill { padding: 6px 12px; }
+  .mode-room .room-door-row { gap: 6px; }
+  .mode-room .room-door { height: 64px; }
+  .mode-room .room-door.here { height: 76px; }
+}

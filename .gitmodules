@@ -1,3 +1,6 @@
 [submodule "vendor/color-engine"]
 	path = vendor/color-engine
 	url = https://github.com/gil336699/color-engine.git
+[submodule "vendor/voronoi-studio"]
+	path = vendor/voronoi-studio
+	url = https://github.com/gil336699/voronoi-studio.git

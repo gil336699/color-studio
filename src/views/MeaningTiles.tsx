@@ -32,14 +32,14 @@ function terms(a: Oklch, b: Oklch, model: HarmonyModel): { label: string; v: num
     return [
       { label: 'Hue difference', v: t.hue, tip: 'Similar hues score up; far-apart hues score down, more so when both are strong.' },
       { label: 'Chroma difference', v: t.chroma, tip: 'Similar colourfulness scores up.' },
-      { label: 'Light–dark step', v: t.step, tip: 'A clear step in lightness helps. The more the step, the better, up to about 40 to 50 steps of L*.' },
+      { label: 'Light–dark step', v: t.step, tip: 'A step under about 16 L* scores down; bigger steps score up, levelling off by about 50.' },
       { label: 'Both light', v: t.light, tip: 'Pairs of light colours were rated more harmonious.' },
     ]
   }
   const t = ouLuo2006(la, lb)
   return [
     { label: 'Chromatic effect', v: t.HC, tip: 'Similar hue and chroma score up.' },
-    { label: 'Lightness effect', v: t.HL, tip: 'Light pairs score up. A light–dark step under about 15 L* scores down.' },
+    { label: 'Lightness effect', v: t.HL, tip: 'Light pairs score up and dark pairs down (when the two L* add up to less than about 114). A light–dark step adds a little, most of it by about 15 L*.' },
     { label: 'Hue effect', v: t.HH, tip: 'Some hues helped harmony for the 2006 observers: blue and light yellow up; red, orange, purple and khaki down.' },
   ]
 }
@@ -73,7 +73,7 @@ export function HarmonyTile(props: HarmonyProps) {
               const on = r === i && c === j
               const label = `${colors[r]?.name} and ${colors[c]?.name}: ${sign(v)}, ${harmonyWords(v)}`
               return (
-                <g key={`${r}-${c}`} className={on ? 'pair on' : 'pair'} tabIndex={0} role="button" aria-label={label} aria-pressed={on}
+                <g key={`${r}-${c}`} className={on ? 'pair on' : 'pair'} tabIndex={0} role="button" aria-label={label} aria-pressed={on} data-tip={label}
                   onMouseEnter={() => setFocus([r, c])} onFocus={() => setFocus([r, c])} onClick={() => setFocus([r, c])}>
                   <rect x={x - cell / 2} y={y - cell / 2} width={cell} height={cell} fill="transparent" />
                   <circle cx={x} cy={y} r={rad} fill={v >= 0 ? '#1d1d1f' : 'none'} stroke="#1d1d1f" strokeWidth={v >= 0 ? 0 : 1.2} />
@@ -155,24 +155,29 @@ export function FeelingTile(props: FeelingProps) {
   return (
     <figure className="tile meaning-feel">
       <div className="tile-art">
-        <svg ref={svg} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`How the palette feels: ${words.warm}, ${words.heavy}, ${words.active}.`}
+        <svg ref={svg} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`How the palette reads: ${words.warm}, ${words.heavy}, ${words.active}.`}
           onPointerMove={(ev) => { const d = drag.current; if (d && d.id === ev.pointerId) moveTo(d.i, ev.clientY) }}
           onPointerUp={(ev) => { const d = drag.current; if (d && d.id === ev.pointerId) { drag.current = null; props.onEnd(d.i) } }}
           onPointerCancel={() => { const d = drag.current; drag.current = null; if (d) props.onEnd(d.i) }}>
           <rect x={M.l} y={M.t} width={W - M.l - M.r} height={H - M.t - M.b} fill="#f4f4f4" />
           <line x1={px(0)} x2={px(0)} y1={M.t} y2={H - M.b} stroke="#0002" />
           <line x1={M.l} x2={W - M.r} y1={py(0)} y2={py(0)} stroke="#0002" />
-          <text x={M.l + 2} y={H - M.b + 12} fontSize="8" fill="#6e6e73">passive</text>
-          <text x={W - M.r - 2} y={H - M.b + 12} fontSize="8" fill="#6e6e73" textAnchor="end">active</text>
-          <text x={M.l - 4} y={M.t + 7} fontSize="8" fill="#6e6e73" textAnchor="end">light</text>
-          <text x={M.l - 4} y={H - M.b} fontSize="8" fill="#6e6e73" textAnchor="end">heavy</text>
+          <text x={M.l + 2} y={H - M.b + 12} fontSize="9.5" fill="#48484d">passive</text>
+          <text x={W - M.r - 2} y={H - M.b + 12} fontSize="9.5" fill="#48484d" textAnchor="end">active</text>
+          <text x={M.l - 4} y={M.t + 7} fontSize="9.5" fill="#48484d" textAnchor="end">light</text>
+          <text x={M.l - 4} y={H - M.b} fontSize="9.5" fill="#48484d" textAnchor="end">heavy</text>
           {f.colors.map((c, k) => <line key={`l${k}`} x1={px(c.active)} y1={py(c.heavy)} x2={px(f.active)} y2={py(f.heavy)} stroke="#0003" strokeWidth="0.6" />)}
-          <circle cx={px(f.active)} cy={py(f.heavy)} r="9" fill="none" stroke="#1d1d1f" strokeWidth="1.6"><title>The palette: the mean of its colours</title></circle>
+          <circle cx={px(f.active)} cy={py(f.heavy)} r="9" fill="none" stroke="#1d1d1f" strokeWidth="1.6"><title>The palette, taken as the mean of its colours (tested on pairs)</title></circle>
           {f.colors.map((c, k) => {
             const s = colors[k]
             if (!s) return null
             return (
-              <circle key={k} cx={px(c.active)} cy={py(c.heavy)} r={hover === k ? 7 : 5.5} fill={css(s)} stroke="#fff" strokeWidth="1.4" className="feel-dot"
+              <g key={k} data-tip="Drag up or down to make this colour lighter or darker">
+              {/* A wider, invisible grab area round the small dot. */}
+              <circle cx={px(c.active)} cy={py(c.heavy)} r={14} fill="transparent" className="feel-hit" aria-hidden="true"
+                onPointerEnter={() => setHover(k)}
+                onPointerDown={(ev) => { ev.preventDefault(); (ev.currentTarget as Element).setPointerCapture(ev.pointerId); drag.current = { i: k, id: ev.pointerId }; setHover(k); props.onBegin(k) }} />
+              <circle cx={px(c.active)} cy={py(c.heavy)} r={hover === k ? 7 : 5.5} fill={css(s)} stroke="#fff" strokeWidth="1.4" className="feel-dot"
                 tabIndex={0} role="slider" aria-label={`${s.name}: ${sign(c.heavy, 1)} heavy, ${sign(c.active, 1)} active. Drag up or down to change its lightness.`}
                 aria-valuenow={Math.round(labD65Of(s.lch)[0])} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`L* ${Math.round(labD65Of(s.lch)[0])}`}
                 onKeyDown={(ev) => {
@@ -185,12 +190,13 @@ export function FeelingTile(props: FeelingProps) {
                 }}
                 onPointerEnter={() => setHover(k)} onFocus={() => setHover(k)}
                 onPointerDown={(ev) => { ev.preventDefault(); (ev.currentTarget as Element).setPointerCapture(ev.pointerId); drag.current = { i: k, id: ev.pointerId }; setHover(k); props.onBegin(k) }} />
+              </g>
             )
           })}
           {/* The warm–cool strip along the bottom: cool −3 to warm +5. */}
           <rect x={M.l} y={H - 9} width={W - M.l - M.r} height={3} rx={1.5} fill="url(#warmcool)" />
-          <text x={M.l - 4} y={H - 5} fontSize="8" fill="#6e6e73" textAnchor="end">cool</text>
-          <text x={W - M.r + 4} y={H - 5} fontSize="8" fill="#6e6e73">warm</text>
+          <text x={M.l - 4} y={H - 5} fontSize="9.5" fill="#48484d" textAnchor="end">cool</text>
+          <text x={W - M.r + 4} y={H - 5} fontSize="9.5" fill="#48484d">warm</text>
           <defs><linearGradient id="warmcool"><stop offset="0" stopColor="#5b8fd6" /><stop offset="0.375" stopColor="#ddd" /><stop offset="1" stopColor="#e2793a" /></linearGradient></defs>
           {f.colors.map((c, k) => { const s = colors[k]; return s ? <circle key={`w${k}`} cx={px(c.warm)} cy={H - 7.5} r="2.6" fill={css(s)} stroke="#fff" strokeWidth="0.8" /> : null })}
           <path d={`M${px(f.warm) - 3.5} ${H - 1} L${px(f.warm)} ${H - 5} L${px(f.warm) + 3.5} ${H - 1}Z`} fill="#1d1d1f" />

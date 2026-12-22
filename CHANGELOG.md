@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0 2026-12-21
+
+A rebuild around exploring: you learn colour by moving through it.
+
+- **Explore is the new home.** The colour solid fills the window, drawn as Voronoi cells with gaps between them and an exact colour in every pixel (no shading). Pick a model from the menu: the RGB and CMY cubes, the HSV cylinder and cone, the HSL double cone, CIELAB and OKLab.
+- **Move through the inside, not only cut it open.** Four knives: Whole, Level (one value), Page (one hue and its opposite) and Lens (a cut that faces you and moves in and out of the solid, stopping at its edges). The slice card shows the cut flat as Cells or Classic, with value lines every 10.
+- **Maps**, in vector so they stay sharp at any zoom: three colour wheels (painter’s, screen, OKLCH), Level (one click makes your colours the same value, or even steps), a distance web, a hue slice, and the CIE xy horseshoe with colour-blind confusion lines.
+- **Garden:** palettes grow, mutate and split. Split follows the I Ching’s halving, 1 to 2 to 4 to 8: each split by value, then warmth, then chroma, and each leaf faces its opposite across the circle.
+- **Room:** step inside one colour. The afterimage, one chip in two rooms, and "Which is lighter?" let you feel simultaneous contrast and the Helmholtz–Kohlrausch effect.
+- **Grow:** your palette paints living patterns (reaction–diffusion, line growth, slime mould, flow lines, veins and pebbles), each at the shares you set, with what it really covered shown underneath.
+- **Mood flow**, a new rule: draw a path across a map of feeling (cool to warm, light to heavy, passive to active) and the colours follow it in order, like a film’s colour script. Heaviness sets value exactly; warmth and activity choose hue and chroma, from Ou et al. (2018). Feelings no screen can show are greyed out, and a colour that can only come near is marked "(closest reachable)".
+- **Chord**, a new rule: a chord as colours, with lightness as pitch and chroma as loudness. Move a colour and its note name follows.
+- **Composition ratio.** Each swatch is as wide as its share of the picture. Drag the seams between swatches, or pick Equal, 60 · 30 · 10, Golden split or Balanced by lightness (the last three are labelled as traditions). No share drops below 2 %, so every colour stays visible.
+- **A calmer frame.** On a desktop the top bar is one row; on tablets and phones the six views get a row of their own. It holds the views, a "See as" menu (colour, values, three colour-vision looks) and a "Made for" menu (screen, wide screen, print). The recipe and checks fold away under ☰. Fewer controls on screen: 44 in Explore, down from 79.
+- **Flow.** Views settle in when you switch to them, and a shuffle flows the old colours into the new ones. Both turn off when your system asks for less motion.
+- **Science fixes from a colour scientist’s review:** value is described as what a camera or black-and-white photo measures, with "looks about" beside it for vivid colours; the afterimage colour now comes from a cone-fatigue model (von Kries) instead of a 180° turn; xy is called chromaticity; dark greens keep their hue in their names.
+- **Edit colours directly.** Type a hex code for the selected colour in the dock. Remove a colour with its × or the Delete key (Undo brings it back). In Explore, click any point of the solid to pin its colour, then Keep adds it to the palette.
+- **Room:** walking changes the colour you stand in, as dragging does elsewhere; Keep a copy leaves that colour in the palette and walks on with a copy. Esc leaves an experiment.
+- **Print fixes:** dark colours now get black ink instead of being flagged, and a colour moved by Fit all to print always prints. When only locked colours are out of range, Fit says so.
+- **Screens of every size:** phones and tablets show all six views; Explore's dock and Grow's patterns wrap instead of hiding off the edge; on a short stage the extra panels step aside. In dark mode, Room and Grow use denser glass so text stays readable over a light colour. Tooltips that would run off the window flip to the other side.
+- Help lists the keys for the view you are in. The 0.1 3D, Top and Side views are replaced by Explore.
+
 ## 0.1.0 2026-12-21
 
 The first release.

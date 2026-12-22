@@ -10,6 +10,10 @@
   --font-text: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  /* Short names the modes use (from the 0.2 prototypes). */
+  --font: var(--font-text);
+  --mono: var(--font-mono);
+  --display: var(--font-display);
 
   --tint: #007aff;
   --tint-hover: #0a6de0;
@@ -20,7 +24,7 @@
   --tint-text: #0062c4;
   --focus: #0066d6;
   --green-text: #17692c;
-  --mark-good: #1f8a3a;
+  --mark-good: #1a7f35;
   --mark-fair: #9a6700;
   --mark-weak: #d70015;
   --mark-info: #6e6e73;
@@ -110,6 +114,11 @@
   :root { --glass: rgba(32, 32, 34, .97); --glass-line: rgba(255, 255, 255, .5); --separator: rgba(255, 255, 255, .4); --label-2: rgba(255, 255, 255, .85); --label-3: rgba(255, 255, 255, .7); }
 }
 @media (pointer: coarse) { :root { --target: 44px; } }
+/* Room and Grow fill the stage with a colour that is often light. In dark mode, thin dark glass over it turns a muddy
+   grey and its text fails contrast, so the glass there is dense, as with increased contrast. */
+@media (prefers-color-scheme: dark) {
+  .studio:has(.mode-room), .studio:has(.mode-grow) { --glass: rgba(32, 32, 34, .95); --label-2: rgba(255, 255, 255, .85); --label-3: rgba(255, 255, 255, .7); }
+}
 
 * { box-sizing: border-box; }
 html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
@@ -156,6 +165,8 @@ button.icon { width: var(--target); padding: 0; }
 .row .sub { color: var(--label-2); font-weight: 400; }
 .note { color: var(--label-2); font-size: 12px; margin-top: 6px; }
 .note.warn { color: var(--orange); }
+/* Preview tiles are white paper in both schemes, so their notes keep a dark grey. */
+.tile .note { color: #5f5f64; }
 input[type="range"] { width: 100%; height: var(--target); margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
 input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--tint) var(--fill, 50%), var(--well-strong) var(--fill, 50%)); }
 input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -9px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .3), 0 0 0 .5px rgba(0, 0, 0, .06); }
@@ -190,7 +201,7 @@ input[type="number"] { width: 88px; text-align: right; }
 
 /* Layout: the stage fills the window; panels float. */
 .studio { position: relative; width: 100%; height: 100%; }
-.stage { position: absolute; inset: 0; }
+.stage { position: absolute; inset: 0; z-index: 0; }
 .space3d, .plane { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .space3d canvas { display: block; touch-action: none; }
 .labels3d { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -202,7 +213,7 @@ input[type="number"] { width: 88px; text-align: right; }
 .caption { position: absolute; z-index: 1; background: var(--glass-dense); pointer-events: none; }
 .topbar { position: absolute; left: var(--gap); top: var(--gap); right: calc(var(--inspector) + 2 * var(--gap)); display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; pointer-events: none; z-index: 3; }
 .topbar > * { pointer-events: auto; }
-.brand { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 8px 7px 18px; min-width: 212px; }
+.brand { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 6px 6px 18px; }
 .kicker { color: var(--label-2); font-size: 11px; font-weight: 600; }
 .brand h1 { font: 700 17px/1.2 var(--font-display); letter-spacing: -.02em; }
 .stagebar { display: flex; gap: 8px; align-items: center; padding: 6px; flex-wrap: wrap; }
@@ -214,7 +225,7 @@ input[type="number"] { width: 88px; text-align: right; }
 .isec .sec { margin-top: 12px; }
 .inspector select { width: 100%; }
 .sheet-toggle { display: none; }
-.dock { position: absolute; left: var(--gap); right: calc(var(--inspector) + 2 * var(--gap)); bottom: var(--gap); padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: 14px; z-index: 3; }
+.dock { position: absolute; left: var(--gap); right: calc(var(--inspector) + 2 * var(--gap)); bottom: var(--gap); padding: 10px; display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; z-index: 3; }
 @media (max-width: 1280px) and (min-width: 981px) { .dock { grid-template-columns: minmax(0, 1fr) 180px; } }
 .swatches { display: grid; gap: 6px; min-height: 104px; }
 .swatch { position: relative; border-radius: 14px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08); min-width: 0; container-type: inline-size; }
@@ -230,9 +241,11 @@ input[type="number"] { width: 88px; text-align: right; }
 .swatch .pick:hover:not(:disabled) { background: rgba(255, 255, 255, .06); }
 .sname { font-weight: 650; font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .shex, .sink { font-size: 11px; opacity: .85; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.lock { position: absolute; right: 3px; top: 3px; min-height: var(--target); width: var(--target); padding: 0; background: transparent; color: inherit; font-size: 13px; opacity: .55; }
+.lock { position: absolute; right: 3px; top: 3px; min-height: var(--target); width: var(--target); padding: 0; background: transparent; color: inherit; font-size: 13px; opacity: .65; }
 .lock.on, .swatch:hover .lock { opacity: 1; }
 .lock:hover:not(:disabled) { background: rgba(127, 127, 127, .2); }
+.remove { position: absolute; right: 3px; bottom: 3px; min-height: var(--target); width: var(--target); padding: 0; background: transparent; color: inherit; font-size: 16px; line-height: 1; opacity: .7; }
+.remove:hover { opacity: 1; background: rgba(127, 127, 127, .2); }
 .lock:focus-visible { outline-offset: -3px; opacity: 1; }
 .dock-side { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; min-width: 0; }
 .dock-side .chips { margin: 0; }
@@ -246,6 +259,7 @@ input[type="number"] { width: 88px; text-align: right; }
 .rule { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; min-height: 44px; padding: 6px 12px; border-radius: var(--r-group); background: var(--group); white-space: normal; text-align: left; }
 .rule b { font-weight: 600; font-size: 13px; }
 .rule span { color: var(--label-2); font-size: 11px; }
+.rule[aria-checked="true"] span { color: var(--label); }
 /* Selected is a white card with a grey edge; the keyboard ring is blue and outside, so the two never look alike. */
 .rule[aria-checked="true"] { background: var(--selected); box-shadow: var(--selected-shadow), inset 0 0 0 1.5px var(--label-2); }
 .rule-note { line-height: 1.4; }
@@ -291,9 +305,9 @@ button.linkish { background: none; padding: 0 2px; min-height: var(--target); co
 .tile-art { aspect-ratio: 5 / 3; display: grid; overflow: hidden; }
 .tile-art > svg, .tile-art > canvas { width: 100%; height: 100%; display: block; }
 .tile figcaption { padding: 8px 12px 10px; font-size: 12px; line-height: 1.35; }
-.tile figcaption span { color: #6e6e73; }
+.tile figcaption span { color: #5f5f64; }
 .tile figcaption .grad-drift { display: block; margin-top: 4px; color: #8a4b00; }
-.bench-facts .looks { color: #6e6e73; }
+.bench-facts .looks { color: #5f5f64; }
 .ui-mock { display: grid; place-items: center; padding: 14px; }
 .ui-card { width: 100%; max-width: 280px; border-radius: 14px; padding: 14px; position: relative; box-shadow: 0 1px 4px rgba(0, 0, 0, .08); }
 .ui-badge { position: absolute; right: 12px; top: 12px; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
@@ -319,7 +333,7 @@ button.linkish { background: none; padding: 0 2px; min-height: var(--target); co
 .bench-chip { height: 86px; border-radius: 12px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08); }
 .bench-chip:hover:not(:disabled) { filter: brightness(1.02); }
 .bench-name { font-weight: 650; font-size: 14px; }
-.bench-facts { display: grid; gap: 1px; font-size: 11px; color: #6e6e73; }
+.bench-facts { display: grid; gap: 1px; font-size: 11px; color: #5f5f64; }
 .series { display: grid; grid-template-rows: repeat(9, 28px); gap: 2px; }
 .step { min-height: 0; height: 28px; border-radius: 6px; justify-content: flex-start; padding: 0 8px; font-size: 10px; font-weight: 600; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .06); }
 .step span { background: rgba(255, 255, 255, .78); color: #1d1d1f; padding: 0 5px; border-radius: 4px; }
@@ -400,7 +414,7 @@ button.linkish { background: none; padding: 0 2px; min-height: var(--target); co
 .grad-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; padding: 12px 12px 4px; align-items: center; }
 .grad-rows { display: grid; gap: 4px; }
 .grad-head, .grad-row { display: grid; grid-template-columns: 104px minmax(80px, 1fr) 78px 60px 56px; gap: 10px; align-items: center; }
-.grad-head { font-size: 10.5px; font-weight: 600; color: #6e6e73; padding: 0 8px; }
+.grad-head { font-size: 10.5px; font-weight: 600; color: #5f5f64; padding: 0 8px; }
 .grad-head span:nth-child(n+3) { text-align: right; text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
 .grad-row { min-height: 40px; padding: 4px 8px; border-radius: 12px; background: transparent; color: #1d1d1f; font-weight: 400; text-align: left; justify-content: initial; }
 .grad-row:hover:not(:disabled) { background: rgba(0, 0, 0, .04); }
@@ -455,4 +469,128 @@ button.linkish { background: none; padding: 0 2px; min-height: var(--target); co
 .term-fill.down { background: none; box-shadow: inset 0 0 0 1.2px #1d1d1f; }
 .term-v { font-variant-numeric: tabular-nums; text-align: right; color: #3a3a3c; }
 .meaning-feel .feel-dot { cursor: ns-resize; outline: none; }
+.meaning-feel .feel-hit { cursor: ns-resize; }
 .meaning-feel .feel-dot:focus-visible { stroke: var(--tint); stroke-width: 2.4; }
+
+/* ---- Modes (0.2): each mode draws into the stage, which fills the window under the floating panels. Mode styles are
+   scoped under .mode-<id>, so they never reach the app's own panels. ---- */
+.mode-stage { position: fixed; inset: 0; overflow: hidden; z-index: 0; }
+.mode-box { position: absolute; inset: 0; }
+.mode-loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; color: var(--label-3); font: 500 13px var(--font-text); }
+.mode-error { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; padding: 14px 18px; border-radius: var(--r-group); font: 500 13px var(--font-text); color: var(--label); }
+
+/* ---- Composition bar (in the dock): each colour as wide as its share; gaps, not outlines ---- */
+
+
+/* ---- 0.2 frame: one top row, menus as pills, the swatches as the share bar, the sheet closed until asked for ---- */
+.menu { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: var(--target); padding: 0 28px 0 12px; border-radius: 999px; background: var(--well); font-weight: 500; white-space: nowrap; }
+.menu:hover { background: var(--well-strong); }
+.menu::after { content: ''; position: absolute; right: 12px; top: 50%; width: 6px; height: 6px; margin-top: -5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); opacity: .6; pointer-events: none; }
+.menu select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; appearance: none; border: 0; }
+.menu:has(select:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.menu-icon { font-size: 14px; opacity: .75; }
+button.quiet { background: transparent; }
+button.quiet:hover:not(:disabled) { background: var(--well); }
+.sheet-btn.on { background: var(--selected); box-shadow: var(--selected-shadow); }
+@media (min-width: 981px) {
+  .studio.sheet-closed { --inspector: 0px; }
+  .studio.sheet-closed .inspector { display: none; }
+  .studio.sheet-closed .topbar, .studio.sheet-closed .dock { right: var(--gap); }
+}
+@media (max-width: 980px) { .sheet-btn { display: none; } }
+
+.swatchbar { display: grid; gap: 6px; min-width: 0; }
+.sw-row { display: flex; align-items: stretch; min-height: 96px; min-width: 0; }
+.sw-row .swatch { flex: 1 1 0; min-width: 30px; transition: flex-grow .12s ease-out; }
+.seam { position: relative; flex: none; width: 6px; cursor: ew-resize; touch-action: none; outline: none; }
+.seam::before { content: ''; position: absolute; top: 0; bottom: 0; left: -9px; right: -9px; z-index: 1; }
+.seam::after { content: ''; position: absolute; left: 2px; top: 28%; bottom: 28%; width: 2px; border-radius: 1px; background: var(--label); opacity: 0; transition: opacity .15s; }
+.seam:hover::after, .seam.dragging::after, .seam:focus-visible::after { opacity: .6; }
+.seam:focus-visible { box-shadow: 0 0 0 2px var(--focus); border-radius: 3px; }
+.sshare { position: absolute; left: 10px; top: 8px; font-size: 11px; font-weight: 600; opacity: .8; }
+@container (max-width: 56px) { .sshare { left: 6px; font-size: 10px; } }
+@container (max-width: 40px) { .sshare, .sname { display: none; } }
+.sw-real { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--label-2); }
+.sw-real-track { display: flex; gap: 1px; height: 4px; flex: 1; min-width: 40px; border-radius: 2px; overflow: hidden; }
+.sw-real-label { white-space: nowrap; color: var(--label); }
+.dock-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.recipe-chip { border: 0; cursor: pointer; min-height: 28px; }
+/* Tablets: the hex is in the dock's hex field, so a swatch keeps its name and value clear of the share label. */
+@media (max-width: 980px) { .sw-row { min-height: 72px; } .sw-row .shex { display: none; } }
+/* Phones: tall enough that a selected swatch's lock (top) and × (bottom) never touch. */
+/* Phones: only the selected swatch has a lock you can press, small in its corner, so a tap anywhere on another swatch
+   selects it; Remove moves to the dock row; the share bar already shows the shares. */
+@media (max-width: 560px) {
+  .sw-row { min-height: 60px; }
+  .dock-side .challenge { display: none; }
+  .sw-row .sshare { display: none; }
+  .sw-row .swatch:not(.on) .lock { pointer-events: none; }
+  .sw-row .swatch:not(.on) .lock:not(.on) { display: none; }
+  .sw-row .remove { display: none; }
+  .sw-row .lock { right: 0; top: 0; width: 32px; min-height: 32px; }
+  .dock-row .dock-remove { display: inline-flex; }
+}
+.dock-remove { display: none; width: var(--target); min-height: var(--target); padding: 0; font-size: 18px; line-height: 1; border-radius: 999px; background: var(--well); align-items: center; justify-content: center; }
+@media (prefers-reduced-motion: reduce) { .seam::after, .sw-row .swatch { transition: none; } }
+/* Tablets and phones: two rows, so Export and the menus are always on screen. The view tabs scroll inside their pill. */
+@media (max-width: 980px) {
+  .topbar { flex-wrap: wrap; overflow: visible; padding-bottom: 0; margin-bottom: 0; pointer-events: none; gap: 8px; }
+  .topbar > * { flex: none; }
+  /* The view tabs get their own full row, so all six are always in sight. */
+  .topbar .views { order: -1; flex: 1 0 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .topbar .views .seg { display: flex; width: 100%; }
+  .topbar .views .seg button { flex: 1 1 auto; }
+  .topbar .views::-webkit-scrollbar { display: none; }
+  .topbar .stagebar.end { margin-left: auto; }
+}
+@media (max-width: 560px) {
+  .topbar .views .seg button { padding: 0 4px; font-size: 13px; }
+  .brand h1 { display: none; }
+  .brand { padding: 4px; }
+  .topbar .looks .menu:first-child .menu-text { display: none; }
+  .topbar .stagebar { padding: 3px; gap: 2px; }
+  .topbar .end button { padding: 0 8px; font-size: 13px; }
+  .topbar .looks .menu { font-size: 13px; padding: 0 22px 0 9px; }
+  .topbar .looks .menu::after { right: 9px; }
+  .topbar { gap: 6px; }
+  .brand .icon { width: 38px; min-height: 38px; }
+}
+/* Desktop: with the sheet open the title gives way, so the top bar stays one row. */
+@media (max-width: 1500px) { .studio:not(.sheet-closed) .brand h1 { display: none; } .studio:not(.sheet-closed) .brand { padding: 4px; } }
+@media (max-width: 1100px) { .brand h1 { display: none; } .brand { padding: 4px; } }
+/* Squint: a real squint softens the picture as well as dropping colour, so close values merge into big shapes. */
+.studio.squint .mode-stage canvas, .studio.squint .mode-stage .x-drawer svg, .studio.squint .overlay-view svg { filter: blur(2px); }
+/* Mood flow pad */
+.moodpad { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 4px; min-width: 0; }
+.moodpad svg { width: 100%; max-width: 360px; justify-self: center; height: auto; display: block; touch-action: none; }
+.mood-none { fill: var(--label); opacity: .035; }
+.mood-hit { fill: transparent; cursor: grab; }
+.mood-line { fill: none; stroke: var(--label); stroke-width: 1.5; stroke-linejoin: round; opacity: .7; }
+.mood-dot { stroke: var(--surface, #fff); stroke-width: 2; }
+.mood-station { fill: var(--glass-dense); stroke: var(--label); stroke-width: 1.5; cursor: grab; }
+.mood-station.far { stroke-dasharray: 3 2.5; }
+.mood-station:focus-visible { outline: none; stroke: var(--focus); stroke-width: 3; }
+.mood-num { font: 600 11px var(--font-ui, system-ui); fill: var(--label); text-anchor: middle; pointer-events: none; }
+.mood-axis { font: 500 10px var(--font-ui, system-ui); fill: var(--label-2); }
+.mood-axis.end { text-anchor: end; }
+.mood-lanes { display: grid; gap: 2px; }
+.mood-lane { display: grid; grid-template-columns: 16px 1fr 52px; align-items: center; gap: 8px; font-size: 12px; color: var(--label-2); }
+.mood-lane input { width: 100%; }
+.mood-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+/* Flow: views settle in; after a shuffle the palette flows into its new colours */
+.overlay-view { animation: view-in 560ms cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes view-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.studio.flowing .swatch { transition: background-color 560ms cubic-bezier(.2, .7, .2, 1), color 560ms, flex-grow 560ms; }
+@media (prefers-reduced-motion: reduce) {
+  /* Beats the global animation: none, so every view gets the same short fade. */
+  .overlay-view { animation: view-fade 150ms ease both !important; }
+  .studio.flowing .swatch { transition: background-color 150ms ease, color 150ms; }
+}
+@keyframes view-fade { from { opacity: 0; } to { opacity: 1; } }
+/* Hex field for the selected colour, in the dock */
+.hexfield { display: inline-flex; align-items: center; gap: 6px; height: var(--target); padding: 0 10px 0 6px; border-radius: 999px; background: var(--fill, rgba(127, 127, 127, .12)); }
+.hexfield .hex-chip { width: 18px; height: 18px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); forced-color-adjust: none; }
+.hexfield input { width: 7.2ch; border: 0; background: transparent; color: var(--label); font: 600 12.5px var(--mono); padding: 0; outline: none; }
+.hexfield:focus-within { box-shadow: 0 0 0 2px var(--focus); }
+.menu-prefix { color: var(--label-2); margin-right: 4px; font-weight: 500; }
+@media (max-width: 560px) { .menu-prefix { display: none; } }

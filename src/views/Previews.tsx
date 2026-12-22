@@ -149,7 +149,7 @@ function Grid({ colors, look, gamut, onPick }: Props) {
 
 function Print({ colors, look, gamut, print }: Props) {
   if (!print) {
-    return <div className="print-empty">Switch the mode to <b>CMYK</b> to see each colour as ink percentages and which ones a press cannot print.</div>
+    return <div className="print-empty">Choose <b>Made for → Print</b> in the top bar to see each colour as ink percentages and which ones a press cannot print.</div>
   }
   return (
     <div className="print-list">
@@ -180,7 +180,7 @@ export function Previews(props: Props) {
       <Tile title="Chart" note="Bars and lines in palette order."><Chart {...props} /></Tile>
       <Tile title="Pattern" note="89 seeds on the golden-angle spiral."><Pattern {...props} /></Tile>
       <Tile title="Contrast grid" note={props.colors.length > 7 ? 'The first 7 colours as text on each other; L = large text only.' : 'Every colour as text on every other; L = large text only.'}><Grid {...props} /></Tile>
-      <Tile title="Print" note={props.print ? `Inks for ${props.print.profile}.` : 'CMYK mode shows inks.'}><Print {...props} /></Tile>
+      <Tile title="Print" note={props.print ? `Inks for ${props.print.profile}.` : 'Made for → Print shows inks.'}><Print {...props} /></Tile>
     </div>
   )
 }
