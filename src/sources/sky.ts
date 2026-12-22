@@ -3,9 +3,10 @@ import { SPACES, oklabToOklch, rgbToOklab, type Oklch } from '../engine'
 import { GAMUT, clamp } from '../modes/shared/kit'
 import { mainColours, type Frame, type Knob, type Source, type Why } from '../frame'
 import { noGl, spectrumSvg } from './chart'
+import { Birds } from './sky-birds'
 import { program, type Prog } from '../modes/grow/patterns/gl'
 import {
-  AIR, HILLS, PITCH, SUN, VFOV, WL, azElOf, dirOf, display, exposureFor, hillLight, inscatter, msSource, rayOf, ridge, screenOf, skyIrradiance, skyShader, sunAtGround,
+  AIR, GLARE, HILLS, HORIZON_Y, PITCH, SUN, SUN_OMEGA, SUN_R, VFOV, WL, azElOf, dirOf, display, exposureFor, glareSpread, hillLight, inscatter, msSource, rayOf, ridge, screenOf, skyIrradiance, skyShader, sunAtGround,
   toXyz16, type Air,
 } from '../nature/sky-model'
 
@@ -20,6 +21,14 @@ const TV = Math.tan((VFOV / 2) * Math.PI / 180)
 
 type V3 = [number, number, number]
 const fromXyzSrgb = SPACES.srgb.fromXyz as unknown as number[][]
+
+/** The highest the sun goes: the top of the view is about 39° up, so the sun stays on screen. */
+const SUN_MAX = 36
+/** Exposure floor at dusk: the glow over the horizon maps to this scene brightness (after exposure). */
+const GLOW_KEY = 0.5
+/** The sun goes down to the end of civil twilight. Deeper, most sky light has scattered many times, which this
+ * single-scattering model leaves out (it would show an olive band), so the range stops here. */
+const SUN_MIN = -6
 
 export class SkySource implements Source {
   readonly id = 'sky'
@@ -38,6 +47,12 @@ export class SkySource implements Source {
   private raf = 0
   private lightFor = ''
   private keyTimer = 0
+  /** A drag that starts while an arrow-key run is still settling: the key run becomes its own undo step first. */
+  private flushKeys() {
+    if (!this.keyTimer) return
+    clearTimeout(this.keyTimer); this.keyTimer = 0
+    this.palette(true); this.say()
+  }
   private active = false
   private downAt: [number, number] = [0, 0]
   private moved = false
@@ -48,6 +63,7 @@ export class SkySource implements Source {
   private exposure = 1
   private grad: Oklch[] = []
   private lastAirMass = 1
+  private birds: Birds | null = null
 
   mount(host: HTMLElement, frame: Frame) {
     this.frame = frame
@@ -66,15 +82,25 @@ export class SkySource implements Source {
     if (!this.prog) noGl(host, 'the sky')
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.prog = null })
     this.canvas.addEventListener('webglcontextrestored', init)
+    this.birds = new Birds(host, (x, y) => this.rayAt(x, y))
     let dragging = false
+    // A tap on the flock scares it instead of moving the sun there.
+    let scaring = false
     const follow = (e: PointerEvent) => {
       const [az, el] = this.dirAt(e.clientX, e.clientY)
       this.sunAz = clamp(az, -80, 80)
-      this.sunEl = clamp(el, -10, 45)
+      this.sunEl = clamp(el, SUN_MIN, SUN_MAX)
       this.changed()
     }
-    host.addEventListener('pointerdown', (e) => { host.setPointerCapture(e.pointerId); dragging = true; this.downAt = [e.clientX, e.clientY]; this.moved = false })
+    host.addEventListener('pointerdown', (e) => {
+      this.flushKeys()
+      host.setPointerCapture(e.pointerId); dragging = true; this.downAt = [e.clientX, e.clientY]; this.moved = false
+      scaring = !!this.birds?.hit(e.clientX, e.clientY)
+      if (scaring) this.birds?.scare(e.clientX, e.clientY, 1200)
+    })
     host.addEventListener('pointermove', (e) => {
+      // The pointer is a hawk: birds near it dart away (a mouse just hovering, or a finger dragging the sun).
+      if (e.pointerType === 'mouse' || dragging) this.birds?.scare(e.clientX, e.clientY)
       if (!dragging) return
       if (!this.moved && Math.hypot(e.clientX - this.downAt[0], e.clientY - this.downAt[1]) < 6) return
       this.moved = true
@@ -85,15 +111,24 @@ export class SkySource implements Source {
       dragging = false
       // A hold explained what is under the finger: letting go must not move the sun there.
       if (this.frame.holding) return
+      if (!this.moved && scaring) return
       if (!this.moved) follow(e)
       this.palette(true); this.say()
     })
+    // The system took the pointer (a scroll, a palm, an alert): keep what the drag reached, as letting go would.
+    const cancel = () => {
+      if (!dragging) return
+      dragging = false
+      if (this.moved && !this.frame.holding) { this.palette(true); this.say() }
+    }
+    host.addEventListener('pointercancel', cancel)
+    host.addEventListener('lostpointercapture', cancel)
     host.addEventListener('wheel', (e) => {
       if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return
       this.air.mie = clamp(this.air.mie * Math.exp(e.deltaY * 0.0025), 0.003, 0.09)
       this.changed()
       clearTimeout(this.palTimer)
-      this.palTimer = window.setTimeout(() => { this.palette(true); this.frame.whisper(this.hazeWords()) }, 260)
+      this.palTimer = window.setTimeout(() => { this.palTimer = 0; this.palette(true); this.frame.whisper(this.hazeWords()) }, 260)
     }, { passive: true })
     this.resize()
   }
@@ -102,6 +137,12 @@ export class SkySource implements Source {
   /** Screen point to (azimuth, elevation) in degrees, through the same pinhole camera as the shader. */
   private dirAt(x: number, y: number): [number, number] { return azElOf(this.rayAt(x, y)) }
   private rayAt(x: number, y: number) { return rayOf((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, this.aspect()) }
+  /** How much of the Sun's disc is above the horizon and the ridges in front of it (0 to 1). */
+  private sunVisible(): number {
+    let top = -SUN_R * 1.0
+    for (let k = 0; k < HILLS.length; k++) top = Math.max(top, ridge(k, this.sunAz, this.seed))
+    return clamp((this.sunEl - top) / (2 * SUN_R) + 0.5, 0, 1)
+  }
   private sunScreen(): [number, number] {
     const p = screenOf(this.sunDir(), this.aspect()) ?? [0, -2]
     return [((p[0] + 1) / 2) * innerWidth, ((1 - p[1]) / 2) * innerHeight]
@@ -110,7 +151,7 @@ export class SkySource implements Source {
   show(on: boolean) {
     this.active = on
     if (on) { this.dirty = true; this.start(); this.palette(true) }
-    else { cancelAnimationFrame(this.raf); this.raf = 0; clearTimeout(this.palTimer); clearTimeout(this.keyTimer) }
+    else { cancelAnimationFrame(this.raf); this.raf = 0; clearTimeout(this.palTimer); this.palTimer = 0; clearTimeout(this.keyTimer); this.keyTimer = 0 }
   }
   /** One animation loop at most, however often the source is shown. */
   private start() { if (!this.raf) this.raf = requestAnimationFrame(this.loop) }
@@ -120,6 +161,7 @@ export class SkySource implements Source {
     const dpr = Math.min(1.5, devicePixelRatio || 1)
     this.canvas.width = Math.round(innerWidth * dpr)
     this.canvas.height = Math.round(innerHeight * dpr)
+    this.birds?.resize()
     this.dirty = true
   }
   renew() {
@@ -127,16 +169,20 @@ export class SkySource implements Source {
     this.sunEl = -4 + r() * 30
     this.sunAz = (r() - 0.5) * 50
     this.air.mie = 0.004 + r() ** 2 * 0.06
+    // A low sun sometimes finds mist still lying in the valleys, as on real mornings and evenings.
+    this.air.mist = this.sunEl < 8 && r() < 0.4 ? 0.12 + r() * 0.25 : AIR.mist
     this.seed = Math.floor(r() * 1000)
     this.changed()
     this.palette(true)
     this.say()
   }
 
+  /** The scene moved: redraw, and let the strip follow. A fresh palette comes at most every 160 ms while the sun
+   * moves (a smooth drag never pauses, so waiting for a pause would leave the strip still until the release). */
   private changed() {
     this.dirty = true
-    clearTimeout(this.palTimer)
-    this.palTimer = window.setTimeout(() => this.palette(false), 90)
+    if (this.palTimer) return
+    this.palTimer = window.setTimeout(() => { this.palTimer = 0; this.palette(false) }, 160)
   }
 
   private sunDir(): V3 { return dirOf(this.sunAz, this.sunEl) }
@@ -150,7 +196,19 @@ export class SkySource implements Source {
     this.skyE = skyIrradiance(s, this.air)
     this.ms = msSource(this.skyE)
     if (!this.noonY) this.noonY = this.meanY(dirOf(0, 45), { ...AIR }, msSource(skyIrradiance(dirOf(0, 45), AIR)))
-    this.exposure = exposureFor(this.meanY(s, this.air, this.ms), this.noonY)
+    // As a photographer would at dusk: once the sun is down, expose so the glow over the horizon reads clearly
+    // (it never darkens a brighter scene, so day and sunset are unchanged).
+    this.exposure = Math.max(exposureFor(this.meanY(s, this.air, this.ms), this.noonY), GLOW_KEY / this.glowY(s))
+  }
+  /** The brightest open sky low over the horizon on the sun's side, away from the disc and its glare. */
+  private glowY(s: V3) {
+    let y = 1e-12
+    for (const az of [-30, -15, 0, 15, 30]) for (const el of [1, 2, 4, 7]) {
+      const d = dirOf(this.sunAz + az, el)
+      if (Math.acos(Math.min(1, d[0] * s[0] + d[1] * s[1] + d[2] * s[2])) * 180 / Math.PI < 6) continue
+      y = Math.max(y, toXyz16(inscatter(d, s, this.air, Infinity, 12, this.ms).radiance)[1])
+    }
+    return y
   }
   /** Average brightness of the open sky in view (away from the sun's glare), for exposure. */
   private meanY(s: [number, number, number], air: Air, ms: number[]) {
@@ -164,12 +222,14 @@ export class SkySource implements Source {
     this.raf = 0
     if (!this.active) return
     if (this.dirty) { this.dirty = false; this.freshLight(); this.draw() }
+    this.birds?.frame(performance.now(), this.frame.reduced)
     this.raf = requestAnimationFrame(this.loop)
   }
   /** The light for the sun as it is now; recomputed only when the sun, the haze or the seed changed. */
   private freshLight() {
-    const key = `${this.sunEl},${this.sunAz},${this.air.mie},${this.seed},${this.aspect()}`
+    const key = `${this.sunEl},${this.sunAz},${this.air.mie},${this.air.mist},${this.seed},${this.aspect()}`
     if (key !== this.lightFor || !this.sunG.length) { this.updateLight(); this.lightFor = key }
+    this.birds?.setLight({ sun: this.sunDir(), air: this.air, sunG: this.sunG, skyE: this.skyE, ms: this.ms, exposure: this.exposure, sunAz: this.sunAz, sunEl: this.sunEl }, key)
   }
 
   private draw() {
@@ -188,7 +248,11 @@ export class SkySource implements Source {
     gl.uniform1f(u('uOzone'), this.air.ozone)
     gl.uniform1f(u('uExposure'), this.exposure)
     gl.uniform1f(u('uSeed'), this.seed)
-    gl.uniform1f(u('uSunSize'), 0.6)
+    gl.uniform1f(u('uMist'), this.air.mist)
+    gl.uniform1f(u('uSunVis'), this.sunVisible())
+    gl.uniform1f(u('uGlare'), GLARE)
+    gl.uniform1fv(u('uCrown'), HILLS.map((h) => h.crown))
+    gl.uniform2f(u('uRes'), this.canvas.width, this.canvas.height)
     const m = SPACES[GAMUT].fromXyz as unknown as number[][]
     gl.uniformMatrix3fv(u('uFromXyz'), false, [m[0]![0]!, m[1]![0]!, m[2]![0]!, m[0]![1]!, m[1]![1]!, m[2]![1]!, m[0]![2]!, m[1]![2]!, m[2]![2]!])
     gl.uniform3fv(u('uHill'), HILLS.flatMap((h) => [h.base, h.amp, h.freq]))
@@ -206,10 +270,11 @@ export class SkySource implements Source {
     let hill = -1
     for (let k = HILLS.length - 1; k >= 0; k--) if (hill < 0 && el < ridge(k, az, this.seed)) hill = k
     const L = hill >= 0 ? hillLight(d, s, this.air, HILLS[hill]!.d, this.sunG, this.skyE, this.ms) : inscatter(d, s, this.air, Infinity, 16, this.ms).radiance
-    if (hill < 0 && Math.acos(Math.min(1, d[0] * s[0] + d[1] * s[1] + d[2] * s[2])) < (0.6 * Math.PI) / 180) {
-      const T = inscatter(d, s, this.air, Infinity, 16).transmit
-      for (let k = 0; k < L.length; k++) L[k]! += T[k]! * SUN[k]! * 4e3
-    }
+    const sunA = (Math.acos(Math.min(1, d[0] * s[0] + d[1] * s[1] + d[2] * s[2])) * 180) / Math.PI
+    // The disc at its real size (limb darkening averages out over it), then the lens glare around it, as in the shader.
+    if (hill < 0 && sunA < SUN_R) for (let k = 0; k < L.length; k++) L[k]! += this.sunG[k]! / SUN_OMEGA
+    const vis = this.sunVisible()
+    if (vis > 0) { const g = glareSpread(sunA) * GLARE * vis; for (let k = 0; k < L.length; k++) L[k]! += this.sunG[k]! * g }
     const rgb = display(toXyz16(L), this.exposure, fromXyzSrgb)
     const lab = rgbToOklab([encode(rgb[0]), encode(rgb[1]), encode(rgb[2])])
     return [lab[0], lab[1], lab[2]]
@@ -221,10 +286,22 @@ export class SkySource implements Source {
     // The palette is sampled from the light for this sun, not the last frame's (Space, a word or a tap move the sun
     // between frames). A commit also cancels the quiet sample still waiting, so it cannot reopen the undo step.
     this.freshLight()
-    if (commit) clearTimeout(this.palTimer)
+    if (commit) { clearTimeout(this.palTimer); this.palTimer = 0 }
     if (!this.sunG.length) return
-    const nx = 28, ny = 18, samples: { lab: [number, number, number]; w: number }[] = []
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) samples.push({ lab: this.labAt(((i + 0.5) / nx) * innerWidth, ((j + 0.5) / ny) * innerHeight), w: 1 })
+    // Rows bunch toward the horizon, where a sunset's colour lives in a thin band; each sample still counts for the
+    // area it stands for. Colourful samples pull harder on where the colours go (an eye goes to the glow), but the
+    // shares stay true to area.
+    const nx = 28, ny = 24, samples: { lab: [number, number, number]; w: number; a: number }[] = []
+    const hy = ((1 - HORIZON_Y) / 2) * innerHeight
+    const rowY = (u: number) => { const v = 2 * u - 1; return clamp(hy + (v < 0 ? hy : innerHeight - hy) * Math.sign(v) * Math.abs(v) ** 1.6, 0, innerHeight) }
+    for (let j = 0; j < ny; j++) {
+      const y0 = rowY(j / ny), y1 = rowY((j + 1) / ny), y = rowY((j + 0.5) / ny)
+      for (let i = 0; i < nx; i++) {
+        const lab = this.labAt(((i + 0.5) / nx) * innerWidth, y)
+        const c = Math.hypot(lab[1], lab[2])
+        samples.push({ lab, w: (y1 - y0) / innerHeight, a: 1 + (c / 0.03) ** 3 })
+      }
+    }
     const k = this.air.mie > 0.04 ? 4 : 5
     const main = mainColours(samples, k)
     let colors = main.map((m) => oklabToOklch(m.lab))
@@ -244,7 +321,7 @@ export class SkySource implements Source {
 
   /** The sky's own gradient: zenith to horizon, in the sun's direction. */
   private gradNow(): Oklch[] {
-    const hy = ((1 - (-0.52)) / 2) * innerHeight // the horizon's screen height
+    const hy = ((1 - HORIZON_Y) / 2) * innerHeight // the horizon's screen height
     const gx = clamp(this.sunScreen()[0], 8, innerWidth - 8)
     return Array.from({ length: 7 }, (_, i) => oklabToOklch(this.labAt(gx, 4 + (i / 6) * (hy - 12))))
   }
@@ -252,23 +329,25 @@ export class SkySource implements Source {
   gradient() { return this.grad }
   knob(): Knob {
     const e = Math.round(this.sunEl)
-    return { label: 'Sun height', value: e, min: -10, max: 45, text: `Sun ${Math.abs(e)}° ${e < 0 ? 'below the horizon' : 'up'}`, at: this.sunScreen() }
+    return { label: 'Sun height', value: e, min: SUN_MIN, max: SUN_MAX, text: `Sun ${Math.abs(e)}° ${e < 0 ? 'below the horizon' : 'up'}`, at: this.sunScreen() }
   }
   step(dir: -1 | 1, big: boolean) {
-    this.sunEl = clamp(Math.round(this.sunEl) + dir * (big ? 5 : 1), -10, 45)
+    this.sunEl = clamp(Math.round(this.sunEl) + dir * (big ? 5 : 1), SUN_MIN, SUN_MAX)
     this.changed()
     clearTimeout(this.keyTimer)
-    this.keyTimer = window.setTimeout(() => { this.palette(true); this.say() }, 450)
+    this.keyTimer = window.setTimeout(() => { this.keyTimer = 0; this.palette(true); this.say() }, 450)
   }
 
-  scene() { return { el: this.sunEl, az: this.sunAz, mie: this.air.mie, seed: this.seed } }
+  scene() { return { el: this.sunEl, az: this.sunAz, mie: this.air.mie, mist: this.air.mist, seed: this.seed } }
   restore(k: Readonly<Record<string, number>>) {
     const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
-    if (ok(k.el)) this.sunEl = clamp(k.el, -10, 45)
+    if (ok(k.el)) this.sunEl = clamp(k.el, SUN_MIN, SUN_MAX)
     if (ok(k.az)) this.sunAz = clamp(k.az, -80, 80)
     if (ok(k.mie)) this.air.mie = clamp(k.mie, 0.003, 0.09)
+    this.air.mist = ok(k.mist) ? clamp(k.mist, 0, 0.6) : AIR.mist
     if (ok(k.seed)) this.seed = Math.round(k.seed)
     clearTimeout(this.palTimer)
+    this.palTimer = 0
     this.dirty = true
     if (this.active) { this.freshLight(); this.grad = this.gradNow() }
   }
@@ -279,14 +358,16 @@ export class SkySource implements Source {
     this.gl?.getExtension('WEBGL_lose_context')?.loseContext()
     this.prog = null
     this.canvas.remove()
+    this.birds?.destroy()
   }
 
   tune(w: string): string | null {
-    const set = (el: number, mie: number | null, line: string) => { this.sunEl = el; this.sunAz = 4; if (mie !== null) this.air.mie = mie; this.changed(); if (this.active) this.palette(true); return line }
-    if (/sunrise|dawn|morning/.test(w)) return set(1.2, 0.01, 'Dawn: the sun 1° up, through clean morning air.')
+    const set = (el: number, mie: number | null, line: string, mist = AIR.mist) => { this.sunEl = el; this.sunAz = 4; if (mie !== null) this.air.mie = mie; this.air.mist = mist; this.changed(); if (this.active) this.palette(true); return line }
+    if (/mist|fog/.test(w)) return set(2.5, 0.012, 'Morning mist: cold air settles in the valleys overnight and its water condenses into droplets. They scatter every colour, so each valley glows pale behind the ridge in front.', 0.35)
+    if (/sunrise|dawn|morning/.test(w)) return set(1.2, 0.01, 'Dawn: the sun 1° up, through clean morning air, with mist in the valleys.', 0.18)
     if (/golden/.test(w)) return set(6, 0.016, 'Golden hour: the sun 6° up, its light through 9× the air.')
-    if (/noon|midday|day\b|summer sky|blue sky/.test(w)) return set(40, 0.01, 'Midday: a short path through the air, white sun, blue sky.')
     if (/afternoon/.test(w)) return set(22, 0.016, 'Afternoon: the sun 22° up.')
+    if (/\bnoon|midday|day\b|summer sky|blue sky/.test(w)) return set(34, 0.01, 'Midday: a short path through the air, white sun, blue sky.')
     if (/sunset|evening/.test(w)) return set(0.6, 0.02, 'Sunset: the sun 0.6° up, its light through 28× the air.')
     if (/dusk|twilight|blue hour/.test(w)) return set(-5, 0.012, 'Blue hour: the sun 5° below the horizon. Only the higher air is still in sunlight.')
     if (/night/.test(w)) return set(-9, 0.012, 'Nightfall: the sun 9° below. The sky overhead goes dark first; the last glow stays low where the sun went down.')
@@ -303,7 +384,7 @@ export class SkySource implements Source {
 
   private say() {
     const el = this.sunEl
-    if (el < -6) this.frame.whisper(`Sun ${Math.round(-el)}° below the horizon. Night is coming; only the high air is still lit.`)
+    if (el <= SUN_MIN + 0.5) this.frame.whisper(`Sun 6° below the horizon: civil twilight ends. The model stops here, because from now on most of the sky's light has been scattered many times over, which it leaves out.`)
     else if (el < 0) this.frame.whisper(el < -4 ? `Sun ${Math.round(-el)}° below the horizon: blue hour. Only the higher air is still in sunlight, and ozone takes some orange out of it, which keeps the sky blue.` : `Sun just below the horizon: twilight. Ozone takes some orange out of the light, which keeps the sky overhead blue.`)
     else if (el < 8) this.frame.whisper(`Sun ${el.toFixed(1)}° up: its light crosses ${Math.round(this.lastAirMass)} times as much air as from overhead, and blue is scattered away first.`)
     else if (el < 20) this.frame.whisper(`Sun ${Math.round(el)}° up: its light crosses ${Math.round(this.lastAirMass)} times as much air as from overhead, so it turns a little yellow. The sky stays blue.`)
@@ -311,6 +392,20 @@ export class SkySource implements Source {
   }
 
   why(x: number, y: number): Why | null {
+    const bird = this.frame.reduced ? null : this.birds?.hit(x, y)
+    if (bird) {
+      return bird.kind === 'murmuration'
+        ? {
+            title: `Starlings, about ${Math.round(bird.dist / 10) * 10} m away`,
+            svg: bird.svg,
+            text: `No bird leads. Each one keeps a little space, matches the heading of about seven nearest neighbours however far apart they are, and stays near them (Ballerini et al. 2008). The swirling shape comes from those three rules alone; right now ${Math.round(bird.order * 100)} % of the flock flies the same way. Dark waves run through it where birds bank and turn their wings toward you. Far birds look paler for the same reason far hills do. Here ${bird.n} birds are simulated, each drawn with two companions; real murmurations can hold tens of thousands.`,
+          }
+        : {
+            title: `Gulls, about ${Math.round(bird.dist / 10) * 10} m away`,
+            svg: bird.svg,
+            text: `White feathers, yet they look grey: you see their shaded undersides against the bright sky. In a low sun the same birds turn gold. They fly loosely together by the same three rules as a starling flock: keep a little space, match your neighbours, stay near them.`,
+          }
+    }
     const [az, el] = this.dirAt(x, y)
     const dv = this.rayAt(x, y)
     let hill = -1
@@ -322,14 +417,14 @@ export class SkySource implements Source {
       return {
         title: `Ridge ${d} km away`,
         svg: spectrumSvg([{ s: transmit, label: 'light that gets through', colour: 'currentColor' }], WL),
-        text: `The trees are the same green near and far. Between you and this ridge, ${d} km of air lets ${kept} % of the green through and adds its own blue glow, so far hills look paler and bluer. Painters call it aerial perspective.`,
+        text: `The trees are the same green near and far. Between you and this ridge, ${d} km of air lets ${kept} % of the green through and adds its own blue glow, so far hills look paler and bluer. Painters call it aerial perspective.${this.air.mist > 0.1 ? ' Mist in the valleys adds a pale glow low down, so each ridge stands out against the one behind.' : ''}`,
       }
     }
     const top = unit(SUN)
     const ground = unit(this.sunG)
     return {
       title: this.sunEl < 0 ? 'The sun is below the horizon' : `Sunlight through ${Math.round(this.lastAirMass)} times as much air`,
-      svg: spectrumSvg(this.sunEl < 0 ? [{ s: top, label: 'sunlight above the air', colour: 'var(--label-3)' }] : [{ s: top, label: 'above the air', colour: 'var(--label-3)' }, { s: ground, label: 'at the ground (shape)', colour: 'currentColor' }], WL),
+      svg: spectrumSvg(this.sunEl < 0 ? [{ s: top, label: 'sunlight above the air', colour: 'var(--label-2)', dash: true }] : [{ s: top, label: 'above the air', colour: 'var(--label-2)', dash: true }, { s: ground, label: 'at the ground (shape)', colour: 'currentColor' }], WL),
       text: 'Air molecules scatter short (blue) waves much more than long (red) ones, about 1/λ⁴. That scattered blue is the sky. A low sun shines through so much air that most of its blue is gone before it arrives: what is left is orange.',
     }
   }

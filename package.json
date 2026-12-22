@@ -1,7 +1,7 @@
 {
   "name": "color-studio",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
+    "test:engine": "vitest run --root vendor/color-engine",
     "test:watch": "vitest"
   },
   "dependencies": {

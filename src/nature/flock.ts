@@ -1,0 +1,207 @@
+// A flock, from three local rules (Reynolds' boids, 1987): keep a little space, match your neighbours' heading, stay
+// near them. Real starlings each follow a fixed number of nearest neighbours, about seven, however far apart they are
+// (Ballerini et al. 2008, "topological" interaction), and that is what this does. No bird leads; the swirling shape of
+// a murmuration comes only from these rules, a pull toward the roost and a predator to flee (the pointer).
+// Units: metres and seconds, the camera at the origin, y up, z toward azimuth 0. Plain TypeScript, no DOM.
+
+export type V3 = [number, number, number]
+export type FlockKind = 'murmuration' | 'passing' | 'none'
+
+/** Nearest neighbours each bird follows (Ballerini et al. 2008 measured six to seven). */
+export const NEIGHBOURS = 7
+
+interface Params { n: number; speed: number; sep: number; span: number; flapHz: number }
+const KINDS: Record<Exclude<FlockKind, 'none'>, Params> = {
+  // Starlings: 0.38 m wingspan, about 12 m/s in a murmuration.
+  murmuration: { n: 600, speed: 12, sep: 5, span: 0.38, flapHz: 11 },
+  // Gulls: about 1.2 m wingspan, slow wingbeats.
+  passing: { n: 7, speed: 11, sep: 7, span: 1.2, flapHz: 2.6 },
+}
+
+function mulberry(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
+const fromAzEl = (az: number, el: number, r: number): V3 => {
+  const a = (az * Math.PI) / 180, e = (el * Math.PI) / 180
+  return [r * Math.cos(e) * Math.sin(a), r * Math.sin(e), r * Math.cos(e) * Math.cos(a)]
+}
+
+export class Flock {
+  kind: FlockKind = 'none'
+  n = 0
+  span = 0.38
+  flapHz = 11
+  /** Positions and velocities, three numbers per bird. */
+  pos = new Float32Array(0)
+  vel = new Float32Array(0)
+  /** Each bird's nearest neighbours from the last step (-1 where there are fewer). */
+  nbr = new Int16Array(0)
+  /** A phase per bird for its wingbeat. */
+  phase = new Float32Array(0)
+  time = 0
+  private rand: () => number
+  private home: V3 = [0, 120, 800]
+  private radius: V3 = [100, 45, 100]
+  private p: Params = KINDS.murmuration
+  /** Seconds until the next passing group, when none is in view. */
+  private wait = 4
+
+  constructor(seed = 1) { this.rand = mulberry(seed) }
+
+  /** Which flock the light calls for: starlings gather at dusk and dawn, gulls pass by day, none fly at night. */
+  static kindFor(sunEl: number): FlockKind { return sunEl > 7 ? 'passing' : sunEl > -5 ? 'murmuration' : 'none' }
+
+  /** Set the flock for this sun; birds already flying keep flying when the kind does not change. */
+  set(kind: FlockKind, sunAz: number) {
+    if (kind === this.kind && this.n > 0) { if (kind === 'murmuration') this.roostNear(sunAz); return }
+    this.kind = kind
+    if (kind === 'none') { this.alloc(0); return }
+    this.p = KINDS[kind]
+    this.span = this.p.span
+    this.flapHz = this.p.flapHz
+    if (kind === 'murmuration') { this.roostNear(sunAz); this.spawnCloud() }
+    else { this.alloc(0); this.wait = 2 + this.rand() * 4 }
+  }
+
+  /** The murmuration swirls to one side of the sun, in the bright sky but not in its glare. */
+  private roostNear(sunAz: number) {
+    const az = Math.max(-36, Math.min(36, sunAz + (sunAz > 0 ? -26 : 26)))
+    this.home = fromAzEl(az, 10, 560)
+  }
+
+  private alloc(n: number) {
+    this.n = n
+    this.pos = new Float32Array(n * 3)
+    this.vel = new Float32Array(n * 3)
+    this.nbr = new Int16Array(n * NEIGHBOURS).fill(-1)
+    this.phase = new Float32Array(n)
+  }
+
+  private spawnCloud() {
+    const r = this.rand, n = this.p.n
+    this.alloc(n)
+    const head = r() * Math.PI * 2
+    for (let i = 0; i < n; i++) {
+      const u = r() * 2 - 1, v = r() * 2 - 1, w = r() * 2 - 1
+      this.pos.set([this.home[0] + u * this.radius[0] * 0.6, this.home[1] + v * this.radius[1] * 0.6, this.home[2] + w * this.radius[2] * 0.6], i * 3)
+      const a = head + (r() - 0.5) * 0.8
+      this.vel.set([Math.cos(a) * this.p.speed, (r() - 0.5) * 2, Math.sin(a) * this.p.speed], i * 3)
+      this.phase[i] = r()
+    }
+  }
+
+  /** A group of gulls enters from one side and crosses the view. */
+  private spawnPassing() {
+    const r = this.rand, n = this.p.n
+    this.alloc(n)
+    const fromLeft = r() < 0.5, dist = 70 + r() * 80, el = 9 + r() * 12
+    const start = fromAzEl(fromLeft ? -52 : 52, el, dist)
+    const dirX = fromLeft ? 1 : -1
+    for (let i = 0; i < n; i++) {
+      // A loose echelon: each bird behind and to one side of the one before.
+      this.pos.set([start[0] - dirX * i * 6 + (r() - 0.5) * 4, start[1] + (r() - 0.5) * 6 - i * 0.8, start[2] + (i % 2 ? 5 : -5) * Math.ceil(i / 2)], i * 3)
+      this.vel.set([dirX * this.p.speed, (r() - 0.5) * 0.6, (r() - 0.5) * 2], i * 3)
+      this.phase[i] = r()
+    }
+  }
+
+  /**
+   * One step of dt seconds. `threat` is the predator: a direction from the camera (unit) that birds near it on screen
+   * flee from, with how close counts, in radians.
+   */
+  step(dt: number, threat: { dir: V3; reach: number } | null = null) {
+    dt = Math.min(dt, 0.05)
+    this.time += dt
+    if (this.kind === 'passing' && this.n === 0) {
+      this.wait -= dt
+      if (this.wait <= 0) this.spawnPassing()
+      return
+    }
+    const n = this.n
+    if (!n) return
+    const { pos, vel, nbr } = this, P = this.p
+    const K = NEIGHBOURS
+    const best = new Float32Array(K), idx = new Int16Array(K)
+    const acc = new Float32Array(n * 3)
+    for (let i = 0; i < n; i++) {
+      const xi = pos[i * 3]!, yi = pos[i * 3 + 1]!, zi = pos[i * 3 + 2]!
+      best.fill(Infinity); idx.fill(-1)
+      for (let j = 0; j < n; j++) {
+        if (j === i) continue
+        const dx = pos[j * 3]! - xi
+        if (dx > 40 || dx < -40) continue
+        const dy = pos[j * 3 + 1]! - yi, dz = pos[j * 3 + 2]! - zi
+        const d2 = dx * dx + dy * dy + dz * dz
+        if (d2 >= best[K - 1]!) continue
+        let k = K - 1
+        while (k > 0 && best[k - 1]! > d2) { best[k] = best[k - 1]!; idx[k] = idx[k - 1]!; k-- }
+        best[k] = d2; idx[k] = j
+      }
+      let cx = 0, cy = 0, cz = 0, vx = 0, vy = 0, vz = 0, sx = 0, sy = 0, sz = 0, m = 0
+      for (let k = 0; k < K; k++) {
+        const j = idx[k]!
+        nbr[i * K + k] = j
+        if (j < 0) continue
+        m++
+        const jx = pos[j * 3]!, jy = pos[j * 3 + 1]!, jz = pos[j * 3 + 2]!
+        cx += jx; cy += jy; cz += jz
+        vx += vel[j * 3]!; vy += vel[j * 3 + 1]!; vz += vel[j * 3 + 2]!
+        const d = Math.sqrt(best[k]!) || 1e-3
+        if (d < P.sep) { const f = ((P.sep - d) / P.sep) * 28 / d; sx += (xi - jx) * f; sy += (yi - jy) * f; sz += (zi - jz) * f }
+      }
+      let ax = sx, ay = sy, az = sz
+      if (m) {
+        // Match heading (alignment) and stay near (cohesion).
+        ax += (vx / m - vel[i * 3]!) * 1.6; ay += (vy / m - vel[i * 3 + 1]!) * 1.6; az += (vz / m - vel[i * 3 + 2]!) * 1.6
+        ax += (cx / m - xi) * 0.3; ay += (cy / m - yi) * 0.3; az += (cz / m - zi) * 0.3
+      }
+      if (this.kind === 'murmuration') {
+        // The roost: a soft pull back once a bird strays outside the flock's space, which drifts slowly.
+        const t = this.time
+        const hx = this.home[0] + Math.sin(t * 0.07) * 60, hy = this.home[1] + Math.sin(t * 0.11 + 1) * 18, hz = this.home[2] + Math.cos(t * 0.05) * 60
+        const ex = (xi - hx) / this.radius[0], ey = (yi - hy) / this.radius[1], ez = (zi - hz) / this.radius[2]
+        const e = Math.sqrt(ex * ex + ey * ey + ez * ez)
+        if (e > 1) { const f = (e - 1) * 9 / e; ax -= ex * this.radius[0] * f * 0.02; ay -= ey * this.radius[1] * f * 0.06; az -= ez * this.radius[2] * f * 0.02 }
+      }
+      if (threat) {
+        // Flee the predator: birds near its line of sight dart away from it, across the view.
+        const r = Math.sqrt(xi * xi + yi * yi + zi * zi) || 1
+        const bx = xi / r, by = yi / r, bz = zi / r
+        const dot = bx * threat.dir[0] + by * threat.dir[1] + bz * threat.dir[2]
+        const ang = Math.acos(Math.min(1, dot))
+        if (ang < threat.reach) {
+          let ox = bx - threat.dir[0] * dot, oy = by - threat.dir[1] * dot, oz = bz - threat.dir[2] * dot
+          const ol = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1e-6
+          ox /= ol; oy /= ol; oz /= ol
+          const f = 70 * (1 - ang / threat.reach)
+          ax += ox * f; ay += oy * f; az += oz * f
+        }
+      }
+      // A little wander keeps it alive.
+      ax += (this.rand() - 0.5) * 1.2; ay += (this.rand() - 0.5) * 0.6; az += (this.rand() - 0.5) * 1.2
+      acc[i * 3] = ax; acc[i * 3 + 1] = ay; acc[i * 3 + 2] = az
+    }
+    let out = 0
+    for (let i = 0; i < n; i++) {
+      let vx = vel[i * 3]! + acc[i * 3]! * dt, vy = vel[i * 3 + 1]! + acc[i * 3 + 1]! * dt, vz = vel[i * 3 + 2]! + acc[i * 3 + 2]! * dt
+      // Birds keep their cruising speed: never stall, never race.
+      const s = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1e-6
+      const target = Math.min(P.speed * 1.5, Math.max(P.speed * 0.7, s + (P.speed - s) * 0.5 * dt))
+      vx *= target / s; vy *= target / s; vz *= target / s
+      vel[i * 3] = vx; vel[i * 3 + 1] = vy; vel[i * 3 + 2] = vz
+      pos[i * 3]! += vx * dt; pos[i * 3 + 1]! += vy * dt; pos[i * 3 + 2]! += vz * dt
+      if (this.kind === 'passing') { const az = (Math.atan2(pos[i * 3]!, pos[i * 3 + 2]!) * 180) / Math.PI; if (Math.abs(az) > 56) out++ }
+    }
+    // The gulls have crossed: the sky is empty for a while.
+    if (this.kind === 'passing' && out === n && this.time > 1) { this.alloc(0); this.wait = 14 + this.rand() * 26 }
+  }
+
+  /** How aligned the flock is: 1 when every bird flies the same way, near 0 when headings are random. */
+  order(): number {
+    let x = 0, y = 0, z = 0
+    for (let i = 0; i < this.n; i++) {
+      const vx = this.vel[i * 3]!, vy = this.vel[i * 3 + 1]!, vz = this.vel[i * 3 + 2]!
+      const s = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1
+      x += vx / s; y += vy / s; z += vz / s
+    }
+    return this.n ? Math.sqrt(x * x + y * y + z * z) / this.n : 0
+  }
+}

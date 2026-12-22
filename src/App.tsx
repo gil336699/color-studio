@@ -19,6 +19,7 @@ import { MoodPad } from './components/MoodPad'
 import { Previews } from './views/Previews'
 import { Bench } from './views/Bench'
 import { screenP3, type Look } from './views/raster'
+import { cutNote, fitDoc } from './lib/open-doc'
 import { describeColor, initialState, keepLocked, MAX_COLORS, reducer, sharesOf, titleOf, UNTITLED, type Fit, type Palette, type SceneRef, type StudioState } from './state'
 import { ModeStage } from './modes/ModeStage'
 import type { Insets, ModeHost, ModeState, ModeView as MountedMode } from './modes/types'
@@ -46,7 +47,7 @@ const newSeed = () => (crypto.getRandomValues(new Uint32Array(1))[0] ?? 1) % 1_0
 const now = () => Date.now()
 
 const GRADIENT_NOTE: Record<string, string> = {
-  sky: 'The sky’s own gradient, from the top of the view (about 47° up) down to the horizon, below the sun.',
+  sky: 'The sky’s own gradient, from the top of the view (about 47° up) down to just above the hills, below the sun.',
   leaf: 'One leaf of this tree through the seasons, summer to late autumn.',
   glow: 'The colour of a glowing body from 1,000 to 10,000 K: the black-body line.',
 }
@@ -134,12 +135,15 @@ interface Boot extends Saved { opened: string | null }
 function boot(): Boot {
   const before = saved()
   try {
-    const shared = typeof location !== 'undefined' ? parseShare(location.hash) : null
-    if (shared) {
+    const link = typeof location !== 'undefined' ? parseShare(location.hash) : null
+    const f = link ? fitDoc(link, 'This link') : null
+    if (f && !f.ok) return before ? { ...before, opened: f.error } : { state: initialState(), source: 0, rule: 'natural', path: null, seen: false, opened: f.error }
+    if (f?.ok) {
+      const shared = f.doc
       const s = initialState(paletteFromDoc(shared), shared.gamut)
       const past = before ? [{ palette: before.state.palette, gamut: before.state.gamut }] : []
       // A shared palette opens on the Picture, so the scene on screen does not replace it.
-      return { state: { ...s, mode: before?.state.mode ?? s.mode, past }, source: PICTURE, rule: before?.rule ?? 'natural', path: before?.path ?? null, seen: true, opened: `Opened a shared palette: ${titleOf(shared.name)}${before ? '. ⌘Z brings back yours.' : ''}` }
+      return { state: { ...s, mode: before?.state.mode ?? s.mode, past }, source: PICTURE, rule: before?.rule ?? 'natural', path: before?.path ?? null, seen: true, opened: `Opened a shared palette: ${titleOf(shared.name)}${cutNote(f.cut)}${before ? '. ⌘Z brings back yours.' : ''}` }
     }
   } catch { /* a broken link opens what was saved */ }
   return before ? { ...before, opened: before.older ? 'Your palette from before, painted. Choose Sky, Leaf or Glow at the top for the scenes.' : null } : { state: initialState(), source: 0, rule: 'natural', path: null, seen: false, opened: null }
@@ -164,6 +168,8 @@ const sameKnobs = (a: Readonly<Record<string, number>>, b: Readonly<Record<strin
   return ka.length === Object.keys(b).length && ka.every((k) => Math.abs((a[k] ?? NaN) - (b[k] ?? NaN)) < 1e-9)
 }
 const toPal = (colors: readonly Swatch[], shares: readonly number[]): Pal => ({ colors: colors.map((c) => c.lch), shares })
+/** A short fingerprint of a palette (colours and shares, rounded), to tell a scene's own colours from an edited set. */
+const palSig = (p: Pal): string => p.colors.map((c, i) => `${c.l.toFixed(3)},${c.c.toFixed(3)},${Math.round(c.h)},${(p.shares[i] ?? 0).toFixed(3)}`).join('|')
 
 /** Which variation fixes a weak check, in the order most likely to help without breaking another check. */
 const FIXES: Partial<Record<Reason['id'], readonly VarId[]>> = {
@@ -247,6 +253,8 @@ export function App() {
   const listeners = useRef(new Set<(p: Pal, preview: boolean) => void>())
   const emitted = useRef<SceneRef | null>(null)
   const mute = useRef(false)
+  /** The fingerprint of the last colours a scene handed over (null until one has, this visit). */
+  const sceneMade = useRef<string | null>(null)
   const dragNo = useRef(0)
   const [, setKnobTick] = useState(0)
   const live = useRef({ pal: toPal(colors, shares), reduced: reducedMotion, fit: fitPrint, say, seen: () => setSeen(true) })
@@ -259,6 +267,7 @@ export function App() {
       emitted.current = scene
       const fit = live.current.fit
       dispatch({ type: 'set-palette', colors: p.colors, shares: p.shares, at: now(), text: src?.knob?.().text ?? src?.name ?? 'Scene', group: `scene-${src?.id ?? ''}-${dragNo.current}`, close: !quiet, keepLocked: true, scene, ...(fit ? { fit } : {}) })
+      sceneMade.current = palSig(p)
       if (!quiet) { setPreview(null); dragNo.current++ }
       // A drag is the first thing the quick start teaches; once done, it is not needed.
       else live.current.seen()
@@ -323,7 +332,18 @@ export function App() {
 
   const source = sources[sourceIndex] ?? null
   const onPicture = sourceIndex === PICTURE
-  const go = useCallback((i: number, quiet = false) => stage.current?.go(i, quiet), [])
+  // Looking at another scene never costs your work: when the strip holds colours you changed (a kept variation, an
+  // edited colour or share), the next scene arrives without replacing them; touching it hands its colours over.
+  const go = useCallback((i: number, quiet = false) => {
+    const st = stage.current
+    if (!st) return
+    if (quiet || palSig(live.current.pal) === sceneMade.current) { st.go(i, quiet); return }
+    mute.current = true
+    st.go(i, true)
+    mute.current = false
+    const src = st.source
+    if (src && st.index !== PICTURE) live.current.say(`${src.name}: your palette stays. Drag or tap the scene to take its colours.`)
+  }, [])
 
   // ---- Variations and checks, from the palette (not a preview).
   // A variation's preview is exactly what Keep gives: locked colours stay where they are.
@@ -363,7 +383,7 @@ export function App() {
       const who: Vision = /protanope/.test(r?.sentence ?? '') ? 'protan' : 'deutan'
       const on = s.vision === 'normal'
       dispatch({ type: 'vision', vision: on ? who : 'normal' })
-      say(on ? `Showing everything as a ${who === 'protan' ? 'protanope (red-weak eye)' : 'deuteranope (green-weak eye)'} may see it. ${why} Tap again for normal vision.` : 'Back to normal vision.')
+      say(on ? `Showing everything as a ${who === 'protan' ? 'protanope (red-blind eye)' : 'deuteranope (green-blind eye)'} may see it. ${why} Tap again for normal vision.` : 'Back to normal vision.')
       return
     }
     say(why)
@@ -419,7 +439,7 @@ export function App() {
     if (r) { setRule(r.id); go(PICTURE, true); generate(r.id); return true }
     const v = (Object.keys(VAR) as VarId[]).find((k) => w === VAR[k].name.toLowerCase() || w === k || (k === 'contrast' && /contrast/.test(w))) ?? SYNONYMS.find(([re]) => re.test(w))?.[1]
     if (v) { keep({ id: v, name: VAR[v].name, lesson: VAR[v].lesson, pal: withLocks(vary(pal, v, gamut)) }); return true }
-    say('Not yet. Try a time of day (dawn, sunset, dusk), a season (spring, autumn, ginkgo), a light (candle, daylight), a rule (chord, sunflower), a feeling (warm, muted, vivid, moody), or a hex code like #E4572E.')
+    say('Not yet. Try a time of day (dawn, sunset, dusk), a season or a tree (autumn, ginkgo), a light (candle, daylight), a rule (chord, sunflower), a feeling (warm, muted, vivid, moody), or a hex code like #E4572E.')
     return false
   }, [yourColour, say, go, generate, keep, pal, gamut, withLocks])
 
@@ -432,13 +452,12 @@ export function App() {
     }
     const p = parsePalette(text)
     if (!p.ok) { status(p.error); return }
-    if (p.doc.colors.length < 2) { status(`${from} has only one colour; a palette needs at least two. Nothing was changed.`); return }
-    const cut = p.doc.colors.length > MAX_COLORS
-    const doc = cut ? { ...p.doc, colors: p.doc.colors.slice(0, MAX_COLORS) } : p.doc
-    const n = doc.colors.length
-    dispatch({ type: 'load', palette: paletteFromDoc(doc), gamut: doc.gamut, at: now(), text: `Opened ${from}: ${n} colour${n === 1 ? '' : 's'}` })
+    const f = fitDoc(p.doc, from)
+    if (!f.ok) { status(f.error); return }
+    const n = f.doc.colors.length
+    dispatch({ type: 'load', palette: paletteFromDoc(f.doc), gamut: f.doc.gamut, at: now(), text: `Opened ${from}: ${n} colours` })
     go(PICTURE, true)
-    say(`Opened ${from}: ${n} colour${n === 1 ? '' : 's'}${cut ? ` (the first ${MAX_COLORS}; a palette holds ${MAX_COLORS})` : ''}. Undo brings back the last palette.${p.note ? ` ${p.note}` : ''}`)
+    say(`Opened ${from}: ${n} colours${cutNote(f.cut)}. Undo brings back the last palette.${p.note ? ` ${p.note}` : ''}`)
   }, [status, go, say])
   const openFile = useCallback((f: File) => {
     if (f.size > 2_000_000) { status('That file is too large for a palette (over 2 MB).'); return }
@@ -471,15 +490,19 @@ export function App() {
       const shared = parseShare(location.hash)
       if (!location.hash) return
       history.replaceState(null, '', location.pathname + location.search)
-      if (!shared || first) return
-      dispatch({ type: 'load', palette: paletteFromDoc(shared), gamut: shared.gamut, at: now(), text: `Opened a shared palette: ${titleOf(shared.name)}` })
+      if (first) return
+      if (!shared) { status('This link holds no palette Color Studio can read. Nothing was changed.'); return }
+      const f = fitDoc(shared, 'This link')
+      if (!f.ok) { status(f.error); return }
+      dispatch({ type: 'load', palette: paletteFromDoc(f.doc), gamut: f.doc.gamut, at: now(), text: `Opened a shared palette: ${titleOf(f.doc.name)}` })
       go(PICTURE, true)
+      say(`Opened a shared palette: ${titleOf(f.doc.name)}${cutNote(f.cut)}. ⌘Z brings back yours.`)
     }
     open(true)
     const onHash = () => open(false)
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
-  }, [go])
+  }, [go, status, say])
   useEffect(() => {
     const paste = (e: ClipboardEvent) => {
       const t = e.target instanceof Element ? e.target : null
@@ -596,15 +619,20 @@ export function App() {
     say(`Removed ${name}. Undo brings it back.`)
     focusSeg(Math.max(0, Math.min(i, colors.length - 2)))
   }, [colors, say, focusSeg])
-  // While a card is open, a tap on the scene only closes it: it must not move the sun and replace the palette.
+  // While a card is open, a tap on the scene only closes it: it must not move the sun and replace the palette. The
+  // card closes itself on the same press (its own window listener), and React may commit that before the stage hears
+  // the press, so whether a card was open is read first: this window listener is added at mount, before any card's.
   const cardOpen = useRef(false)
-  useEffect(() => { cardOpen.current = card !== null })
+  useLayoutEffect(() => { cardOpen.current = card !== null })
+  const eatTap = useRef(false)
   useEffect(() => {
     const el = stageEl.current
     if (!el) return
-    const eat = (e: PointerEvent) => { if (cardOpen.current) e.stopPropagation() }
+    const first = () => { eatTap.current = cardOpen.current }
+    const eat = (e: PointerEvent) => { if (eatTap.current) e.stopPropagation() }
+    window.addEventListener('pointerdown', first, true)
     el.addEventListener('pointerdown', eat, true)
-    return () => el.removeEventListener('pointerdown', eat, true)
+    return () => { window.removeEventListener('pointerdown', first, true); el.removeEventListener('pointerdown', eat, true) }
   }, [])
   // Undo can take the open colour away: the card closes with it.
   if (card && card.i >= colors.length) setCard(null)
@@ -657,8 +685,9 @@ export function App() {
         if ((e.key === 'Delete' || e.key === 'Backspace') && card && colors.length > 2) { removeColour(card.i); return }
         return
       }
-      // Inside, 1 to 6 pick a view, in the order of the bar.
-      if (/^[1-6]$/.test(e.key) && !onButton) { const v = INSIDE_IDS[Number(e.key) - 1]; if (v) { setInside(v); return } }
+      // Inside, 1 to 6 pick a view, in the order of the bar (also while the bar's own tab has focus, as it does when
+      // Look inside opens).
+      if (/^[1-6]$/.test(e.key) && (!onButton || t?.closest('.f-inside-bar'))) { const v = INSIDE_IDS[Number(e.key) - 1]; if (v) { setInside(v); return } }
       // Inside: 0.2's keys for the selected colour, then the view's own keys.
       const sel = colors[selected]
       const arrow = e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight'
@@ -938,52 +967,65 @@ async function snapshot(stageEl: HTMLElement | null, src: Source | undefined): P
   const host = stageEl?.querySelector<HTMLElement>(`.source[data-id="${src?.id ?? ''}"]`)
   if (!host) return null
   const toBlob = (c: HTMLCanvasElement) => new Promise<Blob | null>((res) => c.toBlob((b) => res(b), 'image/png'))
-  const canvas = host.querySelector('canvas')
-  if (canvas) {
-    // A WebGL canvas is cleared once its frame is shown: draw it again now and copy it in this same task.
-    src?.drawNow?.()
-    const out = document.createElement('canvas')
-    out.width = canvas.width; out.height = canvas.height
-    const g = out.getContext('2d')
-    if (!g) return null
-    g.drawImage(canvas, 0, 0)
-    return await toBlob(out)
-  }
-  const svg = host.querySelector('svg')
-  if (!svg) return null
+  // Every picture layer, bottom to top: WebGL or 2D canvases (the sky, its birds) and SVG scenes (leaf shadows, leaves, Picture).
+  const layers = [...host.children].filter((e): e is HTMLCanvasElement | SVGSVGElement => e instanceof HTMLCanvasElement || (e instanceof SVGSVGElement && e.classList.contains('scene')))
+  if (!layers.length) return null
+  // A WebGL canvas is cleared once its frame is shown: draw it again now and copy it in this same task.
+  src?.drawNow?.()
   const w = host.clientWidth, h = host.clientHeight
+  const first = layers.find((e): e is HTMLCanvasElement => e instanceof HTMLCanvasElement)
+  const out = document.createElement('canvas')
+  out.width = first ? first.width : w * 2; out.height = first ? first.height : h * 2
+  const g = out.getContext('2d')
+  if (!g) return null
+  // Canvases are copied first, in this task, before any await lets the browser clear them.
+  const copies = new Map<Element, HTMLCanvasElement>()
+  for (const e of layers) if (e instanceof HTMLCanvasElement && e.width && e.height) { const c = document.createElement('canvas'); c.width = out.width; c.height = out.height; c.getContext('2d')?.drawImage(e, 0, 0, out.width, out.height); copies.set(e, c) }
+  const cs = getComputedStyle(host)
+  if (!first) { g.fillStyle = cs.backgroundColor || '#fff'; g.fillRect(0, 0, out.width, out.height) }
+  for (const e of layers) {
+    if (e instanceof HTMLCanvasElement) { const c = copies.get(e); if (c) g.drawImage(c, 0, 0); continue }
+    const img = await svgImage(e, w, h)
+    if (img) g.drawImage(img, 0, 0, out.width, out.height)
+  }
+  return await toBlob(out)
+}
+
+/** An SVG scene as a standalone image: classes and palette variables written into each shape, so the file stands alone. */
+async function svgImage(svg: SVGSVGElement, w: number, h: number): Promise<HTMLImageElement | null> {
   const clone = svg.cloneNode(true) as SVGSVGElement
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
   clone.setAttribute('width', String(w))
   clone.setAttribute('height', String(h))
-  // The Picture paints through classes and palette variables that live outside the SVG; write each shape's real
-  // fill, stroke and visibility in, so the file stands alone.
+  // The Picture paints through classes, palette variables and a stylesheet that live outside the SVG; write each
+  // shape's real paint, line shape and visibility in, or the saved file loses round ends, widths and see-through
+  // layers. Gradient stops and filters keep their own attributes.
   const from = svg.querySelectorAll<SVGElement>('*'), to = clone.querySelectorAll<SVGElement>('*')
+  const num = (v: string) => v.replace(/px/g, '')
   from.forEach((e, i) => {
     const c = to[i]
-    if (!c) return
+    if (!c || e.closest('defs')) return
     const st = getComputedStyle(e)
     c.removeAttribute('class')
     c.setAttribute('fill', st.fill)
     c.setAttribute('stroke', st.stroke)
+    if (st.stroke !== 'none') {
+      c.setAttribute('stroke-width', num(st.strokeWidth))
+      if (st.strokeLinecap !== 'butt') c.setAttribute('stroke-linecap', st.strokeLinecap)
+      if (st.strokeLinejoin !== 'miter') c.setAttribute('stroke-linejoin', st.strokeLinejoin)
+      if (st.strokeDasharray !== 'none') c.setAttribute('stroke-dasharray', num(st.strokeDasharray))
+      if (st.strokeOpacity !== '1') c.setAttribute('stroke-opacity', st.strokeOpacity)
+    }
+    if (st.fillOpacity !== '1') c.setAttribute('fill-opacity', st.fillOpacity)
+    if (st.opacity !== '1') c.setAttribute('opacity', st.opacity)
+    if (st.mixBlendMode !== 'normal') c.setAttribute('style', `mix-blend-mode:${st.mixBlendMode}`)
     if (st.display === 'none') c.setAttribute('display', 'none')
   })
-  const paper = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
-  clone.insertBefore(paper, clone.firstChild)
-  paper.setAttribute('width', '100%'); paper.setAttribute('height', '100%'); paper.setAttribute('fill', getComputedStyle(host).backgroundColor)
-  const cs = getComputedStyle(host)
   const text = new XMLSerializer().serializeToString(clone)
   const img = new Image()
   const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }))
   try {
     await new Promise<void>((ok, bad) => { img.onload = () => ok(); img.onerror = () => bad(new Error('draw')); img.src = url })
-    const out = document.createElement('canvas')
-    out.width = w * 2; out.height = h * 2
-    const g = out.getContext('2d')
-    if (!g) return null
-    g.fillStyle = cs.backgroundColor || '#fff'
-    g.fillRect(0, 0, out.width, out.height)
-    g.drawImage(img, 0, 0, out.width, out.height)
-    return await toBlob(out)
-  } finally { URL.revokeObjectURL(url) }
+    return img
+  } catch { return null } finally { URL.revokeObjectURL(url) }
 }

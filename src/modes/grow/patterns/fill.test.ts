@@ -1,32 +1,31 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../../../engine'
-import { discCover, discCoverage, discRoom, discsToLift, flowWidth, strokeArea, strokeCoverage } from './fill'
+import { discCover, discCoverage, discRoom, discsToLift, ribbonCoverage, ribbonWidth } from './fill'
 import { figureShares, shareOut } from './shares'
 
 const sum = (a: readonly number[]) => a.reduce((x, y) => x + y, 0)
 
-describe('flowWidth', () => {
-  it('solves the width at which the strokes cover exactly what the ground leaves', () => {
+describe('ribbonWidth', () => {
+  it('solves the brush width at which the strokes cover exactly what the ground leaves', () => {
     const area = 1440 * 900, cover = 0.4, sep = 20
-    const lens = Array.from({ length: 220 }, (_, i) => 300 + ((i * 37) % 500))
-    const total = sum(lens)
-    const w = flowWidth({ cover, sep, total, count: lens.length, area, guess: false })
-    const covered = sum(lens.map((l) => strokeArea(l, w)))
-    expect(covered / area).toBeCloseTo(cover, 9)
+    const inks = Array.from({ length: 220 }, (_, i) => (300 + ((i * 37) % 500)) * 0.86)
+    const ink = sum(inks)
+    const w = ribbonWidth({ cover, sep, ink, area, guess: false })
+    expect(sum(inks.map((k) => k * w)) / area).toBeCloseTo(cover, 9)
   })
   it('guesses from the spacing while strokes are still coming, within its limits', () => {
-    expect(flowWidth({ cover: 0.4, sep: 20, total: 0, count: 0, area: 1, guess: true })).toBeCloseTo((0.4 * 20) / 0.92)
-    expect(flowWidth({ cover: 0.01, sep: 20, total: 0, count: 0, area: 1, guess: true })).toBe(0.8)
-    expect(flowWidth({ cover: 0.9, sep: 20, total: 100, count: 1, area: 1e6, guess: false })).toBe(23)
+    expect(ribbonWidth({ cover: 0.4, sep: 20, ink: 0, area: 1, guess: true })).toBeCloseTo((0.4 * 20) / 0.8)
+    expect(ribbonWidth({ cover: 0.01, sep: 20, ink: 0, area: 1, guess: true })).toBe(0.8)
+    expect(ribbonWidth({ cover: 0.9, sep: 20, ink: 100, area: 1e6, guess: false })).toBe(26)
   })
 })
 
-describe('strokeCoverage', () => {
-  it('counts each colour\u2019s strokes, caps included, and gives the ground the rest', () => {
+describe('ribbonCoverage', () => {
+  it('counts each colour\u2019s strokes by ink and width, and gives the ground the rest', () => {
     const area = 1000 * 1000
-    const lines = [{ len: 1000, colour: 1 }, { len: 3000, colour: 2 }, { len: 1000, colour: 2 }]
-    const got = strokeCoverage(lines, 10, area, 3, 0)
-    const a1 = strokeArea(1000, 10) / area, a2 = (strokeArea(3000, 10) + strokeArea(1000, 10)) / area
+    const lines = [{ ink: 900, colour: 1 }, { ink: 2700, colour: 2 }, { ink: 850, colour: 2 }]
+    const got = ribbonCoverage(lines, 10, area, 3, 0)
+    const a1 = 9000 / area, a2 = 35500 / area
     expect(got[1]).toBeCloseTo(a1, 12)
     expect(got[2]).toBeCloseTo(a2, 12)
     expect(got[0]).toBeCloseTo(1 - a1 - a2, 12)

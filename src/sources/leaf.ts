@@ -6,43 +6,56 @@ import { clamp, css } from '../modes/shared/kit'
 import { mainColours, type Frame, type Knob, type Source, type Why } from '../frame'
 import { LAMBDA, surfaceXyz, xyzToLab } from '../nature/spectral'
 import { spectrumSvg } from './chart'
+import { leafForm, ribbon, type Pt } from './leaf-shapes'
 
 const g = (l: number, mu: number, s: number) => Math.exp(-0.5 * ((l - mu) / s) ** 2)
 /**
- * Absorption shapes (relative), simplified from measured spectra in solvent: chlorophyll a peaks near 430 and 662 nm,
- * chlorophyll b near 453 and 642 nm (taken together here), carotenoids three bands near 425, 450 and 478 nm (at these
- * widths they merge into one hump peaking near 452 nm), and cyanidin anthocyanins one broad band near 530 nm. Peak
- * positions follow the literature for pigments in solvent (in a living leaf chlorophyll's red band sits near 675-680 nm);
- * widths are approximate.
+ * Absorption shapes (relative), placed where the bands sit in a living leaf, which is longer than in solvent: chlorophyll
+ * a's red band near 678 nm (662 in solvent) and its blue band near 438; chlorophyll b near 650 and 472 (taken together
+ * here, with a weak shoulder near 615 and a broad tail through the green); carotenoids about 20 nm longer than in
+ * solvent (bands near 445, 472 and 500 nm), which closes the blue-green window of yellow leaves; cyanidin anthocyanins
+ * one broad band near 532 nm. Widths are approximate. Checked against measured leaves (USGS splib07): summer green
+ * near L* 35, C* 22, h 124 (maple 19.7, walnut 23.9); ginkgo gold near C* 62, h 83 (yellow aspen 63, 88).
  */
-const CHL = LAMBDA.map((l) => 1.0 * g(l, 432, 16) + 0.55 * g(l, 455, 14) + 0.78 * g(l, 664, 11) + 0.35 * g(l, 642, 12) + 0.12 * g(l, 615, 18) + 0.24 * g(l, 560, 70))
-const CAR = LAMBDA.map((l) => 0.75 * g(l, 425, 13) + 1.0 * g(l, 452, 14) + 0.85 * g(l, 480, 13) + (l < 420 ? 0.3 : 0))
-const ANT = LAMBDA.map((l) => 1.0 * g(l, 532, 38) + 0.15 * g(l, 420, 25))
+const CHL = LAMBDA.map((l) => 1.0 * g(l, 438, 18) + 0.7 * g(l, 472, 16) + 0.85 * g(l, 678, 13) + 0.45 * g(l, 650, 14) + 0.3 * g(l, 615, 16) + 0.27 * g(l, 560, 55))
+const CAR = LAMBDA.map((l) => 0.7 * g(l, 445, 14) + 1.0 * g(l, 472, 15) + 0.9 * g(l, 500, 14) + (l < 430 ? 0.35 : 0))
+const ANT = LAMBDA.map((l) => 1.0 * g(l, 532, 36) + 0.15 * g(l, 420, 25))
 /** What a leaf's cells reflect before pigments: fairly white, a little brown from the cell walls. */
-const BASE = LAMBDA.map((l) => 0.42 + 0.06 * Math.tanh((l - 600) / 60))
-/** Bark: brown, made of tannins absorbing short waves. */
-const BARK = LAMBDA.map((l) => 0.06 + 0.16 / (1 + Math.exp(-(l - 600) / 45)))
+const BASE = LAMBDA.map((l) => 0.44 + 0.06 * Math.tanh((l - 600) / 60))
+/**
+ * Twig bark: low-chroma grey-brown, reflecting about 5-20 % and rising gently toward the red (tannins absorb short
+ * waves). Red maple's young twigs are reddish; birch twigs are a dark red-brown (the white is on the trunk).
+ */
+const TWIG = [
+  LAMBDA.map((l) => 0.1 + 0.08 / (1 + Math.exp(-(l - 590) / 60))),
+  LAMBDA.map((l) => 0.08 + 0.12 / (1 + Math.exp(-(l - 610) / 30))),
+  LAMBDA.map((l) => 0.06 + 0.08 / (1 + Math.exp(-(l - 620) / 40))),
+]
 
 export interface Pigments { chl: number; car: number; ant: number; brown: number }
 export function leafReflectance(p: Pigments): number[] {
   return LAMBDA.map((_, i) => {
-    const a = p.chl * CHL[i]! * 2.6 + p.car * CAR[i]! * 1.3 + p.ant * ANT[i]! * 2.2 + p.brown * (1.4 - i / LAMBDA.length)
-    // About 4 % comes straight off the waxy surface before any pigment acts on it.
-    return 0.04 + BASE[i]! * Math.pow(10, -a)
+    const a = p.chl * CHL[i]! * 3.2 + p.car * CAR[i]! * 2.5 + p.ant * ANT[i]! * 2.2 + p.brown * (1.4 - i / LAMBDA.length)
+    // A few per cent comes straight off the waxy surface before any pigment acts on it.
+    return 0.035 + BASE[i]! * Math.pow(10, -a)
   })
 }
 const labOfR = (R: readonly number[]): [number, number, number] => { const l = xyzToLab(surfaceXyz(R)); return [l[0], l[1], l[2]] }
 
-interface Species { name: string; red: number; yellow: number; early: number }
+/** Each tree: how much red and yellow it makes, when it turns, how its leaves sit on the twig, and its twig's bark. */
+interface Species { name: string; red: number; yellow: number; early: number; opposite: boolean; twig: number }
 const SPECIES: Species[] = [
-  { name: 'Red maple', red: 1.0, yellow: 0.8, early: 0 },
-  { name: 'Ginkgo', red: 0.0, yellow: 1.1, early: 0.05 },
-  { name: 'Sugar maple', red: 0.55, yellow: 1.0, early: 0.02 },
-  { name: 'Sweetgum', red: 0.85, yellow: 0.9, early: -0.04 },
-  { name: 'Birch', red: 0.05, yellow: 0.9, early: 0.08 },
+  // Twig: 0 grey-brown, 1 reddish (red maple), 2 dark red-brown (birch).
+  { name: 'Red maple', red: 1.0, yellow: 0.8, early: 0, opposite: true, twig: 1 },
+  { name: 'Ginkgo', red: 0.0, yellow: 1.1, early: 0.05, opposite: false, twig: 0 },
+  { name: 'Sugar maple', red: 0.55, yellow: 1.0, early: 0.02, opposite: true, twig: 0 },
+  { name: 'Sweetgum', red: 0.85, yellow: 0.9, early: -0.04, opposite: false, twig: 0 },
+  { name: 'Birch', red: 0.05, yellow: 0.9, early: 0.08, opposite: false, twig: 2 },
 ]
 
-interface LeafShape { x: number; y: number; r: number; a: number; lag: number; red: number; path: string }
+interface LeafShape { x: number; y: number; r: number; a: number; lag: number; red: number; base: Pt; len: number }
+/** How far ahead of the leaf's middle its margin is, and how far behind its veins are, in the season (0 to 1). */
+const EDGE_AHEAD = 0.09, VEIN_BEHIND = 0.12
 
 const PAPER_HEX = '#eeece6'
 const PAPER: Oklch = oklabToOklch(rgbToOklab(parseHex(PAPER_HEX)!))
@@ -55,22 +68,36 @@ export class LeafSource implements Source {
   private svg!: SVGSVGElement
   private season = 0.15
   private keyTimer = 0
+  /** A drag that starts while an arrow-key run is still settling: the key run becomes its own undo step first. */
+  private flushKeys() {
+    if (!this.keyTimer) return
+    clearTimeout(this.keyTimer); this.keyTimer = 0
+    this.recolour(true); this.say()
+  }
   private sp = 0
   private leaves: LeafShape[] = []
-  private els: SVGPathElement[] = []
+  /** Per leaf: the three stops of its fill (veins, middle, margin), its veins, its petiole. */
+  private stops: SVGStopElement[][] = []
   private veins: SVGPathElement[] = []
+  private petioles: SVGPathElement[] = []
+  private shadow!: SVGSVGElement
   private active = false
   private colourCache: Oklch[] = []
 
   mount(host: HTMLElement, frame: Frame) {
     this.frame = frame
+    // Two layers: soft shadows on the paper (drawn once per layout, so turning the season never re-blurs them), then
+    // the branch and leaves.
+    this.shadow = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    this.shadow.classList.add('scene', 'leaf-shadow')
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
     this.svg.classList.add('scene')
-    host.append(this.svg)
-    // A warm paper, the same in light and dark mode: it is part of the picture, so it is part of the palette.
-    host.style.background = PAPER_HEX
+    host.append(this.shadow, this.svg)
+    // A warm paper, the same in light and dark mode: it is part of the picture, so it is part of the palette. A faint
+    // grain, so it reads as paper; its average is the paper colour.
+    host.style.background = `${PAPER_HEX} url(${paperGrain()})`
     let down: [number, number, number] | null = null
-    host.addEventListener('pointerdown', (e) => { host.setPointerCapture(e.pointerId); down = [e.clientX, e.clientY, this.season] })
+    host.addEventListener('pointerdown', (e) => { this.flushKeys(); host.setPointerCapture(e.pointerId); down = [e.clientX, e.clientY, this.season] })
     host.addEventListener('pointermove', (e) => {
       if (!down) return
       const dx = (e.clientX - down[0]) / Math.min(innerWidth, 900)
@@ -86,6 +113,15 @@ export class LeafSource implements Source {
       if (this.frame.holding || !moved) return
       this.recolour(true); this.say()
     })
+    // The system took the pointer: keep the season the drag reached, as letting go would.
+    const cancel = () => {
+      if (!down) return
+      const moved = this.season !== down[2]
+      down = null
+      if (moved && !this.frame.holding) { this.recolour(true); this.say() }
+    }
+    host.addEventListener('pointercancel', cancel)
+    host.addEventListener('lostpointercapture', cancel)
     this.layout()
   }
 
@@ -100,7 +136,7 @@ export class LeafSource implements Source {
     this.season = clamp(Math.round(this.season * 100) / 100 + dir * (big ? 0.1 : 0.02), 0, 1)
     this.recolour(false)
     clearTimeout(this.keyTimer)
-    this.keyTimer = window.setTimeout(() => { this.recolour(true); this.say() }, 450)
+    this.keyTimer = window.setTimeout(() => { this.keyTimer = 0; this.recolour(true); this.say() }, 450)
   }
   light() { return true }
   renew() {
@@ -113,65 +149,95 @@ export class LeafSource implements Source {
   /** A branch with leaves along it; each leaf turns at its own pace (sun-side leaves first). */
   private layout() {
     const W = innerWidth, H = innerHeight
+    const sp = SPECIES[this.sp]!
     const rand = mulberry(17 + this.sp * 101)
-    this.svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
-    this.svg.replaceChildren()
+    for (const el of [this.svg, this.shadow]) { el.setAttribute('viewBox', `0 0 ${W} ${H}`); el.replaceChildren() }
     const ns = 'http://www.w3.org/2000/svg'
-    // Branch: a gentle curve across the picture, with twigs.
-    const branch = document.createElementNS(ns, 'path')
+    const mk = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent: Element = this.svg): SVGElementTagNameMap[K] => {
+      const e = document.createElementNS(ns, tag)
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v))
+      parent.append(e)
+      return e
+    }
+    const defs = mk('defs', {})
+    const sdefs = mk('defs', {}, this.shadow)
+    const blur = mk('filter', { id: 'leaf-soft', x: '-20%', y: '-20%', width: '140%', height: '140%' }, sdefs)
+    mk('feGaussianBlur', { stdDeviation: Math.max(2.5, Math.min(W, H) * 0.006) }, blur)
+    const shadows = mk('g', { filter: 'url(#leaf-soft)', fill: 'rgb(70,52,34)', opacity: 0.2 }, this.shadow)
+    // The light comes from the upper left: shadows fall a little down and to the right.
+    const off = Math.min(W, H) * 0.012
+    const shadowOf = (d: string) => mk('path', { d, transform: `translate(${off * 0.6},${off})` }, shadows)
+
+    // Branch: a gentle curve across the picture that tapers toward its tip.
     const y0 = H * 0.55
-    const pts: [number, number][] = Array.from({ length: 9 }, (_, i) => [W * (-0.05 + i * 0.14), y0 + Math.sin(i * 0.9 + this.sp) * H * 0.06 - i * H * 0.012])
-    branch.setAttribute('d', smooth(pts))
-    branch.setAttribute('fill', 'none')
-    branch.setAttribute('stroke', css(oklabToOklch(labOfR(BARK))))
-    branch.setAttribute('stroke-width', String(Math.max(6, W * 0.008)))
-    branch.setAttribute('stroke-linecap', 'round')
-    this.svg.append(branch)
-    this.leaves = []
-    const n = 34
+    const pts: Pt[] = Array.from({ length: 9 }, (_, i) => [W * (-0.05 + i * 0.14), y0 + Math.sin(i * 0.9 + this.sp) * H * 0.06 - i * H * 0.012])
+    const curve = dense(pts, 12)
+    const thick = Math.max(9, W * 0.012)
+    const barkLab = labOfR(TWIG[sp.twig]!)
+    const bark = oklabToOklch(barkLab)
+    const branchD = ribbon(curve, thick, thick * 0.3)
+    shadowOf(branchD)
+    const grad = mk('linearGradient', { id: 'leaf-bark', x1: 0, y1: 0, x2: 0, y2: 1 }, defs)
+    // A round branch: lit on top, darker underneath, with a little light bounced back from the paper at the bottom edge.
+    for (const [o, dl, op] of [[0, 0.1, 1], [0.32, 0.04, 1], [0.7, -0.07, 1], [1, -0.03, 1]] as const) mk('stop', { offset: o, 'stop-color': css({ l: bark.l + dl, c: bark.c, h: bark.h }), 'stop-opacity': op }, grad)
+    mk('path', { d: branchD, fill: 'url(#leaf-bark)' })
+    // Bark: fine dark lines along the branch, and pale lenticels.
+    const texture: string[] = [], dots: string[] = []
+    for (let i = 2; i < curve.length - 2; i++) {
+      const t = i / (curve.length - 1), w = thick * (1 - 0.7 * t)
+      const [x, y] = curve[i]!, [x2, y2] = curve[i + 1]!
+      const nx = -(y2 - y), ny = x2 - x, nl = Math.hypot(nx, ny) || 1
+      if (rand() < 0.7) { const o = (rand() - 0.5) * w * 0.7; const l = 0.4 + rand() * 0.8; texture.push(`M${(x + (nx / nl) * o).toFixed(1)},${(y + (ny / nl) * o).toFixed(1)}l${((x2 - x) * l).toFixed(1)},${((y2 - y) * l).toFixed(1)}`) }
+      if (rand() < 0.25) { const o = (rand() - 0.5) * w * 0.6; dots.push(`M${(x + (nx / nl) * o).toFixed(1)},${(y + (ny / nl) * o).toFixed(1)}h${(w * 0.12).toFixed(1)}`) }
+    }
+    mk('path', { d: texture.join(''), stroke: css({ l: bark.l - 0.1, c: bark.c, h: bark.h }), 'stroke-width': 0.8, opacity: 0.55, fill: 'none', 'stroke-linecap': 'round' })
+    mk('path', { d: dots.join(''), stroke: css({ l: bark.l + 0.16, c: bark.c * 0.5, h: bark.h }), 'stroke-width': Math.max(1, thick * 0.08), opacity: 0.5, fill: 'none', 'stroke-linecap': 'round' })
+
+    this.leaves = []; this.stops = []; this.veins = []; this.petioles = []
+    const n = sp.opposite ? 32 : 34
     for (let i = 0; i < n; i++) {
-      const t = (i + 0.5) / n
+      // Maples grow their leaves in opposite pairs; the others alternate along the twig.
+      const t = sp.opposite ? (Math.floor(i / 2) + 0.5) / (n / 2) : (i + 0.5) / n
       const k = Math.min(pts.length - 2, Math.floor(t * (pts.length - 1)))
       const f = t * (pts.length - 1) - k
       const bx = pts[k]![0] + (pts[k + 1]![0] - pts[k]![0]) * f, by = pts[k]![1] + (pts[k + 1]![1] - pts[k]![1]) * f
       const side = i % 2 ? 1 : -1
-      const r = Math.min(W, H) * (0.07 + rand() * 0.05)
-      const a = side * (0.6 + rand() * 0.9) - Math.PI / 2 * (side > 0 ? -1 : 1) * 0.1
-      const ang = (side > 0 ? Math.PI / 2 : -Math.PI / 2) + (rand() - 0.5) * 1.2
-      const x = bx + Math.cos(ang) * r * 0.9, y = by + Math.sin(ang) * r * 0.9
-      // Twig from branch to leaf base.
-      const twig = document.createElementNS(ns, 'path')
-      twig.setAttribute('d', `M${bx.toFixed(1)},${by.toFixed(1)}L${(bx + Math.cos(ang) * r * 0.25).toFixed(1)},${(by + Math.sin(ang) * r * 0.25).toFixed(1)}`)
-      twig.setAttribute('stroke', branch.getAttribute('stroke')!)
-      twig.setAttribute('stroke-width', '2')
-      this.svg.append(twig)
+      const r = Math.min(W, H) * (0.062 + rand() * 0.045)
+      const ang = (side > 0 ? Math.PI / 2 : -Math.PI / 2) + (rand() - 0.5) * 1.2 + (sp.opposite ? 0.25 * (t - 0.5) : 0)
+      // The petiole: from the branch out to the leaf, a little curved, thinning.
+      const plen = r * (sp.name === 'Ginkgo' ? 0.55 : 0.38)
+      const base: Pt = [bx + Math.cos(ang) * plen, by + Math.sin(ang) * plen]
+      const len = r * 1.7
+      const x = base[0] + Math.cos(ang) * len * 0.45, y = base[1] + Math.sin(ang) * len * 0.45
       const lag = (rand() - 0.5) * 0.35 + (y < y0 ? -0.08 : 0.06) // higher leaves catch more sun and turn first
-      this.leaves.push({ x, y, r, a: ang, lag, red: 0.5 + rand() * 0.8, path: leafPath(x, y, r, ang, SPECIES[this.sp]!.name === 'Ginkgo') })
-      void a
+      const L: LeafShape = { x, y, r, a: ang, lag, red: 0.5 + rand() * 0.8, base, len }
+      this.leaves.push(L)
+      const form = leafForm(sp.name, rand)
+      const c = Math.cos(ang), sn = Math.sin(ang)
+      const T = (p: Pt): Pt => [base[0] + (c * p[0] - sn * p[1]) * len, base[1] + (sn * p[0] + c * p[1]) * len]
+      const outlineD = 'M' + form.outline.map((p) => { const q = T(p); return `${q[0].toFixed(1)},${q[1].toFixed(1)}` }).join('L') + 'Z'
+      const mid: Pt = [(bx + base[0]) / 2 + Math.cos(ang + Math.PI / 2) * plen * 0.08, (by + base[1]) / 2 + Math.sin(ang + Math.PI / 2) * plen * 0.08]
+      const petD = ribbon(dense([[bx, by], mid, base], 8), Math.max(1.6, len * 0.028), Math.max(1, len * 0.016))
+      shadowOf(outlineD); shadowOf(petD)
+      this.petioles.push(mk('path', { d: petD }))
+      // The fill: veins and the middle of the leaf lag, the margin and tip lead (chlorophyll goes from the edges first).
+      const g = mk('radialGradient', { id: `leaf-${i}`, gradientUnits: 'userSpaceOnUse', cx: T([0.32, 0])[0], cy: T([0.32, 0])[1], r: len * 0.72 }, defs)
+      this.stops.push([0, 0.45, 1].map((o) => mk('stop', { offset: o }, g)))
+      mk('path', { d: outlineD, fill: `url(#leaf-${i})` })
+      // A soft fold along the midrib: the half facing the light is lighter, with a little sheen near the fold.
+      const nx = -sn, ny = c, cx = T([0.45, 0])
+      const fold = mk('linearGradient', { id: `fold-${i}`, gradientUnits: 'userSpaceOnUse', x1: cx[0] - nx * len * 0.4, y1: cx[1] - ny * len * 0.4, x2: cx[0] + nx * len * 0.4, y2: cx[1] + ny * len * 0.4 }, defs)
+      const lightTop = ny < 0 // the side toward the top of the screen faces the light
+      for (const [o, col, op] of (lightTop ? [[0, '#fff', 0.1], [0.46, '#fff', 0.14], [0.5, '#fff', 0], [0.52, '#000', 0.06], [1, '#000', 0.13]] : [[0, '#000', 0.13], [0.48, '#000', 0.06], [0.5, '#fff', 0], [0.54, '#fff', 0.14], [1, '#fff', 0.1]]) as [number, string, number][]) mk('stop', { offset: o, 'stop-color': col, 'stop-opacity': op }, fold)
+      mk('path', { d: outlineD, fill: `url(#fold-${i})` })
+      this.veins.push(mk('path', { d: form.veins.map((v) => ribbon(v.pts.map(T), v.w0 * len, v.w1 * len)).join(''), opacity: 0.75 }))
     }
-    this.els = this.leaves.map((L) => {
-      const p = document.createElementNS(ns, 'path')
-      p.setAttribute('d', L.path)
-      this.svg.append(p)
-      return p
-    })
-    this.veins = this.leaves.map((L) => {
-      const v = document.createElementNS(ns, 'path')
-      const tx = L.x + Math.cos(L.a) * L.r * 0.95, ty = L.y + Math.sin(L.a) * L.r * 0.95
-      const bx = L.x - Math.cos(L.a) * L.r * 0.65, by = L.y - Math.sin(L.a) * L.r * 0.65
-      v.setAttribute('d', `M${bx.toFixed(1)},${by.toFixed(1)}L${tx.toFixed(1)},${ty.toFixed(1)}`)
-      v.setAttribute('stroke-width', '1.2')
-      v.setAttribute('fill', 'none')
-      v.setAttribute('opacity', '.35')
-      this.svg.append(v)
-      return v
-    })
   }
 
   /** Pigments in one leaf at the current season. */
-  private pigments(L: LeafShape): Pigments {
+  private pigments(L: LeafShape, ahead = 0): Pigments {
     const sp = SPECIES[this.sp]!
-    const s = clamp(this.season + L.lag * 0.6 + sp.early, 0, 1.2)
+    const s = clamp(this.season + L.lag * 0.6 + sp.early + ahead, 0, 1.2)
     const chl = 1.0 * (1 - smoothstep(0.25, 0.7, s))
     const car = 0.55 * sp.yellow * (1 - 0.6 * smoothstep(0.85, 1.15, s))
     // Late in the season anthocyanins break down too and brown compounds take over: red trees go maroon, then brown.
@@ -191,8 +257,21 @@ export class LeafSource implements Source {
     if (!this.active) return
     const labs = this.leaves.map((L) => labOfR(leafReflectance(this.pigments(L))))
     this.colourCache = labs.map((l) => oklabToOklch(l))
-    this.els.forEach((e, i) => e.setAttribute('fill', css(this.colourCache[i]!)))
-    this.veins.forEach((v, i) => { const c = this.colourCache[i]!; v.setAttribute('stroke', css({ l: c.l * 0.75, c: c.c * 0.9, h: c.h })) })
+    const sp = SPECIES[this.sp]!
+    this.leaves.forEach((L, i) => {
+      const at = (d: number) => oklabToOklch(labOfR(leafReflectance(this.pigments(L, d))))
+      const inner = at(-VEIN_BEHIND * 0.5), outer = at(EDGE_AHEAD)
+      const st = this.stops[i]!
+      st[0]?.setAttribute('stop-color', css(inner)); st[1]?.setAttribute('stop-color', css(this.colourCache[i]!)); st[2]?.setAttribute('stop-color', css(outer))
+      // Veins hold fewer chloroplasts: from above they look paler and less colourful than the blade, and in autumn
+      // they keep their green longest.
+      const v = at(-VEIN_BEHIND)
+      this.veins[i]?.setAttribute('fill', css({ l: Math.min(0.95, v.l + 0.09), c: v.c * 0.7, h: v.h }))
+      // Red maple's petioles are red; the others take a darker, yellower version of the leaf.
+      const p = this.pigments(L, 0.05)
+      const pet = oklabToOklch(labOfR(leafReflectance({ ...p, chl: p.chl * 0.6, ant: Math.max(p.ant, sp.twig === 1 ? 0.8 : 0), brown: p.brown + 0.15 })))
+      this.petioles[i]?.setAttribute('fill', css({ l: pet.l * 0.9, c: pet.c, h: pet.h }))
+    })
     const samples = this.leaves.map((L, i) => ({ lab: labs[i]!, w: L.r * L.r }))
     // Leaves that come out almost alike (a summer tree) are one colour, not two near-copies.
     const main: { lab: readonly [number, number, number]; share: number }[] = []
@@ -200,7 +279,7 @@ export class LeafSource implements Source {
       const near = main.find((x) => Math.hypot(x.lab[0] - m.lab[0], x.lab[1] - m.lab[1], x.lab[2] - m.lab[2]) < 0.03)
       if (near) near.share += m.share; else main.push({ lab: m.lab, share: m.share })
     }
-    const bark = labOfR(BARK)
+    const bark = labOfR(TWIG[SPECIES[this.sp]!.twig]!)
     // The picture's own composition: the paper is most of it, the leaves the subject, the bark a dark accent.
     let colors = main.map((m) => oklabToOklch(m.lab))
     let shares = main.map((m) => m.share * 0.38)
@@ -218,9 +297,11 @@ export class LeafSource implements Source {
 
   tune(w: string): string | null {
     const at = (season: number, sp: number | null, line: string) => { if (sp !== null && sp !== this.sp) { this.sp = sp; this.layout() } this.season = season; if (this.active) this.recolour(true); return line }
-    const species = SPECIES.findIndex((x) => w.includes(x.name.toLowerCase().split(' ').pop()!))
+    // The full name first ("sugar maple" is not "red maple"), then the last word alone ("maple" means red maple).
+    const full = SPECIES.findIndex((x) => w.includes(x.name.toLowerCase()))
+    const species = full >= 0 ? full : SPECIES.findIndex((x) => w.includes(x.name.toLowerCase().split(' ').pop()!))
     if (/winter|late autumn|late fall|november|brown/.test(w)) return at(1.0, species >= 0 ? species : null, 'Late autumn: the pigments break down; brown tannins and other oxidised compounds are left.')
-    if (/autumn|fall\b|october|harvest/.test(w)) return at(0.68, species >= 0 ? species : null, 'Autumn: chlorophyll gone, carotenoids showing, red where the tree makes anthocyanin.')
+    if (/autumn|fall\b|october|harvest/.test(w)) { const r = at(0.68, species >= 0 ? species : null, ''); void r; return SPECIES[this.sp]!.red > 0.4 ? `${SPECIES[this.sp]!.name} in autumn: the chlorophyll is gone, the carotenoids show, and this tree makes new red anthocyanins.` : `${SPECIES[this.sp]!.name} in autumn: the chlorophyll is gone and the carotenoids show. This tree makes no red, so it turns gold.` }
     if (/spring/.test(w)) return at(0.0, species >= 0 ? species : null, 'Spring and summer: chlorophyll absorbs red and blue, so leaves reflect green. (This model does not show the paler green of new spring leaves.)')
     if (/summer|green|forest|leaf|leaves|jungle/.test(w)) return at(0.08, species >= 0 ? species : null, 'Summer: chlorophyll absorbs red and blue, so leaves reflect green.')
     if (species >= 0) return at(0.62, species, `${SPECIES[species]!.name} in autumn.`)
@@ -251,23 +332,33 @@ export class LeafSource implements Source {
       // Each amount as a share of the most a leaf holds in this model (carotenoids up to 0.605, red up to 1.17).
       title: `This leaf: chlorophyll ${Math.round(p.chl * 100)}, carotenoids ${Math.round((p.car / 0.605) * 100)}, red ${Math.round((p.ant / 1.17) * 100)} (100 = the most a leaf holds here)`,
       svg: spectrumSvg([{ s: R, label: 'light the leaf reflects', colour: css(this.colourCache[best]!) }], LAMBDA),
-      text: 'The curve is what reaches your eye. Its colour is what your three cone types make of that curve.',
+      text: 'The curve is the share of daylight the leaf sends back at each wavelength. Its colour is what your three cone types make of that light. The margin turns first and the veins keep their green longest.',
     }
   }
 }
 
 const smoothstep = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
 function mulberry(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
-function smooth(p: [number, number][]): string {
-  let d = `M${p[0]![0].toFixed(1)},${p[0]![1].toFixed(1)}`
-  for (let i = 1; i < p.length; i++) { const a = p[i - 1]!, b = p[i]!; const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; d += `Q${a[0].toFixed(1)},${a[1].toFixed(1)} ${mx.toFixed(1)},${my.toFixed(1)}` }
-  const last = p[p.length - 1]!
-  return d + `L${last[0].toFixed(1)},${last[1].toFixed(1)}`
+/** A smooth curve through the points (quadratic midpoints), as many short segments. */
+function dense(p: Pt[], per: number): Pt[] {
+  const out: Pt[] = [p[0]!]
+  for (let i = 1; i < p.length - 1; i++) {
+    const a: Pt = [(p[i - 1]![0] + p[i]![0]) / 2, (p[i - 1]![1] + p[i]![1]) / 2], c = p[i]!, b: Pt = [(p[i]![0] + p[i + 1]![0]) / 2, (p[i]![1] + p[i + 1]![1]) / 2]
+    for (let k = 1; k <= per; k++) { const t = k / per, u = 1 - t; out.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]) }
+  }
+  out.push(p[p.length - 1]!)
+  return out
 }
-/** A leaf outline: a pointed ellipse (or a ginkgo fan), as two curves. */
-function leafPath(x: number, y: number, r: number, a: number, fan: boolean): string {
-  const c = Math.cos(a), s = Math.sin(a)
-  const P = (u: number, v: number) => `${(x + c * u - s * v).toFixed(1)},${(y + s * u + c * v).toFixed(1)}`
-  if (fan) return `M${P(-r * 0.7, 0)}C${P(-r * 0.2, -r * 0.2)} ${P(r * 0.6, -r * 0.9)} ${P(r * 0.9, -r * 0.5)}Q${P(r, 0)} ${P(r * 0.9, r * 0.5)}C${P(r * 0.6, r * 0.9)} ${P(-r * 0.2, r * 0.2)} ${P(-r * 0.7, 0)}Z`
-  return `M${P(-r * 0.7, 0)}C${P(-r * 0.3, -r * 0.5)} ${P(r * 0.5, -r * 0.45)} ${P(r, 0)}C${P(r * 0.5, r * 0.45)} ${P(-r * 0.3, r * 0.5)} ${P(-r * 0.7, 0)}Z`
+/** A small tile of paper grain (light and dark specks that average out), as a data URL. */
+let grain = ''
+function paperGrain(): string {
+  if (grain) return grain
+  const c = document.createElement('canvas'); c.width = c.height = 160
+  const g = c.getContext('2d')
+  if (!g) return ''
+  const img = g.createImageData(160, 160), rand = mulberry(5)
+  for (let i = 0; i < img.data.length; i += 4) { const v = rand() < 0.5 ? 0 : 255; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = Math.round(rand() * 9) }
+  g.putImageData(img, 0, 0)
+  grain = c.toDataURL()
+  return grain
 }

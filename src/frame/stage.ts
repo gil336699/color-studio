@@ -25,6 +25,9 @@ export class SourceStage {
   /** True from the moment a hold opens until the finger lifts. */
   holding = false
   private off: (() => void)[] = []
+  /** The window size each source last laid itself out for. A source asleep during a resize lays out again on waking. */
+  private sized: string[] = []
+  private stamp() { return `${innerWidth}x${innerHeight}@${devicePixelRatio}` }
 
   constructor(el: HTMLElement, readonly sources: readonly Source[], frame: Frame, private ev: StageEvents) {
     this.hosts = sources.map((s) => {
@@ -37,11 +40,22 @@ export class SourceStage {
       return h
     })
     sources.forEach((s, i) => s.mount(this.hosts[i]!, frame))
+    this.sized = sources.map(() => this.stamp())
     const on = <K extends keyof WindowEventMap>(t: EventTarget, type: K, fn: (e: WindowEventMap[K]) => void, opts?: AddEventListenerOptions) => {
       t.addEventListener(type, fn as EventListener, opts)
       this.off.push(() => t.removeEventListener(type, fn as EventListener, opts))
     }
-    on(window, 'resize', () => this.sources[this.cur]?.resize())
+    const resized = () => { const s = this.sources[this.cur]; if (s) { s.resize(); this.sized[this.cur] = this.stamp() } }
+    on(window, 'resize', resized)
+    // Moving the window to a screen with another pixel density need not fire 'resize'; this query does.
+    let dpr: MediaQueryList | null = null
+    const watchDpr = () => {
+      dpr = matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
+      dpr.addEventListener('change', onDpr, { once: true })
+    }
+    const onDpr = () => { resized(); watchDpr() }
+    watchDpr()
+    this.off.push(() => dpr?.removeEventListener('change', onDpr))
     on(el, 'pointerdown', (e) => {
       if (!e.isPrimary) { this.cancelHold(); return }
       this.ev.onDown?.()
@@ -85,7 +99,15 @@ export class SourceStage {
     this.asleep = on
     const h = this.hosts[this.cur]
     if (h) h.inert = on
-    this.sources[this.cur]?.show(!on)
+    if (on) this.sources[this.cur]?.show(false)
+    else this.wake(this.cur)
+  }
+
+  /** Show a source, laying it out first if the window changed while it slept. */
+  private wake(i: number) {
+    const s = this.sources[i]!
+    s.show(true)
+    if (this.sized[i] !== this.stamp()) { s.resize(); this.sized[i] = this.stamp() }
   }
 
   get index() { return this.cur }
@@ -100,7 +122,7 @@ export class SourceStage {
     this.hosts[next]!.classList.add('on')
     this.hosts[next]!.inert = this.asleep
     // A file opened while Look inside covers the scene switches source but leaves it asleep until Done.
-    if (!this.asleep) this.sources[next]!.show(true)
+    if (!this.asleep) this.wake(next)
     this.ev.onGo(next, quiet)
   }
 

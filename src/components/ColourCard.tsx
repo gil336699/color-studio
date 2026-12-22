@@ -29,6 +29,9 @@ export function ColourCard(props: {
   const box = useRef<HTMLDivElement>(null)
   const [hex, setHex] = useState(s.hex.toUpperCase())
   const [bad, setBad] = useState(false)
+  // Copy answers in the card itself (the whisper is hidden while a card is open).
+  const [copied, setCopied] = useState(false)
+  useEffect(() => { if (!copied) return; const t = window.setTimeout(() => setCopied(false), 1500); return () => clearTimeout(t) }, [copied])
   // The field follows the colour when it changes from outside (a variation, Undo); typing keeps what is typed.
   const [shown, setShown] = useState(s.hex)
   if (shown !== s.hex) { setShown(s.hex); setHex(s.hex.toUpperCase()); setBad(false) }
@@ -106,7 +109,7 @@ export function ColourCard(props: {
             onChange={(e) => setHex(e.target.value)} onBlur={commitHex} onKeyDown={(e) => { if (e.key === 'Enter') { commitHex(); e.currentTarget.blur() } }}
             data-tip="Type a hex code; Enter sets the colour" aria-invalid={bad} />
         </label>
-        <button type="button" onClick={() => props.onCopy(s.hex.toUpperCase(), 'hex')} data-tip="Copy the hex code">Copy</button>
+        <button type="button" onClick={() => { props.onCopy(s.hex.toUpperCase(), 'hex'); setCopied(true) }} data-tip="Copy the hex code" aria-live="polite">{copied ? 'Copied ✓' : 'Copy'}</button>
         <button type="button" className={props.locked ? 'on' : ''} aria-pressed={props.locked} onClick={props.onLock} data-tip={props.locked ? 'Locked: new scenes, Space and variations keep it. Tap to unlock.' : 'Lock it: new scenes, Space and variations keep this colour.'} data-key="L">{props.locked ? 'Locked' : 'Lock'}</button>
         <button type="button" onClick={props.onInside} data-tip="See where this colour sits among every colour, in 3D">Look inside</button>
         {props.canRemove ? <button type="button" className="f-remove" onClick={props.onRemove} data-tip="Take it out of the palette. Undo brings it back." data-key="Delete">Remove</button> : null}

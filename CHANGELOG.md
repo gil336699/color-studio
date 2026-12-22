@@ -1,11 +1,40 @@
 # Changelog
 
+## 0.4.0 2026-12-22
+
+The scenes look much closer to the real thing, a flock flies in the sky, and the findings of four QA reviews are fixed.
+
+- **A flock in the sky.** Starlings swirl near their roost at dusk and dawn, and gulls cross by day. They follow three local rules (keep a little space, match your neighbours, stay near them), and each bird is lit by the same sun and sky as the hills. The pointer is a hawk they flee. Tapping a bird scares it instead of moving the sun. Birds stay out of the palette and hide when your system asks for less motion.
+- **A more real sky.** The sun is drawn at its true size, with a darker rim and the glare an eye or lens adds. Ridges have soft edges, mist lies in the valleys, near ridges carry tree crowns, and slopes facing the sun are lighter.
+- **Twilight that stays blue.** The sun now stops at 6° below the horizon, where civil twilight ends, so the blue hour reads blue. Before, it went to 10° below and the sky turned olive, then black.
+- **Sunsets keep their oranges.** A low sun's palette weighs vivid colours more, so a few orange pixels near the horizon are not lost among the blues and greys.
+- **Leaves shaped like their trees:** red maple, sugar maple, sweetgum, ginkgo and birch, each with its own lobes, teeth, veins and stalk. The margin turns first and the veins stay green longest. Leaves have a soft fold and cast shadows on the paper, and a leaf's veins no longer show through the leaf in front.
+- **Glow changes what glows:** a bed of coals, then a candle, a lamp filament and a star as you heat it. Bright light keeps its hue instead of washing toward pink or white.
+- **Picture paints better.** Flow lines are brush strokes that land, swell and lift off. Pebbles are lit, rounded stones, packed so each colour still covers about its share. Veins are smooth branches that thin where they divide.
+- **Clearer charts in the hold bubbles:** smooth curves, the 400 and 700 nm labels below the rainbow bar instead of on it, and reference curves dashed in a readable grey.
+- **Your edited palette stays when you switch scene.** Before, swiping to Leaf replaced a palette you had changed. Now the line says how to take the scene's colours: drag or tap it.
+- **Small things:**
+  - The strip follows a sun drag while you drag, not only when you let go.
+  - Clicking the scene while a colour card is open only closes the card.
+  - Keys 1 to 6 also switch Look inside views from its bar.
+  - Copy in the card says "Copied ✓".
+  - The source names and the dock are easier to read over bright scenes.
+- **Fixes:**
+  - A shared link with one colour, or more than 12, now gets the same check as a file: one colour is refused, and a longer palette keeps its first 12 and says so. Before, it opened as it was.
+  - Coolors links keep codes made only of letters, such as `ffffff`, and pasted text reads `#fff` and `#rrggbbaa`.
+  - A scene that was hidden while the window changed size, or while a phone turned, comes back sharp. Before, it was stretched or blurred until the next resize.
+  - A touch that the system cancels (a palm, a scroll, an alert) no longer leaves a drag stuck to the pointer.
+  - Arrow keys followed quickly by a drag are two undo steps, not one.
+  - Gradient exports no longer print each hex twice.
+  - Wording checked by a colour scientist: colour-blind types are named by what they miss, and Help says what each scene leaves out.
+- The shared colour engine's tests now run in this app's CI too.
+
 ## 0.3.0 2026-12-22
 
 A rebuild around one idea: nature makes colour combinations by a few laws. Drag one, and keep the palette it makes.
 
 - **It opens on a sky.** The sky is computed from the physics of sunlight in air: drag the sun and the palette follows, from midday blues to a sunset's oranges and the blue hour. Light is followed at 16 wavelengths through air (Rayleigh), haze (Mie) and ozone, and seen through the CIE 1931 observer.
-- **Three more sources**, named at the top (a menu on phones) or one ← → away: **Leaf** (drag through the seasons as chlorophyll fades and carotenoids and anthocyanins show), **Glow** (heat it from dull red to blue-white, Planck's law; a candle's blue base is molecules, not heat) and **Picture** (your palette painted as flow lines, pebbles or veins, each colour at its share, up to 12 colours).
+- **Three more sources**, named at the top (a menu on phones) or one ← → away: **Leaf** (drag through the seasons: as chlorophyll fades, carotenoids show and some trees make red anthocyanins), **Glow** (heat it from dull red to blue-white, Planck's law; a candle's blue base is molecules, not heat) and **Picture** (your palette painted as flow lines, pebbles or veins, each colour at its share, up to 12 colours).
 - **New** (or Space) makes another scene of the same kind: another sky, another tree, another light.
 - **Hold to learn.** Hold still on anything for a bubble that says why it has that colour, with a small chart of the light behind it. On a keyboard, Tab to the scene, turn it with the arrow keys and press Enter for the same bubble.
 - **Six variations** sit above the palette: Warmer, Cooler, Calmer, Bolder, Lighter, Deeper, More contrast, Fewer colours, One tint, One accent. Hover (or press and hold on a touch screen) to preview, click to keep; each changes one idea and its name is the lesson (Warmer keeps every value, so the picture still reads the same in grey). Locked colours stay put in previews too.

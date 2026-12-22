@@ -19,4 +19,6 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      # The shared colour engine is a submodule; its own tests run here too, against the copy this app ships.
+      - run: npm run test:engine
       - run: npm run build

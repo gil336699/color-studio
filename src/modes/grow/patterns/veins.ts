@@ -1,10 +1,12 @@
 // Veins by space colonisation (Runions et al. 2005, "Modeling and visualization of leaf venation patterns"): food
 // points are scattered over the page; each pulls on the nearest vein tip within reach, every pulled tip grows one
 // step toward the average pull, and food that a vein reaches is eaten. Widths follow the pipe model (Shinozaki
-// 1964): a vein's cross-section grows with the number of tips it feeds, so width goes with its square root.
+// 1964): a vein's cross-section grows with the number of tips it feeds, so width goes with its square root. Each
+// vein is drawn as one filled ribbon from where it branches off to its tip, tapering smoothly.
 // Line picture on neutral paper: colours run from the tips (near the paper's value) to the trunk (far from it), cut so
 // each colour gets its share of the ink.
 import { mulberry32 } from '../../../engine'
+import { ribbonPath } from './ribbon'
 import { asShares } from './shares'
 import type { Pattern, Preset, Stage } from './types'
 
@@ -152,48 +154,101 @@ export class Veins implements Pattern {
     for (let i = 0; i < 6 * boost && !this.done && performance.now() < until; i++) this.step()
   }
 
+  /**
+   * The tree as chains: each starts where it leaves its parent and follows the child that feeds the most tips, so a
+   * trunk runs on as one stroke and side veins start their own. Widths follow the pipe model, eased down after each
+   * branch instead of stepping, and taper to a point over the last few nodes. Spurs of four nodes or fewer (about 20 px) are left out.
+   */
+  private chains(): { nodes: number[]; xs: number[]; ys: number[]; ws: number[] }[] {
+    const N = this.nx.length
+    const kids: number[][] = Array.from({ length: N }, () => [])
+    for (let n = 0; n < N; n++) { const p = this.parent[n] as number; if (p >= 0) (kids[p] as number[]).push(n) }
+    const raw = (n: number) => Math.min(18, 1.1 * Math.sqrt(this.leaves[n] as number))
+    const out: { nodes: number[]; xs: number[]; ys: number[]; ws: number[] }[] = []
+    const starts: [number, number][] = []
+    for (let n = 0; n < N; n++) if ((this.parent[n] as number) < 0) for (const c of kids[n] as number[]) starts.push([n, c])
+    while (starts.length) {
+      const [j, c] = starts.pop() as [number, number]
+      const nodes = [j, c]
+      for (let at = c; ;) {
+        const ks = kids[at] as number[]
+        if (!ks.length) break
+        let best = ks[0] as number
+        for (const k of ks) if ((this.leaves[k] as number) > (this.leaves[best] as number)) best = k
+        for (const k of ks) if (k !== best) starts.push([at, k])
+        nodes.push(best)
+        at = best
+      }
+      if (nodes.length <= 5 && (this.leaves[c] as number) <= 1) continue
+      const m = nodes.length
+      const xs = nodes.map((n) => this.nx[n] as number), ys = nodes.map((n) => this.ny[n] as number)
+      // One pass of smoothing takes out the step-by-step zigzag; the ends stay put so branches still meet.
+      const sx = xs.slice(), sy = ys.slice()
+      for (let i = 1; i < m - 1; i++) { sx[i] = ((xs[i - 1] as number) + 2 * (xs[i] as number) + (xs[i + 1] as number)) / 4; sy[i] = ((ys[i - 1] as number) + 2 * (ys[i] as number) + (ys[i + 1] as number)) / 4 }
+      const ws = new Array<number>(m)
+      ws[0] = raw(c)
+      for (let i = 1; i < m; i++) ws[i] = Math.min(ws[i - 1] as number, Math.max(raw(nodes[i] as number), (ws[i - 1] as number) * 0.94))
+      for (let i = 0; i < m; i++) ws[i] = Math.max(0.6, (ws[i] as number) * (0.3 + 0.7 * Math.min(1, (m - 1 - i) / 4)))
+      out.push({ nodes, xs: sx, ys: sy, ws })
+    }
+    return out
+  }
+
   draw() {
     if (!this.dirty) return
     this.dirty = false
     const paint = this.s.paint
-    const N = this.nx.length
-    // Segments from the tips inward, cut into shares of ink (length × width) along the value ramp.
-    const segs: number[] = []
-    for (let n = 0; n < N; n++) if ((this.parent[n] as number) >= 0) segs.push(n)
-    segs.sort((a, b) => (this.depth[b] as number) - (this.depth[a] as number))
-    const width = (n: number) => Math.min(18, 1.1 * Math.sqrt(this.leaves[n] as number))
-    const ink = (n: number) => STEP * width(n)
+    const chains = this.chains()
+    // Ink per segment (the vein reaching node n): its length times its mean width.
+    const ink = new Map<number, number>()
+    for (const ch of chains) for (let i = 1; i < ch.nodes.length; i++) {
+      ink.set(ch.nodes[i] as number, Math.hypot((ch.xs[i] as number) - (ch.xs[i - 1] as number), (ch.ys[i] as number) - (ch.ys[i - 1] as number)) * (((ch.ws[i] as number) + (ch.ws[i - 1] as number)) / 2))
+    }
+    // Colours from the tips inward, cut into shares of ink along the value ramp.
+    const segs = [...ink.keys()].sort((a, b) => (this.depth[b] as number) - (this.depth[a] as number))
     let total = 0
-    for (const n of segs) total += ink(n)
+    for (const n of segs) total += ink.get(n) as number
     const cum: number[] = []
     let acc = 0
     for (const idx of paint.order) { acc += paint.shares[idx] ?? 0; cum.push(acc) }
     const cuts = cum.map((c) => (c / (acc || 1)) * total)
-    const groups = new Map<string, string[]>()
+    const rampAt = new Map<number, number>()
     const got = new Array<number>(paint.n).fill(0)
     let run = 0, k = 0
-    const f = (v: number) => v.toFixed(1)
     for (const n of segs) {
-      const a = ink(n)
+      const a = ink.get(n) as number
       while (k < cuts.length - 1 && run + a / 2 >= (cuts[k] as number)) k++
       run += a
+      rampAt.set(n, k)
       const c = paint.order[k] ?? 0
       got[c] = (got[c] ?? 0) + a
-      const w = Math.round(width(n) * 2) / 2
-      const key = `${c}|${w}`
-      const p = this.parent[n] as number
-      let list = groups.get(key)
-      if (!list) { list = []; groups.set(key, list) }
-      list.push(`M${f(this.nx[p] as number)} ${f(this.ny[p] as number)}L${f(this.nx[n] as number)} ${f(this.ny[n] as number)}`)
     }
-    for (const [key, el] of this.pool) if (!groups.has(key)) { el.remove(); this.pool.delete(key) }
-    // Thin first, so thick veins sit on top where they meet.
-    const keys = [...groups.keys()].sort((a, b) => Number(a.split('|')[1]) - Number(b.split('|')[1]))
-    for (const key of keys) {
+    // Each chain in runs of one colour, one ribbon per run. Where the colour changes the runs are cut straight
+    // across, and the twig-side run (drawn first) reaches one node under the trunk-side one, so no seam shows.
+    const groups = new Map<number, string[]>()
+    for (const ch of chains) {
+      let from = 0
+      let capStart = true
+      const m = ch.nodes.length
+      for (let i = 1; i <= m; i++) {
+        const here = i < m ? (rampAt.get(ch.nodes[i] as number) ?? 0) : -1
+        const prev = rampAt.get(ch.nodes[Math.max(1, i - 1)] as number) ?? 0
+        if (i < m && (i === 1 || here === prev)) continue
+        const last = i === m
+        const d = ribbonPath(ch.xs, ch.ys, ch.ws, from, i, (capStart ? 1 : 0) | (last ? 2 : 0))
+        if (d) { let list = groups.get(prev); if (!list) { list = []; groups.set(prev, list) } list.push(d) }
+        from = Math.max(0, i - 2)
+        capStart = false
+      }
+    }
+    for (const [key, el] of this.pool) if (!groups.has(Number(key))) { el.remove(); this.pool.delete(key) }
+    // Twig colours first, so the trunk's sit on top where veins meet.
+    for (const r of [...groups.keys()].sort((a, b) => a - b)) {
+      const key = String(r)
       let el = this.pool.get(key)
-      const [c, w] = key.split('|')
-      if (!el) { el = document.createElementNS(NS, 'path'); el.setAttribute('class', `line s${c}`); el.setAttribute('stroke-width', String(w)); this.pool.set(key, el) }
-      el.setAttribute('d', (groups.get(key) as string[]).join(''))
+      if (!el) { el = document.createElementNS(NS, 'path'); this.pool.set(key, el) }
+      el.setAttribute('class', `vein f${paint.order[r] ?? 0}`)
+      el.setAttribute('d', (groups.get(r) as string[]).join(''))
       this.g.append(el)
     }
     this.got = asShares(got)

@@ -28,9 +28,9 @@ Every push to `main` is built and published to GitHub Pages by `.github/workflow
 ## Layout
 
 - **The scene fills the window.** Four sources, one law of nature each, picked by name at the top, with ← → or a two-finger swipe on a trackpad:
-  - **Sky** (home): drag the sun. Sunlight is followed through the air at 16 wavelengths.
+  - **Sky** (home): drag the sun. Sunlight is followed through the air at 16 wavelengths. Starlings swirl at dusk, gulls pass by day: move the pointer near them and they flee, hold on them to see why.
   - **Leaf**: drag across the branch to turn the season. Three pigments make the colours.
-  - **Glow**: drag up to heat it. Planck's law, and a candle's blue base.
+  - **Glow**: drag up to heat it, from coals to a candle, a lamp filament and a star. Planck's law, and a candle's blue base.
   - **Picture**: your palette as a painting (flow lines, pebbles or veins), each colour at its share. Here Space grows a palette from the rule you pick.
 - **Top left:** the four sources by name, **New** (another scene of the same kind), a field for words (dusk, autumn, warm, candle), rule names or a hex code, and Undo when there is history.
 - **Top right:** **Look inside**, **?** for help and **Make** for export, the only tinted button.
@@ -61,7 +61,7 @@ The first visit shows three steps: drag, hold, pick another light. Hold still on
 
 | Rule | For | What it does | Evidence |
 | --- | --- | --- | --- |
-| Natural | Anyone | Light first, then hue, then one small loud area; the quietest colour gets the most room | Patterns from the colour-rules study of paintings and design (research notes 16–17) |
+| Natural | Anyone | Light first (a wide value range in clear steps), then hues in natural order (yellows light, blues dark); the most vivid colour gets the smallest area | Value and natural order: museum paintings and Wada's combinations (research note 19); vivid-is-small holds only weakly, in paintings |
 | Value plan | Anyone | Values step evenly from light to dark, planned first; hues turn by the golden angle, optionally in 1 to 3 hue families | A for value range and steps |
 | Sunflower | Generative work | Hues spread by the golden angle, 137.5°, as seeds in a sunflower head | Maths: even spread, not a beauty rule |
 | Harmony | Tradition | Analogous, complementary, split, triad and square schemes, built in OKLCH with even values | Tradition; analogous has the most support |
@@ -77,7 +77,7 @@ The first visit shows three steps: drag, hold, pick another light. Hold still on
 | --- | --- | --- |
 | Sky | The sun, anywhere in the sky | Rayleigh scattering by air (about 1/λ⁴), Mie scattering by haze, ozone absorption, through 16 wavelengths and the CIE 1931 observer |
 | Leaf | Across the branch: the season | Chlorophyll, carotenoids and anthocyanins absorbing daylight, by season and species |
-| Glow | Up and down: the temperature, 1,000 to 12,000 K | Planck's law; a candle's blue base from CH and C₂ molecules |
+| Glow | Up and down: the temperature, 1,000 to 12,000 K | Planck's law; coals, a candle, a filament and a star; a candle's blue base from CH and C₂ molecules |
 | Picture | Tap to add a swirl | Your palette painted as flow lines, pebbles or veins at its shares |
 
 ### Variations
@@ -191,9 +191,11 @@ In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → 
 ## How it works
 
 - **Spectral colour.** Every natural scene is computed as light at each wavelength, then seen through the CIE 1931 standard observer (Wyman, Sloan and Shirley's 2013 multi-lobe fit). Surfaces are lit by daylight, approximated as a 6500 K glow and adapted to D65, so white stays white. Bright light is brought into screen range with the Khronos PBR Neutral tone map, which keeps colours close to their hue.
-- **Sky.** Single scattering after Nishita et al. (1993) and Bruneton (2017): air molecules scatter about 1/λ⁴ (Rayleigh), haze scatters all wavelengths, mostly forward (Mie), and ozone absorbs a little orange-red (the Chappuis band, which keeps twilight blue). Light is followed at 16 wavelengths, with an approximate second bounce. The GPU shader and the CPU code that makes the palette are twins, so the strip shows the sky you see.
-- **Leaf.** Daylight reflected by a leaf whose chlorophyll, carotenoids and anthocyanins change with the season; each pigment's absorption is a smooth band shape fitted to measured spectra.
-- **Glow.** Planck's law for a body at 1,000 to 12,000 K; a candle's blue base adds CH and C₂ emission lines.
+- **Sky.** Single scattering after Nishita et al. (1993) and Bruneton (2017): air molecules scatter about 1/λ⁴ (Rayleigh), haze scatters all wavelengths, mostly forward (Mie), and ozone absorbs a little orange-red (the Chappuis band, which keeps twilight blue). Light is followed at 16 wavelengths, with an approximate second bounce. The GPU shader and the CPU code that makes the palette are twins, so the strip shows the sky you see. The sun is drawn at its real size (0.53°) with limb darkening, and the glare around it follows the CIE glare spread function. Valley mist is a thin layer of droplets near the ground. The sun goes down to 6° below the horizon, where civil twilight ends; past that a real sky is lit by light scattered many times, which single scattering cannot give. Near the horizon the eye adapts less to the dim sky, and the palette weighs vivid colours more, so a sunset's few orange pixels are not lost in the blue. Tree crowns along the near ridges keep a real width (about 9 m), so they shrink with distance, and slopes facing the sun are lighter.
+- **Birds.** A flock from three local rules (Reynolds' boids): keep a little space, match your neighbours' heading, stay near them. Each bird follows its seven nearest neighbours however far apart they are, as starlings do (Ballerini et al. 2008). Starlings swirl near a roost at dusk and dawn, gulls cross by day, and the pointer is a hawk they flee. Each bird's colour is its feathers lit by the same sun and sky, then the air in between, so far birds look paler. Banked wings face you and look darker, which makes the dark waves of a murmuration.
+- **Leaf.** Daylight reflected by a leaf whose chlorophyll, carotenoids and anthocyanins change with the season; each pigment's absorption is a smooth band placed where it sits in a living leaf (about 15–20 nm longer than in solvent), not a measured spectrum, checked against measured leaves (USGS splib07: summer green near C* 22, ginkgo gold near C* 62). Leaves are drawn as vector shapes: each tree's lobes, teeth and veins, a margin that turns first and veins that stay green longest, a soft fold and shadows on the paper.
+- **Glow.** Planck's law for a body at 1,000 to 12,000 K. What glows changes with the heat: a bed of coals, a candle (its yellow is glowing soot near 1,900 K, its blue base CH and C₂ emission bands), a tungsten filament, then a star. Bright light is compressed in brightness only, so each colour keeps its hue.
+- **Picture.** Flow lines are brush ribbons along a flow field: each lands at half width, swells, then lifts off to a point, with a light and a dark streak like a loaded brush. Pebbles are lit stones (an oval with small bulges, a soft highlight and a contact shadow), packed so none overlap. Veins grow toward scattered points (space colonisation) and are drawn as smooth tapered ribbons that thin where they divide. Each pattern solves its width or size so every colour covers its share; the cover it reached is measured from the drawing.
 - **Palettes from scenes.** The picture is sampled and grouped by area-weighted k-means in OKLab; colours closer than about 0.035 merge, and each colour's share is the area it covers.
 - **Variations** keep the idea they don't change: Warmer, Cooler, Calmer, Bolder, One tint and One accent solve each colour's lightness so its value stays within 0.05.
 - **Colour space.** Colours live in OKLCH (lightness, chroma, hue), built on OKLab, through XYZ D65 with the CSS Color 4 matrices.
@@ -221,12 +223,12 @@ In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → 
 - The 3D view turns and zooms but does not pan.
 - Mood flow's feelings are predictions for flat colours on grey. Very warm and very passive together cannot be reached: warmth needs chroma, and chroma reads as active. The three scales leave almost no free choice of hue, so Shuffle barely changes a Mood palette.
 - Garden's Split can make up to 64 colours; a palette holds up to 12, so "Use 12 of these" keeps 12 spread evenly round the circle.
-- The sky has no clouds and no refraction near the horizon; leaves use fitted pigment band shapes, not measured spectra; daylight is a 6500 K blackbody, not the CIE D65 table.
+- The flock simulates 600 starlings and draws each with two companions; real murmurations can hold tens of thousands. Birds are left out of the palette, and they hide when the system asks for less motion.
+- The sun stops at 6° below the horizon (the end of civil twilight). The sky has no clouds and no refraction near the horizon; leaves use simple pigment bands placed at their living-leaf positions, not measured spectra; daylight is a 6500 K blackbody, not the CIE D65 table.
 - Procreate swatches are written to the format other tools use; they have not been tried on a real iPad yet.
 - On a wide-gamut (Display P3) screen the sky and the glow are drawn in P3, but their palettes are taken in sRGB, so the most saturated sunset and flame colours in the strip can be a little duller than on screen.
 - The accent set does not yet keep a typed brand colour as its main colour; it is kept, locked, among the others.
 - The card's value steps (92 to 12) and the Values view's series (95 down) are two ladders that do not line up yet.
-- At its coolest (about 1,000–1,300 K) the glow is still drawn as a large flame; a real ember that cool is small and dim.
 - Tested in Chrome on macOS, with phone and tablet sizes emulated. Safari, Firefox, real touch devices and VoiceOver are not yet checked.
 
 ## Development
@@ -246,7 +248,7 @@ src/
   engine.ts            the one door to the shared engine
   frame/               source stage (hold, swipe), main colours of a scene, variations, rules, the Natural generator
   sources/             Sky (WebGL), Leaf, Glow (WebGL), Picture, and the small spectrum charts in hold bubbles
-  nature/              spectral colour (CIE observer, Planck, daylight, tone map) and the sky model
+  nature/              spectral colour (CIE observer, Planck, daylight, tone map), the sky model and the flock
   components/          dock (whisper, variations, strip, checks), colour card, Look inside bar, Mood pad, Make, help
   modes/               Explore (three.js solid, Voronoi cells, maps), Garden, Room, Grow, each plain TypeScript
   views/               Previews, the Gradient tile, Bench, pixel painting

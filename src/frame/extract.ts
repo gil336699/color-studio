@@ -1,13 +1,19 @@
 // Main colours of a picture: area-weighted k-means in OKLab, deterministic, with near-twins merged.
 
-/** k-means in OKLab, area-weighted, deterministic (k-means++ with a fixed sequence). */
-export function mainColours(samples: { lab: [number, number, number]; w: number }[], k: number): { lab: [number, number, number]; share: number }[] {
+/**
+ * k-means in OKLab, deterministic (k-means++ with a fixed sequence). Each sample has an area `w` and, optionally, an
+ * attention weight `a` (default 1): attention decides where the centres go, so a small vivid band can hold a colour
+ * of its own, while every share is still counted by area.
+ */
+export function mainColours(samples: { lab: [number, number, number]; w: number; a?: number }[], k: number): { lab: [number, number, number]; share: number }[] {
   if (!samples.length) return []
   const cent: [number, number, number][] = []
   let tot = 0, m0 = 0, m1 = 0, m2 = 0
-  for (const s of samples) { tot += s.w; m0 += s.lab[0] * s.w; m1 += s.lab[1] * s.w; m2 += s.lab[2] * s.w }
-  if (!(tot > 0)) return []
-  const mean = [m0 / tot, m1 / tot, m2 / tot]
+  let att = 0
+  const pull = (s: { w: number; a?: number }) => s.w * (s.a ?? 1)
+  for (const s of samples) { tot += s.w; const p = pull(s); att += p; m0 += s.lab[0] * p; m1 += s.lab[1] * p; m2 += s.lab[2] * p }
+  if (!(tot > 0) || !(att > 0)) return []
+  const mean = [m0 / att, m1 / att, m2 / att]
   const d2 = (a: readonly number[], b: readonly number[]) => (a[0]! - b[0]!) ** 2 + (a[1]! - b[1]!) ** 2 + (a[2]! - b[2]!) ** 2
   // First centre: the sample nearest the weighted mean; then each next centre the farthest point (deterministic ++).
   let best = samples[0]!
@@ -15,14 +21,14 @@ export function mainColours(samples: { lab: [number, number, number]; w: number 
   cent.push([...best.lab])
   while (cent.length < k) {
     let far = samples[0]!, fd = -1
-    for (const s of samples) { const d = Math.min(...cent.map((c) => d2(s.lab, c))) * s.w; if (d > fd) { fd = d; far = s } }
+    for (const s of samples) { const d = Math.min(...cent.map((c) => d2(s.lab, c))) * pull(s); if (d > fd) { fd = d; far = s } }
     cent.push([...far.lab])
   }
   const assign = new Array<number>(samples.length).fill(0)
   for (let it = 0; it < 14; it++) {
     samples.forEach((s, i) => { let bi = 0, bd = Infinity; cent.forEach((c, j) => { const d = d2(s.lab, c); if (d < bd) { bd = d; bi = j } }); assign[i] = bi })
     const acc = cent.map(() => [0, 0, 0, 0])
-    samples.forEach((s, i) => { const a = acc[assign[i]!]!; a[0]! += s.lab[0] * s.w; a[1]! += s.lab[1] * s.w; a[2]! += s.lab[2] * s.w; a[3]! += s.w })
+    samples.forEach((s, i) => { const a = acc[assign[i]!]!, p = pull(s); a[0]! += s.lab[0] * p; a[1]! += s.lab[1] * p; a[2]! += s.lab[2] * p; a[3]! += p })
     acc.forEach((a, j) => { if (a[3]! > 0) cent[j] = [a[0]! / a[3]!, a[1]! / a[3]!, a[2]! / a[3]!] })
   }
   const weight = cent.map(() => 0)

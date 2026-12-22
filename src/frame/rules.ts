@@ -1,5 +1,5 @@
-// The rules Space can use on the Picture page. "Natural" is the 0.3 generator (light first, natural order, one small
-// loud area, museum shares); the others are 0.2's recipes from the engine, so nothing 0.2 could make is lost. Every
+// The rules Space can use on the Picture page. "Natural" is the 0.3 generator (light first, natural order, the most
+// vivid colour smallest, museum shares); the others are 0.2's recipes from the engine, so nothing 0.2 could make is lost. Every
 // rule gives the same thing a source gives: colours with shares.
 import { DEFAULT_PATH, generate, RULE_NAMES, ruleNote, type Gamut, type Oklch, type Recipe, type Rule, type Station } from '../engine'
 import { grow, museumShares, randomGenome } from './generator'

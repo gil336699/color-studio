@@ -1,22 +1,15 @@
 // Area maths for the vector area pictures (flow lines and pebbles): the ground keeps its share as what the figures
-// leave, so the stroke width and the pebble cover are solved from it, and coverage is counted from the shapes.
+// leave, so the brush width and the pebble cover are solved from it, and coverage is counted from the shapes.
 // Pure: no DOM, so it runs in the tests.
 
-/** A stroke with round caps covers length × width + π w² / 4. */
-export const strokeArea = (len: number, width: number): number => len * width + (Math.PI * width * width) / 4
-
 /**
- * Flow lines: the stroke width that covers `cover` of the picture (what the ground leaves). Before the strokes are
- * all in (`guess`), a width from the spacing; after, the exact root of n·π/4·w² + total·w = area·cover.
+ * Flow lines: the full brush width that covers `cover` of the picture (what the ground leaves). Each stroke's ink is
+ * its area at width 1 (its length times its mean brush profile), so the area is linear in the width. Before the
+ * strokes are all in (`guess`), a width from the spacing.
  */
-export function flowWidth(o: { cover: number; sep: number; total: number; count: number; area: number; guess: boolean }): number {
-  let w: number
-  if (o.guess || o.count <= 0) w = (o.cover * o.sep) / 0.92
-  else {
-    const A = o.area * o.cover, n = o.count
-    w = (-o.total + Math.sqrt(o.total * o.total + Math.PI * n * A)) / ((Math.PI * n) / 2)
-  }
-  return Math.max(0.8, Math.min(o.sep * 1.15, w))
+export function ribbonWidth(o: { cover: number; sep: number; ink: number; area: number; guess: boolean }): number {
+  const w = o.guess || o.ink <= 0 ? (o.cover * o.sep) / 0.8 : (o.area * o.cover) / o.ink
+  return Math.max(0.8, Math.min(o.sep * 1.3, w))
 }
 
 /** What each colour covers: the figures' areas (fractions of the picture) with the ground taking the rest. */
@@ -27,10 +20,10 @@ function withGround(got: number[], ground: number): number[] {
   return got.map((v) => v / t)
 }
 
-/** Flow lines: the share of the picture each colour covers, strokes by colour and the ground in what's left. */
-export function strokeCoverage(lines: readonly { len: number; colour: number }[], width: number, area: number, n: number, ground: number): number[] {
+/** Flow lines: the share of the picture each colour covers, strokes (ink × width) by colour and the ground in what's left. */
+export function ribbonCoverage(lines: readonly { ink: number; colour: number }[], width: number, area: number, n: number, ground: number): number[] {
   const got = new Array<number>(n).fill(0)
-  for (const l of lines) got[l.colour] = (got[l.colour] ?? 0) + strokeArea(l.len, width) / area
+  for (const l of lines) got[l.colour] = (got[l.colour] ?? 0) + (l.ink * width) / area
   return withGround(got, ground)
 }
 
