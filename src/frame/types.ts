@@ -18,9 +18,12 @@ export interface Source {
   readonly name: string
   /** One line shown on arrival: what to touch. */
   readonly hint: string
-  mount(host: HTMLElement, frame: Frame): void
+  /** `ui`: where the source's own controls go (beside the stage, so screen readers hear them). */
+  mount(host: HTMLElement, frame: Frame, ui: HTMLElement): void
   show(on: boolean): void
   resize(): void
+  /** Home and End on the stage: the first or the last place of the knob. */
+  toEnd?(last: boolean): void
   /** Space: a new scene from the same source. A source without it (Picture) lets the frame run the generator. */
   renew?(): void
   /** Hold at (x, y), in window pixels: the picture and sentence that explain what is there. */
@@ -31,6 +34,8 @@ export interface Source {
   zoom?(dir: -1 | 0 | 1): void
   /** A natural gradient from this scene (top to bottom), if it has one. */
   gradient(): Oklch[] | null
+  /** Colours on screen that the palette doesn't list (a coat's colour shift), for Make to offer. */
+  extra?(): readonly Oklch[]
   /** "Say what you want": set the scene for a word (dusk, autumn, candle); returns a line to show, or null. */
   tune?(word: string): string | null
   /** Now: set the scene for this time and place (the real Sun, the season where you are), with the weather's air if
@@ -58,6 +63,9 @@ export interface Frame {
   /** A new palette from the scene. `quiet` while a knob is still moving: the whole drag becomes one undo step.
    *  `step`: the scene changed even if the colours didn't (a gene), so it is still its own undo step. */
   setPalette(p: Pal, quiet?: boolean, step?: boolean): void
+  /** The scene changed but the palette did not (a gene, under your own colours): one undo step. `before` is the scene as
+   *  it was, so Undo has somewhere to go back to even if the palette came from another source. */
+  stepScene?(before: Scene): void
   /** One line that fades: what just happened, named after it happened. */
   whisper(text: string): void
   /** The palette on screen now. */

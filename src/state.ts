@@ -94,6 +94,7 @@ export type Action =
   | { type: 'squint'; on: boolean }
   | { type: 'view'; view: View }
   | { type: 'shares'; shares: readonly number[] | null; ratio: RatioId | null; at: number; text: string; group?: string }
+  | { type: 'step-scene'; before: SceneRef; scene: SceneRef; text: string; at: number }
   | {
     type: 'set-palette'; colors: readonly Oklch[]; shares: readonly number[] | null; at: number; text: string; group?: string; fit?: Fit
     /** Locked colours stay: each takes the place of the nearest new colour (keeping that colour's share). */
@@ -209,7 +210,7 @@ export function clampToWall(lch: Oklch, wall: Pick<Wall, 'cMax'>): { lch: Oklch;
 }
 
 /** Actions that never count as editing the colours: the scene's hand-over, history, the gamut and the press mode. */
-const NOT_EDITS = new Set<Action['type']>(['set-palette', 'undo', 'redo', 'gamut', 'mode', 'lock', 'select', 'rename', 'vision', 'squint', 'view', 'clear-history', 'begin', 'cancel'])
+const NOT_EDITS = new Set<Action['type']>(['set-palette', 'step-scene', 'undo', 'redo', 'gamut', 'mode', 'lock', 'select', 'rename', 'vision', 'squint', 'view', 'clear-history', 'begin', 'cancel'])
 
 export function reducer(s: StudioState, a: Action): StudioState {
   const t = reduce(s, a)
@@ -351,6 +352,11 @@ function reduce(s: StudioState, a: Action): StudioState {
       const sceneMoved = !!a.step && JSON.stringify(palette.scene ?? null) !== JSON.stringify(s.palette.scene ?? null)
       if (sameColors(palette, s.palette) && sameShares(palette, s.palette) && !sceneMoved) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene } }
       return { ...s, ...remember(s), group, palette: { ...palette, changes: changed(s.palette) }, selected, log: logged(s, a.text, a.at) }
+    }
+    case 'step-scene': {
+      // The scene moved under the same palette: the step before it remembers where the scene was.
+      const from: StudioState = { ...s, palette: { ...s.palette, scene: a.before } }
+      return { ...s, ...remember(from), group: null, palette: { ...s.palette, scene: a.scene, changes: changed(s.palette) }, log: logged(s, a.text, a.at) }
     }
     case 'keep': {
       // A colour picked from a view joins the palette, locked, so a shuffle keeps it.

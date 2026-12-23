@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PATH, GROUND, sForGround, cutsFor, bandShares, animalFor, animalOf, between, blendAt, hexOklab } from './coat-path'
+import { PATH, GROUND, sForGround, cutsFor, bandShares, animalFor, animalOf, between, blendAt, filledState, hexOklab, OLD_COLOURS, underSpeckles } from './coat-path'
 import { MAX_STOPS } from './coat-gl'
 import { splitWhisper } from '../lib/tips'
 
@@ -19,7 +19,8 @@ describe('the path of animals', () => {
   it('keeps every coat stable: diffusion stays under a quarter per step (bigger marks slow the reactions instead)', () => {
     for (const a of PATH) {
       expect(a.scale).toBeGreaterThanOrEqual(0.4)
-      expect(a.scale).toBeLessThanOrEqual(1.6)
+      // The shader holds the size (with its place-to-place differences) between 0.5 and 2.7.
+      expect(a.scale).toBeLessThanOrEqual(2)
       const ds = Math.min(1, Math.max(a.scale * a.scale, 0.5)) // as the shader clamps it
       expect(0.2097 * ds).toBeLessThanOrEqual(0.25)
     }
@@ -116,5 +117,45 @@ describe('words and palettes', () => {
     const at = between(4)
     expect(at.colours[0]![0]).toBeCloseTo(hexOklab(PATH[4]!.colours[0])[0], 6)
     for (const sp of [0, 0.5, 2.3, 7.7, 8]) expect(between(sp).shares.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6)
+  })
+})
+
+describe('typed animals', () => {
+  it('finds every animal by its full and short name, whatever other scenes know the words', () => {
+    PATH.forEach((a, k) => { expect(animalFor(a.name), a.name).toBe(k); expect(animalFor(a.short), a.short).toBe(k) })
+  })
+  it('hears "a giraffe", "leopard print" and "the zebra!"', () => {
+    const at = (id: string) => PATH.findIndex((a) => a.id === id)
+    expect(animalFor('a giraffe')).toBe(at('giraffe'))
+    expect(animalFor('Leopard print')).toBe(at('leopard'))
+    expect(animalFor('the zebra!')).toBe(at('zebra'))
+    for (const w of ['blue', 'leaf', 'a', 'print', 'dusk']) expect(animalFor(w), w).toBe(-1)
+  })
+})
+
+describe('coat maths for speckles and pale dots', () => {
+  it('leaves room under the speckles, so each colour still covers its share', () => {
+    const s = [0.6, 0.1, 0.3]
+    expect(underSpeckles(s, 0)).toEqual(s)
+    const fine = 0.8, u = underSpeckles(s, fine), m = u[2]!
+    expect(u.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9)
+    // What you see: the marks plus the speckles laid over the rest, and the rest less what the speckles cover.
+    expect(m + (1 - m) * m * fine).toBeCloseTo(s[2]!, 9)
+    expect(u[0]! * (1 - m * fine)).toBeCloseTo(s[0]!, 9)
+    expect(u[1]! * (1 - m * fine)).toBeCloseTo(s[1]!, 9)
+  })
+  it('starts a coat of pale dots from a state its chemistry holds still', () => {
+    for (const a of PATH.filter((x) => x.family === 'holes')) {
+      const [u, v] = filledState(a.f, a.k)
+      expect(v).toBeGreaterThan(0.2)
+      expect(-u * v * v + a.f * (1 - u)).toBeCloseTo(0, 12)
+      expect(u * v * v - (a.f + a.k) * v).toBeCloseTo(0, 12)
+    }
+    expect(filledState(0.034, 0.063)).toEqual([1, 0])
+  })
+  it('still knows the giraffe 0.5 saved, by its old colours', () => {
+    const old = OLD_COLOURS.giraffe!
+    expect(old).toHaveLength(3)
+    expect(old).not.toEqual(PATH.find((a) => a.id === 'giraffe')!.colours)
   })
 })

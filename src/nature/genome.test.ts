@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FAMILIES, applyEdits, colourWord, geneLabel, geneWhy, nameOf, paletteScore, plateCount, randomGenome, setGene, toStop, MIN_VALUE_STEP } from './genome'
+import { FAMILIES, GENES, applyEdits, colourWord, geneLabel, geneOn, geneStep, geneWhy, isToggle, looksDifferent, nameOf, paletteScore, plateCount, randomGenome, remixName, setGene, sizeT, tapEdit, toStop, MIN_VALUE_STEP } from './genome'
 import { hexOklab } from './coat-path'
 
 // A plain test palette: n greys from dark to light, or (when `flat`) n near-identical greys, so the readable rule
@@ -107,6 +107,15 @@ describe('setGene', () => {
     expect(g.follow).toBeGreaterThan(0.5)
     expect(g.net).toBe(0)
   })
+  it('keeps small marks small and big marks big when the pattern changes', () => {
+    for (let seed = 1; seed <= 60; seed++) for (const t of [0, 1]) {
+      const g = { ...randomGenome(seed, greys), family: 'spots' as const, plates: null, scale: t ? 1.5 : 0.7 }
+      const h = setGene(g, 'pattern', seed * 7 + 1, greys)
+      expect(h.family).not.toBe('spots')
+      expect(sizeT(h), `${seed} ${h.family}`).toBeCloseTo(t, 6)
+      expect(geneLabel(h, 'size')).toBe(t ? 'Big' : 'Small')
+    }
+  })
   it('re-draws the size far enough to see', () => {
     const g = { ...base(), family: 'spots' as const, scale: 1, plates: null }
     const h = setGene(g, 'size', 3, greys)
@@ -133,12 +142,59 @@ describe('setGene', () => {
   })
 })
 
+describe('one tap on a gene', () => {
+  it('always shows: another pattern, a size you can see, a toggle that flips, over many animals and taps', () => {
+    let n = 1
+    const draw = () => (n = (n * 48271) % 2147483647)
+    for (let seed = 1; seed <= 40; seed++) {
+      const start = randomGenome(seed, greys)
+      let edits = {}
+      for (let i = 0; i < 12; i++) {
+        const gene = GENES[(seed + i) % GENES.length]!
+        const before = applyEdits(start, edits, greys)
+        edits = tapEdit(start, edits, gene, greys, draw)
+        const after = applyEdits(start, edits, greys)
+        if (isToggle(gene)) expect(geneOn(after, gene), `${seed} ${gene}`).toBe(!geneOn(before, gene))
+        else expect(looksDifferent(before, after, gene), `${seed} ${i} ${gene} ${before.family}`).toBe(true)
+      }
+    }
+  })
+  it('tells a size apart by the plates on a coat of plates, by the marks on any other', () => {
+    const g = randomGenome(1, greys)
+    const patches = (size: number, scale = 1) => ({ ...g, family: 'patches' as const, plates: { size, relax: 1, spread: 0 }, scale })
+    expect(looksDifferent(patches(15), patches(15, 2), 'size')).toBe(false)
+    expect(looksDifferent(patches(15), patches(18), 'size')).toBe(true)
+  })
+})
+
 describe('words', () => {
   it('names an invented animal by its colours and pattern', () => {
     const g = { ...randomGenome(1, greys), family: 'spots' as const, colours: ['#f4c430', '#141414'] }
     expect(nameOf(g)).toBe('Black spots on yellow')
     expect(colourWord('#f6f3ec')).toBe('white')
     expect(colourWord('#1d4fd8')).toBe('blue')
+  })
+  it('names pale dots by the dots, not by the dark coat round them', () => {
+    const g = { ...randomGenome(1, greys), family: 'holes' as const, colours: ['#f1f0ea', '#777777', '#101010'] }
+    expect(nameOf(g)).toBe('White dots on black')
+    expect(nameOf(g, ['#f4c430', '#141414'])).toBe('Yellow dots on black')
+  })
+  it('calls yellow yellow, and never calls sand or skin orange or green', () => {
+    for (const [hex, word] of [['#dbc93e', 'yellow'], ['#f2cb1d', 'yellow'], ['#d4a25f', 'tan'], ['#8f4919', 'brown'], ['#ddd6b2', 'cream'], ['#2bb35a', 'green'], ['#e4572e', 'orange-red'], ['#ef8a22', 'orange']] as const) expect(colourWord(hex), hex).toBe(word)
+  })
+  it('keeps an animal’s name when a gene changes', () => {
+    expect(remixName('Zebra', 'stripes', 'rings')).toBe('Zebra with ringed spots')
+    expect(remixName('Zebra', 'stripes', 'maze')).toBe('Zebra with a maze')
+    expect(remixName('Zebra', 'stripes', 'stripes')).toBe('Zebra, remixed')
+  })
+  it('says which way the size went, what the pattern became, and which gene Undo takes back', () => {
+    const g = { ...randomGenome(1, greys), family: 'spots' as const, plates: null, scale: 1 }
+    expect(geneWhy({ ...g, scale: 1.4 }, 'size', g)).toMatch(/bigger/)
+    expect(geneWhy({ ...g, scale: 0.8 }, 'size', g)).toMatch(/smaller/)
+    expect(geneWhy({ ...g, family: 'stripes' }, 'pattern', g)).toMatch(/^Pattern: spots became stripes\. In our model, /)
+    expect(geneStep({ ...g, fine: 0.7 }, 'speckles')).toBe('Speckles on')
+    expect(geneStep({ ...g, colours2: null }, 'shift')).toBe('Colour shift off')
+    expect(geneStep(g, 'size')).toBe('Size changed')
   })
   it('says what size does to plates when the coat is made of plates', () => {
     const g = randomGenome(1, greys)

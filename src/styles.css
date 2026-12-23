@@ -148,7 +148,11 @@ h1, h2, h3, p { margin: 0; }
 
 /* Controls. */
 button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--target); padding: 0 14px; border: 0; border-radius: 999px; background: var(--well); cursor: pointer; font-weight: 500; white-space: nowrap; }
-button:hover:not(:disabled) { background: var(--well-strong); }
+@media (hover: hover) {
+  button:hover:not(:disabled) { background: var(--well-strong); }
+  /* Glass keeps its fill under the hover tint: without it the text would sit straight on the scene. */
+  button.glass:hover:not(:disabled) { background: linear-gradient(var(--well), var(--well)), var(--glass); }
+}
 button:disabled { opacity: .45; cursor: not-allowed; }
 button.primary { background: var(--tint-fill); color: var(--on-tint); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--tint-fill-hover); }
@@ -498,3 +502,6 @@ button.quiet:hover:not(:disabled) { background: var(--well); }
 
 .postcard-preview { display: block; max-width: 100%; max-height: 52vh; margin: 0 auto; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, .18); }
 .help-read { margin: 4px 0 2px; max-width: 320px; }
+.make-extra { display: flex; align-items: center; gap: 8px; min-height: 28px; margin-bottom: 10px; font-size: 13px; }
+.make-extra i { display: inline-flex; gap: 3px; }
+.make-extra b { width: 16px; height: 16px; border-radius: 50%; }

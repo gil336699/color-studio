@@ -1,12 +1,14 @@
 // Export: every format with a live preview, Copy and Download. Files are named so they sync safely (letters, numbers,
 // dashes). In CMYK mode the Adobe swatches and the SVG card carry the inks of the chosen press condition.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { MIX_SPACES, PROCREATE_MAX, toAco, toAse, toProcreate, toCss, toCssGradient, toDtcg, toGpl, toScss, toSvgCard, toSvgGradient, toTailwind3, toTailwind4, toText, toDoc, makeSwatch, type CmykOf, type ExportPalette, type Oklch, type Recipe } from '../engine'
+import { MIX_SPACES, PROCREATE_MAX, toAco, toAse, toProcreate, toCss, toCssGradient, toDtcg, toGpl, toScss, toSvgCard, toSvgGradient, toTailwind3, toTailwind4, toText, toDoc, makeSwatch, type CmykOf, type ExportPalette, type Oklch, type Recipe, type Swatch } from '../engine'
 import { gradientStops, type GradientSettings } from '../lib/gradient-settings'
 import { Dialog } from './Overlay'
 import { titleOf } from '../state'
 import { download, fileStem, svgToPng } from '../lib/download'
 import { arrowTo } from '../lib/keys'
+import { docWithScene } from '../lib/scene-link'
+import type { SceneRef } from '../state'
 
 export type Format = 'postcard' | 'css' | 'scss' | 'tw4' | 'tw3' | 'dtcg' | 'json' | 'ase' | 'aco' | 'procreate' | 'gpl' | 'svg' | 'png' | 'txt' | 'grad-css' | 'grad-svg' | 'grad-png'
 
@@ -48,6 +50,10 @@ export function ExportDialog(props: {
   title?: string
   /** Open on this format (the gradient bar opens the CSS gradient); otherwise the last one used. */
   initial?: Format | null
+  /** Colours on the picture that the palette doesn't list (where a coat's colours shift to), named and ready to add. */
+  extra?: readonly Swatch[]
+  /** The animal (or another scene) a palette file takes along. */
+  scene?: SceneRef | null
   /** Controls above the formats (screen or print, links, the picture). */
   top?: ReactNode
   /** The scene as a postcard (picture, colours underneath); without it there is no Postcard format. */
@@ -83,7 +89,12 @@ export function ExportDialog(props: {
   // The field shows what is typed, even empty; files fall back to a name so they are never called ".css".
   const typed = props.palette.name
   // Untitled, the files take the scene's own words ("Zebra"), as the postcard does.
-  const p = useMemo(() => ({ ...props.palette, name: !typed.trim() && props.suggested ? props.suggested : titleOf(typed) }), [props.palette, typed, props.suggested])
+  const own = useMemo(() => ({ ...props.palette, name: !typed.trim() && props.suggested ? props.suggested : titleOf(typed) }), [props.palette, typed, props.suggested])
+  // Swatch files and cards can take the shifted colours too; a palette file and a gradient keep to the palette.
+  const [withExtra, setWithExtra] = useState(true)
+  const extra = props.extra?.length ? props.extra : null
+  const takesExtra = !!extra && fmt !== 'json' && fmt !== 'postcard' && !fmt.startsWith('grad-')
+  const p = useMemo(() => (takesExtra && withExtra && extra ? { ...own, colors: [...own.colors, ...extra] } : own), [own, takesExtra, withExtra, extra])
   const g = props.gradient
   const text = useMemo(() => {
     const gp: ExportPalette = { ...p, colors: nat ? nat.colors.map((c) => makeSwatch(c, p.gamut)) : gradientStops(p.colors, g.order) }
@@ -95,13 +106,13 @@ export function ExportDialog(props: {
       case 'tw4': return toTailwind4(p)
       case 'tw3': return toTailwind3(p)
       case 'dtcg': return toDtcg(p)
-      case 'json': return `${JSON.stringify(toDoc(p.colors, { name: p.name, gamut: p.gamut, recipe: props.recipe, locked: props.locked, ...(props.shares ? { shares: props.shares } : {}) }), null, 2)}\n`
+      case 'json': return `${JSON.stringify(docWithScene(toDoc(p.colors, { name: p.name, gamut: p.gamut, recipe: props.recipe, locked: props.locked, ...(props.shares ? { shares: props.shares } : {}) }), props.scene), null, 2)}\n`
       case 'gpl': return toGpl(p)
       case 'svg': case 'png': return toSvgCard(p, props.cmyk ? { cmyk: props.cmyk } : {})
       case 'txt': return toText(p)
       default: return null
     }
-  }, [fmt, p, g, props.recipe, props.locked, props.shares, props.cmyk, nat])
+  }, [fmt, p, g, props.recipe, props.locked, props.shares, props.scene, props.cmyk, nat])
   const name = `${fileStem(p.name)}.${f.ext}`
   const save = async () => {
     if (fmt === 'postcard') {
@@ -151,6 +162,13 @@ export function ExportDialog(props: {
           ))}
         </div>
         <div className="preview">
+          {takesExtra && extra ? (
+            <label className="make-extra" data-tip="This coat changes colour across the body. Your palette lists the colours at one end; these are at the other.">
+              <input type="checkbox" checked={withExtra} onChange={(e) => setWithExtra(e.target.checked)} />
+              <span>Add the {extra.length === 1 ? 'colour' : `${extra.length} colours`} the coat shifts to</span>
+              <i aria-hidden="true">{extra.map((c, i) => <b key={i} style={{ background: c.hex }} />)}</i>
+            </label>
+          ) : null}
           {(fmt === 'grad-css' || fmt === 'grad-svg' || fmt === 'grad-png') && props.natural ? (
             <div className="seg grad-from" role="radiogroup" aria-label="Which gradient">
               <button type="button" role="radio" aria-checked={fromScene} onClick={() => setFromScene(true)} data-tip={props.natural.note}>From the scene</button>

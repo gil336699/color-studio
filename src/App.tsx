@@ -17,6 +17,7 @@ import { childWord, PICTURE_WORDS, type ChildWord } from './lib/child-words'
 import { READ_KEY, speak, stopSpeaking } from './lib/read-aloud'
 import { TooltipLayer } from './components/Overlay'
 import { undoTarget } from './lib/undo-name'
+import { docWithScene, linkHash, sceneFromHash, sceneFromText, withScene } from './lib/scene-link'
 import { Dock, type Check, type Offer } from './components/Dock'
 import { ColourCard } from './components/ColourCard'
 import { INSIDE_IDS, InsideBar, type InsideId } from './components/InsideBar'
@@ -26,6 +27,7 @@ import { Bench } from './views/Bench'
 import { screenP3, type Look } from './views/raster'
 import { cutNote, fitDoc } from './lib/open-doc'
 import { exactPlace, guessPlace, type Place } from './nature/place'
+import { animalFor, PATH } from './nature/coat-path'
 import { fetchWeather, weatherAir, weatherLine, type Weather } from './nature/weather'
 import { describeColor, initialState, keepLocked, MAX_COLORS, reducer, sharesOf, titleOf, UNTITLED, type Fit, type Palette, type SceneRef, type StudioState } from './state'
 import { ModeStage } from './modes/ModeStage'
@@ -157,7 +159,7 @@ function boot(): Boot {
     if (f && !f.ok) return before ? { ...before, opened: f.error } : { state: initialState(), source: 0, rule: 'natural', path: null, seen: false, opened: f.error }
     if (f?.ok) {
       const shared = f.doc
-      const s = initialState(paletteFromDoc(shared), shared.gamut)
+      const s = initialState({ ...paletteFromDoc(shared), scene: sceneFromHash(location.hash) }, shared.gamut)
       const past = before ? [{ palette: before.state.palette, gamut: before.state.gamut }] : []
       // A shared palette opens on the Picture, so the scene on screen does not replace it.
       return { state: { ...s, mode: before?.state.mode ?? s.mode, past }, source: PICTURE, rule: before?.rule ?? 'natural', path: before?.path ?? null, seen: true, opened: `Opened a shared palette: ${titleOf(shared.name)}${cutNote(f.cut)}${before ? '. ⌘Z brings back yours.' : ''}` }
@@ -297,10 +299,11 @@ export function App() {
   const wall = useMemo(() => (printModelNow ? printWall(printModelNow, gamut, profile.name) : rgbWall(gamut)), [printModelNow, gamut, profile.name])
   const fitPrint: Fit | undefined = useMemo(() => (printModelNow ? (lch: Oklch) => printModelNow.fit(lch) : undefined), [printModelNow])
   const print: PrintCheck | null = useMemo(() => (printModelNow ? { profile: profile.name, colors: colors.map((c) => printColor(printModelNow, c)) } : null), [printModelNow, colors, profile.name])
-  const cmykOf: CmykOf | undefined = useMemo(() => (print ? (sw: Swatch) => { const i = colors.indexOf(sw); return i >= 0 ? print.colors[i]?.cmyk ?? null : null } : undefined), [print, colors])
+  const cmykOf: CmykOf | undefined = useMemo(() => (print ? (sw: Swatch) => { const i = colors.indexOf(sw); return i >= 0 ? print.colors[i]?.cmyk ?? null : printModelNow ? printColor(printModelNow, sw).cmyk : null } : undefined), [print, colors, printModelNow])
 
   // ---- The frame the sources talk to. It is made once; what it calls is kept current in `live`.
   const stageEl = useRef<HTMLDivElement>(null)
+  const uiEl = useRef<HTMLDivElement>(null)
   const stage = useRef<SourceStage | null>(null)
   const listeners = useRef(new Set<(p: Pal, preview: boolean) => void>())
   const emitted = useRef<SceneRef | null>(null)
@@ -349,6 +352,14 @@ export function App() {
       // A drag (or a tap) on the scene is the first thing the tips teach.
       if (!quiet) { setPreview(null); dragNo.current++; if (pressed.current) { L.dragged(); L.seen() } }
       else L.seen()
+    },
+    stepScene: (before) => {
+      const src = stage.current?.source
+      if (mute.current || !src?.scene) return
+      const scene: SceneRef = { source: src.id, knobs: src.scene() }
+      emitted.current = scene
+      dispatch({ type: 'step-scene', before: { source: src.id, knobs: before }, scene, text: src.knob?.()?.text ?? src.name, at: now() })
+      if (pressed.current) { live.current.dragged(); live.current.seen() }
     },
     whisper: (t) => live.current.say(t),
     get palette() { return live.current.pal },
@@ -405,7 +416,7 @@ export function App() {
       onDown: () => { dragNo.current++; pressed.current = true; if (holdOff.current) { clearTimeout(holdOff.current); holdOff.current = 0; setHold(null) } },
       // A trackpad swipe goes through the same door as the tabs and arrow keys, so an edited palette stays.
       onSwipe: (i) => go(i),
-    })
+    }, uiEl.current ?? undefined)
     stage.current = st
     const b = startRef.current
     const sc = b.state.palette.scene ?? null
@@ -569,6 +580,7 @@ export function App() {
 
   // ---- "Say what you want": a colour code, a scene word, a rule or a variation.
   const ask = useRef<HTMLInputElement>(null)
+  const wordsEl = useRef<HTMLDivElement>(null)
   /** Go to the scene that knows this word, and say the plain line instead of the scene's own. */
   const landOn = useCallback((cw: ChildWord): boolean => {
     if (cw.colour) { const rgb = parseHex(cw.colour); if (rgb) { yourColour(rgb, cw.line); return true } }
@@ -579,9 +591,22 @@ export function App() {
     }
     return false
   }, [say, yourColour, go, generate])
+  /** Open a shared link's palette, its shares and its animal (`hash` is the part from #). False when it holds no palette. */
+  const openLink = useCallback((hash: string): boolean => {
+    const shared = parseShare(hash)
+    if (!shared) return false
+    const f = fitDoc(shared, 'This link')
+    if (!f.ok) { status(f.error); return true }
+    dispatch({ type: 'load', palette: { ...paletteFromDoc(f.doc), scene: sceneFromHash(hash) }, gamut: f.doc.gamut, at: now(), text: `Opened a shared palette: ${titleOf(f.doc.name)}` })
+    go(PICTURE, true)
+    say(`Opened a shared palette: ${titleOf(f.doc.name)}${cutNote(f.cut)}. ⌘Z brings back yours.`)
+    return true
+  }, [go, status, say])
   const onAsk = useCallback((raw: string): boolean => {
     const w = raw.trim().toLowerCase()
     if (!w) return false
+    const link = linkHash(raw)
+    if (link && openLink(link)) return true
     const rgb = parseHex(w.startsWith('#') ? w : /^[0-9a-f]{3}([0-9a-f]{3})?$/.test(w) ? `#${w}` : '')
     if (rgb) { yourColour(rgb); return true }
     if (/^(now|right now|today|here|outside|my sky|where i am)$/.test(w)) { void runNow(); return true }
@@ -589,6 +614,8 @@ export function App() {
     // A child's first words ("pink", "ocean", "rainbow") land on the nearest real thing, with a short line of their own.
     const cw = childWord(w)
     if (cw && landOn(cw)) return true
+    // An animal's full name is an animal, even with a colour or a leaf in it ("blue poison frog", "leafhopper").
+    if (st && animalFor(w) >= 0) { const line = st.sources[PICTURE]?.tune?.(w); if (line) { st.go(PICTURE, true); say(line); return true } }
     if (st) for (let i = 0; i < st.sources.length; i++) {
       const line = st.sources[i]!.tune?.(w)
       if (line) { st.go(i, true); say(line); return true }
@@ -599,7 +626,7 @@ export function App() {
     if (v) { keep({ id: v, name: VAR[v].name, lesson: VAR[v].lesson, pal: withLocks(vary(pal, v, gamut)) }); return true }
     say('Try a picture below, or a time of day (sunset, night), a season (autumn), a light (candle), a colour (pink, blue) or a code like #E4572E.')
     return false
-  }, [yourColour, say, go, generate, keep, pal, gamut, withLocks, runNow, landOn])
+  }, [yourColour, say, go, generate, keep, pal, gamut, withLocks, runNow, landOn, openLink])
   const asked = useCallback((raw: string) => { const ok = onAsk(raw); if (ok) tipDone('type'); return ok }, [onAsk, tipDone])
 
   // ---- Make opens on the format for where it was opened from (the gradient bar: the CSS gradient).
@@ -610,6 +637,9 @@ export function App() {
   const fileInput = useRef<HTMLInputElement>(null)
   const loadText = useCallback((text: string, from: string) => {
     const t = text.trim()
+    // A pasted Color Studio link opens as the link itself would, not as a text with hex codes in it.
+    const link = linkHash(t)
+    if (link && openLink(link)) return
     if ((t.startsWith('{') || t.startsWith('[')) && /color-studio\/palette/.test(t)) {
       try { JSON.parse(t) } catch { status('This palette file is damaged (it may have been cut short). Nothing was changed.'); return }
     }
@@ -618,10 +648,10 @@ export function App() {
     const f = fitDoc(p.doc, from)
     if (!f.ok) { status(f.error); return }
     const n = f.doc.colors.length
-    dispatch({ type: 'load', palette: paletteFromDoc(f.doc), gamut: f.doc.gamut, at: now(), text: `Opened ${from}: ${n} colours` })
+    dispatch({ type: 'load', palette: { ...paletteFromDoc(f.doc), scene: sceneFromText(text) }, gamut: f.doc.gamut, at: now(), text: `Opened ${from}: ${n} colours` })
     go(PICTURE, true)
     say(`Opened ${from}: ${n} colours${cutNote(f.cut)}. Undo brings back the last palette.${p.note ? ` ${p.note}` : ''}`)
-  }, [status, go, say])
+  }, [status, go, say, openLink])
   const openFile = useCallback((f: File) => {
     if (f.size > 2_000_000) { status('That file is too large for a palette (over 2 MB).'); return }
     if (f.type.startsWith('image/')) { status('This is an image. Color Studio opens palette files, CSS, GIMP palettes and text with hex codes.'); return }
@@ -630,13 +660,13 @@ export function App() {
   const docNow = useCallback(() => toDoc(colors, { name: titleOf(palette.name), gamut, recipe: palette.recipe, locked: palette.locked, shares }), [colors, palette, gamut, shares])
   const saveFile = useCallback(() => {
     const name = `${fileStem(palette.name)}.json`
-    download(new Blob([`${JSON.stringify(docNow(), null, 2)}\n`], { type: 'application/json' }), name)
+    download(new Blob([`${JSON.stringify(docWithScene(docNow(), palette.scene), null, 2)}\n`], { type: 'application/json' }), name)
     status(`Saved ${name}`)
-  }, [docNow, palette.name, status])
+  }, [docNow, palette.name, palette.scene, status])
   const share = useCallback(() => {
-    const url = `${location.origin}${location.pathname}#${shareHash(docNow())}`
+    const url = `${location.origin}${location.pathname}#${withScene(shareHash(docNow()), palette.scene)}`
     navigator.clipboard.writeText(url).then(() => status('Link copied: it opens this palette with its shares.'), () => status('The browser did not allow copying the link.'))
-  }, [docNow, status])
+  }, [docNow, palette.scene, status])
   // Make's first format: a postcard of the scene with its colours underneath.
   /** An untitled palette is named by the scene's own words: "Leopard", "Sky, sun 7° up", "Leaf, autumn". */
   const sceneTitle = (): string | null => {
@@ -662,22 +692,17 @@ export function App() {
 
   useEffect(() => {
     const open = (first: boolean) => {
-      const shared = parseShare(location.hash)
-      if (!location.hash) return
+      const hash = location.hash
+      if (!hash) return
       history.replaceState(null, '', location.pathname + location.search)
       if (first) return
-      if (!shared) { status('This link holds no palette Color Studio can read. Nothing was changed.'); return }
-      const f = fitDoc(shared, 'This link')
-      if (!f.ok) { status(f.error); return }
-      dispatch({ type: 'load', palette: paletteFromDoc(f.doc), gamut: f.doc.gamut, at: now(), text: `Opened a shared palette: ${titleOf(f.doc.name)}` })
-      go(PICTURE, true)
-      say(`Opened a shared palette: ${titleOf(f.doc.name)}${cutNote(f.cut)}. ⌘Z brings back yours.`)
+      if (!openLink(hash)) status('This link holds no palette Color Studio can read. Nothing was changed.')
     }
     open(true)
     const onHash = () => open(false)
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
-  }, [go, status, say])
+  }, [openLink, status])
   useEffect(() => {
     const paste = (e: ClipboardEvent) => {
       const t = e.target instanceof Element ? e.target : null
@@ -810,9 +835,11 @@ export function App() {
     if (!el) return
     const first = () => { eatTap.current = cardOpen.current }
     const eat = (e: PointerEvent) => { if (eatTap.current) e.stopPropagation() }
+    const ui = uiEl.current
     window.addEventListener('pointerdown', first, true)
     el.addEventListener('pointerdown', eat, true)
-    return () => { window.removeEventListener('pointerdown', first, true); el.removeEventListener('pointerdown', eat, true) }
+    ui?.addEventListener('pointerdown', eat, true)
+    return () => { window.removeEventListener('pointerdown', first, true); el.removeEventListener('pointerdown', eat, true); ui?.removeEventListener('pointerdown', eat, true) }
   }, [])
   // Undo can take the open colour away: the card closes with it.
   if (card && card.i >= colors.length) setCard(null)
@@ -914,6 +941,11 @@ export function App() {
 
   // The natural gradient of the scene, or the palette blended light to dark.
   const natural = !inside && source ? source.gradient() : null
+  // Colours a coat shifts to that the palette doesn't list: read when Make opens, named beside the palette's own.
+  const makeExtra = useMemo(() => {
+    const far = exporting && !inside && onPicture ? sources[PICTURE]?.extra?.() ?? [] : []
+    return far.length ? renamed([...colors, ...far.map((c) => makeSwatch(c, gamut))], colors).slice(colors.length) : []
+  }, [exporting, inside, onPicture, sources, colors, gamut])
   const shownColors = useMemo(() => (preview ? preview.colors.map((c) => makeSwatch(c, gamut, nameOf(c))) : colors), [preview, colors, gamut])
   const shownShares = preview ? preview.shares : shares
   const gradLine = natural && natural.length > 1 ? natural : [...colors].sort((a, b) => valueOf(b.lch) - valueOf(a.lch)).map((c) => c.lch)
@@ -959,7 +991,7 @@ export function App() {
     : tip === 'vary' ? { text: coarse ? 'Hold to try · tap to keep' : 'Hover to try · click to keep', at: '.f-vars', side: 'above' }
     : tip === 'grey' ? { text: `${tap} to see it in grey`, at: '[data-check="value-steps"]', side: 'above' }
     : tip === 'sources' ? { text: 'More pictures: Leaf · Glow', at: '.f-sources, .f-source-pick', side: 'below' }
-    : tip === 'type' ? { text: 'Or type: pink, zebra, candle', at: '.f-ask, .f-ask-door', side: 'below' }
+    : tip === 'type' ? { text: 'Or type: pink, zebra, candle', at: '.f-ask, .f-ask-door, .f-more', side: 'below' }
     : tip === 'card' ? { text: `${tap} a colour for its card`, at: `.f-seg[data-i="${widest}"]`, side: 'above' }
     : tip === 'seam' ? { text: 'Drag a line to give a colour more room', at: '.f-seam', side: 'above' }
     : tip === 'picture' ? { text: 'Grow it as animal patterns: Skin', at: '.f-sources [role="tab"]:nth-child(4), .f-source-pick', side: 'below' }
@@ -986,6 +1018,7 @@ export function App() {
     const up = e.key === 'ArrowUp' || e.key === 'PageUp'
     const down = e.key === 'ArrowDown' || e.key === 'PageDown'
     if (up || down) { e.preventDefault(); e.stopPropagation(); setHold(null); src.step(up ? 1 : -1, e.shiftKey || e.key.startsWith('Page')); sawDrag(); dragged(); return }
+    if (src.toEnd && (e.key === 'Home' || e.key === 'End')) { e.preventDefault(); e.stopPropagation(); setHold(null); src.toEnd(e.key === 'End'); sawDrag(); dragged(); return }
     if (src.zoom && (e.key === '+' || e.key === '=' || e.key === '-' || e.key === '_' || e.key === '0') && !e.metaKey && !e.ctrlKey) {
       e.preventDefault(); e.stopPropagation()
       src.zoom(e.key === '0' ? 0 : e.key === '-' || e.key === '_' ? -1 : 1)
@@ -1041,9 +1074,9 @@ export function App() {
           <button type="button" className="f-ask-door" aria-label="Say what you want, or type a colour code" onClick={() => setAskOpen(true)}>
             <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="m12.3 12.3 4.2 4.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
           </button>
-          <input ref={ask} className="f-ask" type="search" onFocus={() => setAskFocus(true)} onBlur={() => setAskFocus(false)} placeholder={narrow ? 'dusk, candle…' : 'dusk, candle, #E4572E…'} aria-label="Say what you want: a time of day, a season, a light, a rule or a colour code"
+          <input ref={ask} className="f-ask" type="search" onFocus={() => setAskFocus(true)} onBlur={(e) => { if (!inWords(e.relatedTarget)) setAskFocus(false) }} placeholder={narrow ? 'dusk, candle…' : 'dusk, candle, #E4572E…'} aria-label="Say what you want: a time of day, a season, a light, a rule or a colour code"
             data-tip={`Say what you want: dusk, autumn ginkgo, candle, chord, warmer, or a hex code.${coarse ? '' : ' Press / to type.'}`}
-            onKeyDown={(e) => { if (e.key === 'Enter') { if (asked(e.currentTarget.value)) { e.currentTarget.value = ''; e.currentTarget.blur() } } else if (e.key === 'Escape') e.currentTarget.blur() }} />
+            onKeyDown={(e) => { if (e.key === 'Enter') { if (asked(e.currentTarget.value)) { e.currentTarget.value = ''; e.currentTarget.blur() } } else if (e.key === 'Escape') e.currentTarget.blur(); else if (e.key === 'ArrowDown') { e.preventDefault(); wordsEl.current?.querySelector('button')?.focus() } }} />
           {s.past.length ? (
             <button type="button" className="icon f-undo" aria-label="Undo" data-tip="Undo" data-key={coarse ? undefined : '⌘Z'} onClick={() => undo()}>
               <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M7.5 4.5 4 8l3.5 3.5M4.5 8h7a4.5 4.5 0 0 1 0 9H9" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -1073,15 +1106,24 @@ export function App() {
 
       {askOpen ? (
         <input ref={askPhone} className="f-ask-phone glass" type="search" placeholder="dusk, autumn, candle, #E4572E…" aria-label="Say what you want: a time of day, a season, a light, a rule or a colour code" autoFocus
-          onBlur={() => setAskOpen(false)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { if (asked(e.currentTarget.value)) setAskOpen(false) } else if (e.key === 'Escape') setAskOpen(false) }} />
+          onBlur={(e) => { if (!inWords(e.relatedTarget)) setAskOpen(false) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { if (asked(e.currentTarget.value)) setAskOpen(false) } else if (e.key === 'Escape') setAskOpen(false); else if (e.key === 'ArrowDown') { e.preventDefault(); wordsEl.current?.querySelector('button')?.focus() } }} />
       ) : null}
       {(askFocus || askOpen) && !inside ? (
         // Picture buttons for children who can't spell yet: each is a word the scenes know. Pressing one keeps the field's focus.
-        <div className={askOpen ? 'f-words phone glass' : 'f-words glass'} role="group" aria-label="Or pick a picture">
-          {PICTURE_WORDS.map((p) => (
+        // From the keyboard: ↓ in the field, then the arrow keys; Escape goes back to the field.
+        <div ref={wordsEl} className={askOpen ? 'f-words phone glass' : 'f-words glass'} role="group" aria-label="Or pick a picture"
+          onBlur={(e) => { if (!inWords(e.relatedTarget) && e.relatedTarget !== ask.current && e.relatedTarget !== askPhone.current) { setAskFocus(false); setAskOpen(false) } }}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); (askOpen ? askPhone : ask).current?.focus() } else arrowTo(e, () => {}) }}>
+          {onPicture ? SKIN_WORDS.map((a) => (
+            <button key={a.id} type="button" aria-label={a.name} data-tip={a.name} onPointerDown={(e) => e.preventDefault()}
+              onClick={(e) => { asked(a.name); e.currentTarget.blur(); ask.current?.blur(); setAskFocus(false); setAskOpen(false) }}>
+              <i aria-hidden="true" style={{ background: a.pie }} />
+              <span>{a.short}</span>
+            </button>
+          )) : PICTURE_WORDS.map((p) => (
             <button key={p.label} type="button" aria-label={p.label} data-tip={p.label} onPointerDown={(e) => e.preventDefault()}
-              onClick={() => { if (landOn(p.word)) tipDone('type'); ask.current?.blur(); setAskOpen(false) }}>
+              onClick={(e) => { if (landOn(p.word)) tipDone('type'); e.currentTarget.blur(); ask.current?.blur(); setAskFocus(false); setAskOpen(false) }}>
               <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">{WORD_ICONS[p.icon]}</svg>
               <span>{p.label}</span>
             </button>
@@ -1124,6 +1166,8 @@ export function App() {
           </label>
         </div>
       ) : null}
+      {/* The source's own controls (Skin's animals and genes): beside the slider, in reading order. */}
+      <div className="f-scene-ui" ref={uiEl} />
       {onPicture && !inside && rule === 'mood' ? (
         <div className="f-mood glass">
           <MoodPad path={moodPath ?? []} colors={colors} gamut={gamut} onPath={(path, text) => { setMoodPath(path); generate('mood', path); say(text) }} />
@@ -1175,6 +1219,7 @@ export function App() {
       {exporting ? (
         <ExportDialog title="Make" initial={makeFrom} postcard={makePostcard} suggested={scenePhrase ?? undefined} palette={{ name: palette.name, colors, gamut }} gradient={grad} recipe={palette.recipe} locked={palette.locked} shares={shares} {...(cmykOf ? { cmyk: cmykOf } : {})}
           natural={natural && natural.length > 1 && source ? { colors: natural, note: GRADIENT_NOTE[source.id] ?? '' } : null}
+          extra={makeExtra} scene={palette.scene ?? null}
           onRename={(name) => dispatch({ type: 'rename', name, at: now() })} onClose={() => setExporting(false)} onStatus={status}
           top={
             <div className="f-make-top">
@@ -1250,6 +1295,16 @@ function HoldBubble(props: { why: Why; x: number; y: number }) {
 }
 
 /** Line icons for the picture buttons under the search box. */
+/** Whether focus is moving into the picture buttons (then the search stays open). */
+const inWords = (x: EventTarget | null) => x instanceof Element && !!x.closest('.f-words')
+/** On Skin the picture buttons are animals, each a small pie of its colours at their shares (as on the walk). */
+const SKIN_WORDS = ['zebra', 'giraffe', 'leopard', 'azureus', 'turtle', 'mandarin'].flatMap((id) => {
+  const a = PATH.find((x) => x.id === id)
+  if (!a) return []
+  let acc = 0
+  const pie = a.colours.map((c, i) => { const from = acc * 100; acc += a.shares[i] ?? 0; return `${c} ${from.toFixed(0)}% ${(acc * 100).toFixed(0)}%` }).join(', ')
+  return [{ id, name: a.name, short: a.short, pie: `conic-gradient(${pie})` }]
+})
 const WORD_ICONS: Record<string, React.ReactNode> = {
   sunset: <g fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M3 17h18M7 17a5 5 0 0 1 10 0M12 7.5v2M6.3 10.3l1.4 1.4M17.7 10.3l-1.4 1.4M8 20.5h8" /></g>,
   sun: <g fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" /></g>,

@@ -7,7 +7,7 @@
 // from there. A slow wave moves s across the coat, and a slow pulse nudges F and k, so the coat never quite stops.
 // Colour is the chemistry: the palette's colours are laid along the amount of V, cut so each covers its share.
 import type { Oklab } from '../engine'
-import type { Stop } from './coat-path'
+import { filledState, type Stop } from './coat-path'
 
 export interface Look {
   /** Place along the path (0 … stops − 1). */
@@ -43,8 +43,10 @@ export interface GenomeLook {
   readonly follow: number
   /** Width in cells of a net of ground between the plates (0 = none). */
   readonly net: number
-  /** 0–1: how much each plate's marks differ in size from its neighbours'. */
+  /** 0–1: how much marks differ in size: from plate to plate, or (without plates) from place to place. */
   readonly vary: number
+  /** 0–1: how far the ring round each mark is broken into pieces (a leopard's rosettes). */
+  readonly breaks?: number
   /** 0–1: how much each plate's colours differ. */
   readonly tint: number
   /** The other end of a colour shift across the body (same count and order as the colours), or null. */
@@ -76,6 +78,13 @@ float sAt(vec2 g) {
   float w = sin(6.2832 * (q.x - uT / 40.0)) * 0.7 + sin(6.2832 * (q.y - q.x - uT / 67.0) + 1.3) * 0.3;
   return clamp(uPos + uAmp * w, 0.0, float(uN - 1));
 }
+// A slow, uneven field from -0.5 to 0.5: patches about 60 cells across, whole cycles so it wraps with the coat.
+float uneven(vec2 g) {
+  vec2 q = g / uGrid * 6.2832, n = max(vec2(1.0), floor(uGrid / 62.0 + 0.5));
+  float a = sin(n.x * q.x + 1.7 * sin(q.y * n.y + 0.6)) * cos(n.y * q.y + 1.3 * sin(q.x * (n.x + 1.0) + 2.1));
+  float b = sin((n.x + 2.0) * q.x - (n.y + 1.0) * q.y + 0.9) * 0.6;
+  return clamp((a + b) * 0.42, -0.5, 0.5);
+}
 // Between two stops: each animal holds its own values for a stretch round its stop, and only the middle blends.
 float blendAt(float sp) { return smoothstep(0.22, 0.78, sp - floor(sp)); }
 `
@@ -106,8 +115,12 @@ void main() {
   float sc = mix(uSc[i], uSc[j], f), an = mix(uAn[i], uAn[j], f);
   vec4 pl = uPlOn == 1 ? texelFetch(uPl, p, 0) : vec4(99.0, 0.5, 1.0, 0.0);
   // Plates that differ: each grows its marks a little larger or smaller, and sits a little elsewhere on the map.
-  sc *= 1.0 + (pl.y - 0.5) * uVary * 0.8;
-  K += (pl.y - 0.5) * uVary * 0.002;
+  // Without plates, the same difference runs from place to place, so spots come large here and small there.
+  float own = uPlOn == 1 ? pl.y - 0.5 : uneven(g);
+  sc *= 1.0 + own * uVary * (uPlOn == 1 ? 0.8 : 1.1);
+  K += own * uVary * (uPlOn == 1 ? 0.002 : -0.0022);
+  // Smaller than half size the reactions would outrun the grid (they speed up as marks shrink), so it stops there.
+  sc = clamp(sc, 0.5, 2.7);
   // Mark size: the pattern's spacing grows with √(D / reaction rate). Smaller marks: slow diffusion first (stable), then
   // speed up reactions. Bigger marks (a generated animal's scale above 1): diffusion is already at the grid's limit
   // (0.2097 × 1.19 = 0.25), so slow the reactions instead.
@@ -189,7 +202,7 @@ uniform int uGrey;
 uniform float uBreath;
 uniform sampler2D uPl;
 uniform int uPlOn, uShiftOn, uShiftRadial;
-uniform float uTint, uFine;
+uniform float uTint, uFine, uBreaks;
 uniform vec2 uShiftDir;
 uniform vec3 uPal2[${MAXC}];
 ${PATH}
@@ -222,6 +235,12 @@ void main() {
   float sp = sAt(gw);
   int i = int(floor(sp)); int j = min(i + 1, uN - 1); float f = blendAt(sp);
   float aa = max(fwidth(v) * 0.75, 0.003);
+  if (uBreaks > 0.0 && uPalN > 2) {
+    // Broken rings: in places the ring round a mark sinks to the ground, so it reads as a few blotches round a centre.
+    float gap = smoothstep(0.5, 0.62, noise(gw / 3.1 + 40.0));
+    float ring = 1.0 - smoothstep(uCut[1] - 0.012, uCut[1] + 0.012, v);
+    v = mix(v, min(v, uCut[0] - 0.02), gap * ring * uBreaks);
+  }
   vec3 lab = uPal[0];
   for (int k = 0; k < ${MAXC - 1}; k++) { if (k >= uPalN - 1) break; lab = mix(lab, uPal[k + 1], smoothstep(uCut[k] - aa, uCut[k] + aa, v)); }
   if (uShiftOn == 1) {
@@ -240,8 +259,9 @@ void main() {
     lab.x += (fract(id * 7.31) - 0.5) * uTint * 0.08;
   }
   if (uFine > 0.0 && uPalN > 1) {
-    // The same coat three times finer and turned, laid on top as speckles of the mark colour (a crab's dots).
-    vec2 g2 = mat2(0.8, 0.6, -0.6, 0.8) * g * 3.0;
+    // The same coat nearly five times finer and turned, laid on top as speckles of the mark colour (a crab's dots): well
+    // under a third of a mark, so they never merge with it into cogs.
+    vec2 g2 = mat2(0.8, 0.6, -0.6, 0.8) * g * 4.6;
     float v2 = bil(mod(g2, uGrid)).y;
     float c2 = uCut[uPalN - 2];
     lab = mix(lab, uPal[uPalN - 1], smoothstep(c2 - aa * 3.0, c2 + aa * 3.0, v2) * uFine);
@@ -367,14 +387,19 @@ export class Coat {
 
   /** A fresh w × h coat: plain U with a scatter of V seeds everywhere, so every regime can grow from it. */
   /** A fresh coat of w × h cells: plain ground with scattered round seeds of radius r (bigger marks need bigger seeds). */
-  setup(w: number, h: number, seed: number, r = 2) {
+  /**
+   * A new coat, w × h cells, from a scatter of round seeds. `filled`: the chemistry of a coat of pale dots. Its marks
+   * fill the skin, which from a few seeds takes a minute; so it starts filled (its own steady state), with the dots open.
+   */
+  setup(w: number, h: number, seed: number, r = 2, filled: { f: number; k: number } | null = null) {
     for (const t of [this.a, this.b, this.probeT]) this.free(t)
     this.w = w; this.h = h
     const n = w * h
     const S = new Float32Array(n * 4)
     let rnd = seed >>> 0
     const rand = () => { rnd = (rnd + 0x6d2b79f5) >>> 0; let t = rnd; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
-    for (let k = 0; k < n; k++) { S[k * 4] = 1; S[k * 4 + 1] = 0 }
+    const [u0, v0] = filled ? filledState(filled.f, filled.k) : [1, 0]
+    for (let k = 0; k < n; k++) { S[k * 4] = u0; S[k * 4 + 1] = v0 }
     const seeds = Math.round(n / 260)
     for (let s = 0; s < seeds; s++) {
       const cx = Math.floor(rand() * w), cy = Math.floor(rand() * h)
@@ -382,7 +407,7 @@ export class Coat {
       for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) {
         if (i * i + j * j > R * R + 1) continue // round seeds, not squares
         const k = ((cy + j + h) % h) * w + ((cx + i + w) % w)
-        S[k * 4] = 0.5; S[k * 4 + 1] = 0.25 + rand() * 0.05
+        if (filled) { S[k * 4] = 1; S[k * 4 + 1] = 0 } else { S[k * 4] = 0.5; S[k * 4 + 1] = 0.25 + rand() * 0.05 }
       }
     }
     this.a = this.tgt(w, h, S); this.b = this.tgt(w, h, S.slice())
@@ -416,8 +441,8 @@ export class Coat {
     for (let i = 0; i < n; i++) { block[i * 4] = 0.5; block[i * 4 + 1] = 0.25 }
     gl.bindTexture(gl.TEXTURE_2D, this.a.tex)
     for (let i = 0; i + 1 < points.length; i += 2) {
-      const x = Math.round(points[i]!) - r, y = Math.round(points[i + 1]!) - r
-      if (x < 0 || y < 0 || x + 2 * r >= this.w || y + 2 * r >= this.h) continue
+      // A point at the coat's rim moves in by a cell or two (skipping it left the plates along the rim empty).
+      const x = Math.max(0, Math.min(this.w - 2 * r - 1, Math.round(points[i]!) - r)), y = Math.max(0, Math.min(this.h - 2 * r - 1, Math.round(points[i + 1]!) - r))
       gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, 2 * r + 1, 2 * r + 1, gl.RGBA, gl.FLOAT, block)
     }
   }
@@ -439,6 +464,7 @@ export class Coat {
     }
     gl.uniform1f(this.u(p, 'uTint'), g?.tint ?? 0)
     gl.uniform1f(this.u(p, 'uFine'), g?.fine ?? 0)
+    gl.uniform1f(this.u(p, 'uBreaks'), g?.breaks ?? 0)
     const c2 = g?.colours2 && g.colours2.length === look.colours.length ? g.colours2.slice(0, MAXC) : null
     gl.uniform1i(this.u(p, 'uShiftOn'), c2 ? 1 : 0)
     gl.uniform1i(this.u(p, 'uShiftRadial'), g?.shiftRadial ? 1 : 0)

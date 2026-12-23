@@ -152,7 +152,7 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | Gradient picture | .gradient.png | The gradient as a 300 dpi picture, for any app |
 | SVG gradient | .gradient.svg | A real-size bar; extra stops hold the blend in apps that only blend sRGB |
 | SVG card / PNG card | .svg / .png | A real-size swatch card with hex, OKLCH, Lab and inks; PNG at 300 dpi |
-| Palette file | .json | Opens again with its recipe and locks |
+| Palette file | .json | Opens again with its recipe, locks and the animal you made |
 | Text | .txt | Hex codes and names |
 
 ## Controls
@@ -166,8 +166,8 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | Undo | Top left | Appears when there is history; the whisper names what it undid |
 | Look inside, ? and Make | Top right (Look inside and ? in ⋯ on phones) | The deeper views; Help; export, links, Save picture and Open |
 | Rule | Skin, top | The rule Space and New use |
-| Animals | Skin, top | Twenty animal coats from most ground to least; drag or tap (arrow keys step) |
-| Genes and ⚄ Invent | Skin, under the animals | The animal's six genes; tap one to change it. ⚄ Invent throws a new animal |
+| Animals | Skin, top | Twenty animal coats from most ground to least; drag or tap (arrow keys step). On a phone, swipe the row |
+| Genes and ⚄ Invent | Skin, under the animals | The animal's six genes; tap one to change it, and Undo takes back one gene at a time. ⚄ Invent throws a new animal |
 | Variations | Above the strip | Hover (press and hold on touch) to preview, click to keep; on a scene a kept one stays on as a chip (× turns it off) |
 | Palette strip | Bottom | Each colour as wide as its share; drag seams; click a colour for its card |
 | Checks and fixes | Below the strip | Tap Reads in grey or Red–green safe to see the screen that way; Text contrast says what to change; hover a fix to preview it |
@@ -220,7 +220,7 @@ In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → 
 | --- | --- |
 | Building a print model the first time CMYK mode needs it | about 180 ms (Apple silicon), on the main thread |
 | Separating one colour into inks | about 2–5 ms (two starts per black level, so dark colours get black ink) |
-| App size | 171 kB gzip, plus 134 kB for three.js and 8–30 kB for each view, loaded when first shown |
+| App size | 250 kB gzip for the first screen, plus 24 kB for Skin's plates, 134 kB for three.js and 8–30 kB for each view, loaded when first shown |
 | Print data | 3 Fogra files, 240 kB together, each loaded the first time it is picked |
 
 - CMYK is not a printer profile. Your own `.icc` profiles, GRACoL and Japan Color are planned.

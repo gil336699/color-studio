@@ -103,3 +103,27 @@ describe('clear-history', () => {
     expect(s.palette.colors).toHaveLength(4)
   })
 })
+
+describe('step-scene: the scene changes under the same colours', () => {
+  const animal = (n: number) => ({ source: 'picture', knobs: { animal: n } })
+  const step = (s: StudioState, from: number, to: number, at: number) => reducer(s, { type: 'step-scene', before: animal(from), scene: animal(to), text: 'Speckles on', at })
+  it('is its own undo step: colours stay, the scene goes back', () => {
+    let s = set(initialState(), A, 1, { close: true })
+    const colours = s.palette.colors, n = s.past.length
+    s = step(step(s, 1, 2, 2), 2, 3, 3)
+    expect(s.past.length).toBe(n + 2)
+    expect(s.palette.colors).toBe(colours)
+    s = reducer(s, { type: 'undo', at: 4 })
+    expect(s.palette.scene).toEqual(animal(2))
+    s = reducer(s, { type: 'undo', at: 5 })
+    expect(s.palette.scene).toEqual(animal(1))
+    expect(s.palette.colors.map((c) => c.hex)).toEqual(colours.map((c) => c.hex))
+    s = reducer(reducer(s, { type: 'redo', at: 6 }), { type: 'redo', at: 7 })
+    expect(s.palette.scene).toEqual(animal(3))
+  })
+  it('does not make a scene’s own palette yours', () => {
+    const s = set(initialState(), A, 1, { scene: animal(1), close: true })
+    expect(s.palette.fromScene).toBe(true)
+    expect(step(s, 1, 2, 2).palette.fromScene).toBe(true)
+  })
+})

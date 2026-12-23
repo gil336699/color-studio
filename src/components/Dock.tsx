@@ -131,7 +131,7 @@ export function Dock(props: {
     <div className="f-dock">
       <div className={props.whisper ? 'f-whisper show' : 'f-whisper'} role="status" aria-live="polite"
         onPointerEnter={() => props.onWhisperHold?.(true)} onPointerLeave={() => props.onWhisperHold?.(false)}>
-        {props.whisper ? (opened || !rest ? props.whisper : <>{first}<button type="button" className="f-why" onClick={() => { setWhyOpen(props.whisper); props.onWhy?.() }}>Why?</button></>) : ''}
+        {props.whisper ? (opened || !rest ? props.whisper : <>{first}{' '}<button type="button" className="f-why" onClick={() => { setWhyOpen(props.whisper); props.onWhy?.() }}>Why?</button></>) : ''}
       </div>
 
       <div className="f-panel glass">

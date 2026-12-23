@@ -11,6 +11,7 @@ export interface WalkGenes {
   readonly follow: number
   readonly net: number
   readonly vary: number
+  readonly breaks: number
   readonly tint: number
   readonly fine: number
   readonly shiftAngle: number
@@ -36,7 +37,10 @@ export function walkGenes(A: Genome, B: Genome, f: number, plated: Genome | null
   const p = plated && plated.plates ? pw : 0
   return {
     angle, angleW: wa + wb,
-    follow: (plated?.follow ?? 0) * p, net: (plated?.net ?? 0) * p, vary: (plated?.vary ?? 0) * p, tint: (plated?.tint ?? 0) * p,
+    follow: (plated?.follow ?? 0) * p, net: (plated?.net ?? 0) * p,
+    // Plates bring their own size differences; without them each animal's own unevenness eases into the next's.
+    vary: p > 0 ? (plated?.vary ?? 0) * p : (A.plates ? 0 : A.vary) * (1 - f) + (B.plates ? 0 : B.vary) * f,
+    breaks: A.breaks * (1 - f) + B.breaks * f, tint: (plated?.tint ?? 0) * p,
     fine: A.fine + (B.fine - A.fine) * f,
     shiftAngle: f < 0.5 ? A.shiftAngle : B.shiftAngle,
   }

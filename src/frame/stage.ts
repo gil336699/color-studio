@@ -19,6 +19,9 @@ const SLOP = 6
 
 export class SourceStage {
   private hosts: HTMLElement[] = []
+  /** Each source's own controls sit here, beside the stage: the stage is a slider, and a slider's children are read as
+   *  decoration, so buttons inside it could go unheard. */
+  private uis: HTMLElement[] = []
   private cur = -1
   private holdTimer = 0
   private downAt: [number, number] | null = null
@@ -31,7 +34,7 @@ export class SourceStage {
   private sized: string[] = []
   private stamp() { return `${innerWidth}x${innerHeight}@${devicePixelRatio}` }
 
-  constructor(el: HTMLElement, readonly sources: readonly Source[], frame: Frame, private ev: StageEvents) {
+  constructor(el: HTMLElement, readonly sources: readonly Source[], frame: Frame, private ev: StageEvents, uiEl: HTMLElement = el) {
     this.hosts = sources.map((s) => {
       const h = document.createElement('div')
       h.className = 'source'
@@ -41,7 +44,15 @@ export class SourceStage {
       el.append(h)
       return h
     })
-    sources.forEach((s, i) => s.mount(this.hosts[i]!, frame))
+    this.uis = sources.map((s) => {
+      const u = document.createElement('div')
+      u.className = 'source-ui'
+      u.dataset.id = s.id
+      u.inert = true
+      uiEl.append(u)
+      return u
+    })
+    sources.forEach((s, i) => s.mount(this.hosts[i]!, frame, this.uis[i]!))
     this.sized = sources.map(() => this.stamp())
     const on = <K extends keyof WindowEventMap>(t: EventTarget, type: K, fn: (e: WindowEventMap[K]) => void, opts?: AddEventListenerOptions) => {
       t.addEventListener(type, fn as EventListener, opts)
@@ -71,6 +82,8 @@ export class SourceStage {
         this.ev.onHold(w, this.downAt[0], this.downAt[1])
       }, HOLD_MS)
     })
+    // A press on a source's own controls is the person moving the scene too (its own undo step); it never explains.
+    if (uiEl !== el) on(uiEl, 'pointerdown', (e) => { if (e.isPrimary) this.ev.onDown?.() })
     on(el, 'pointermove', (e) => {
       if (!this.downAt || Math.hypot(e.clientX - this.downAt[0], e.clientY - this.downAt[1]) <= SLOP) return
       this.cancelHold()
@@ -104,10 +117,16 @@ export class SourceStage {
   sleep(on: boolean) {
     if (on === this.asleep) return
     this.asleep = on
-    const h = this.hosts[this.cur]
-    if (h) h.inert = on
+    this.quiet(this.cur, on)
     if (on) this.sources[this.cur]?.show(false)
     else this.wake(this.cur)
+  }
+
+  /** Take a source's scene and controls out of Tab order and screen readers, or put them back. */
+  private quiet(i: number, on: boolean) {
+    const h = this.hosts[i], u = this.uis[i]
+    if (h) h.inert = on
+    if (u) { u.inert = on; u.classList.toggle('on', !on) }
   }
 
   /** Show a source, laying it out first if the window changed while it slept. */
@@ -124,10 +143,10 @@ export class SourceStage {
     const n = this.sources.length
     const next = ((i % n) + n) % n
     if (next === this.cur) return
-    if (this.cur >= 0) { if (!this.asleep) this.sources[this.cur]!.show(false); this.hosts[this.cur]!.classList.remove('on'); this.hosts[this.cur]!.inert = true }
+    if (this.cur >= 0) { if (!this.asleep) this.sources[this.cur]!.show(false); this.hosts[this.cur]!.classList.remove('on'); this.quiet(this.cur, true) }
     this.cur = next
     this.hosts[next]!.classList.add('on')
-    this.hosts[next]!.inert = this.asleep
+    this.quiet(next, this.asleep)
     // A file opened while Look inside covers the scene switches source but leaves it asleep until Done.
     if (!this.asleep) this.wake(next)
     this.ev.onGo(next, quiet)
@@ -138,6 +157,6 @@ export class SourceStage {
     for (const f of this.off) f()
     this.off = []
     this.sources.forEach((s, i) => { if (i === this.cur) s.show(false); s.destroy?.() })
-    for (const h of this.hosts) h.remove()
+    for (const h of [...this.hosts, ...this.uis]) h.remove()
   }
 }

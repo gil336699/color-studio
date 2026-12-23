@@ -47,7 +47,7 @@ export const PICTURE_WORDS: readonly { readonly label: string; readonly icon: st
   { label: 'Sunset', icon: 'sunset', word: { to: 'sunset', line: 'Sunset: the sun’s light crosses the most air, so it turns red.' } },
   { label: 'Blue sky', icon: 'sun', word: { to: 'midday', line: 'Midday: the sun is high, and air bounces blue light all around.' } },
   { label: 'Night', icon: 'moon', word: { to: 'night', line: 'Night: the sun has gone far below the hills.' } },
-  { label: 'Autumn leaf', icon: 'leaf', word: { to: 'autumn', line: 'Autumn: the green goes, and the yellow underneath shows.' } },
+  { label: 'Autumn', icon: 'leaf', word: { to: 'autumn', line: 'Autumn: the green goes, and the yellow underneath shows.' } },
   { label: 'Candle', icon: 'flame', word: { to: 'candle', line: 'A candle flame glows orange, like anything hot.' } },
   { label: 'Star', icon: 'star', word: { to: 'star', line: 'The hottest stars glow blue-white.' } },
 ]

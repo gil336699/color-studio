@@ -37,6 +37,17 @@ describe('plates', () => {
   it('the edge direction is a unit vector along the wall', () => {
     for (let i = 0; i < W * H; i += 37) expect(Math.hypot(p.field[i * 4 + 2]!, p.field[i * 4 + 3]!)).toBeCloseTo(1, 5)
   })
+  it('…and really along it: a step that way keeps the distance to the wall, a step across changes it', () => {
+    let along = 0, across = 0, n = 0
+    for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
+      const d = at(p.field, x, y, 0), dx = at(p.field, x, y, 2), dy = at(p.field, x, y, 3)
+      if (d < 2 || d > 4) continue
+      const to = (ax: number, ay: number) => Math.abs(at(p.field, x + Math.round(ax * 2), y + Math.round(ay * 2), 0) - d)
+      along += to(dx, dy); across += to(-dy, dx); n++
+    }
+    expect(n).toBeGreaterThan(50)
+    expect(along / n).toBeLessThan(across / n / 2)
+  })
   it('relaxing evens the plate sizes; spread makes them differ', () => {
     const sizes = (q: ReturnType<typeof plates>) => {
       const m = new Map<number, number>()
