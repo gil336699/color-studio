@@ -1,18 +1,32 @@
-// Picture: whatever palette you made (from a sky, a leaf, a glow or Space) becomes a living painting, each colour
-// covering its share of the picture. Hovering a variation repaints it before you choose. Space grows a fresh palette
-// from the rule chosen above the picture (the frame runs it).
-import { oklabToOklch, oklchToOklab, valueOf, type Oklch } from '../engine'
+// Picture: your palette grown as an animal's coat. The coat is reaction–diffusion on the GPU (nature/coat-gl): two
+// chemicals spread and react, and the palette's colours are laid along the amount of the second one, each cut so it
+// covers exactly its share. So the colours are the chemistry, and the strip always matches the picture.
+//
+// Three links between colour and the chemistry are things you do here:
+//  1. Walk along the animals (a sea bunny's dots to a guineafowl puffer's pale dots). The chemistry moves, and the
+//     animal's own colours come with it.
+//  2. Change the shares (drag a seam in the strip). Spots leave about two thirds of a coat as ground, mazes about half,
+//     pale dots a quarter, so how much ground you ask for picks the pattern that fits.
+//  3. Shrink it (scroll, or pinch). Too small to see, the colours mix in your eye; at feather scale the spacing itself
+//     picks one colour, the way a jay's feather is blue with no blue pigment.
+// Hold still on the coat to see the chemistry under your finger. Space still makes a new palette from the rule above.
+import { oklabToLinear, oklabToOklch, oklchToOklab, valueOf, type Oklab, type Oklch } from '../engine'
 import { css } from '../modes/shared/kit'
-import type { Frame, Pal, Source, Why } from '../frame'
+import type { Frame, Knob, Pal, Scene, Source, Why } from '../frame'
+import { Coat, type Look } from '../nature/coat-gl'
+import { PATH, N, GROUND, sForGround, cutsFor, bandShares, animalFor, paletteDistance, between, hexOklab, blendAt } from '../nature/coat-path'
+import { spacingAt, mixes, structural, sizeWords } from '../nature/structural'
 import { FlowLines } from '../modes/grow/patterns/flow'
-import { Pebbles } from '../modes/grow/patterns/pebbles'
-import { Veins } from '../modes/grow/patterns/veins'
-import type { Paint, Pattern, Stage } from '../modes/grow/patterns/types'
+import type { Paint, Stage } from '../modes/grow/patterns/types'
 import { rampOrder } from '../modes/grow/patterns/shares'
 
-/** Slots for colours: as many as a palette holds (MAX_COLORS), so every colour gets painted. */
+/** The most colours the coat lays out (MAX_COLORS). */
 const MAX = 12
-/** The ground is the colour with the most room; a dark one darkens the paper too (Grow's rule). */
+/** CSS pixels per cell of the coat. */
+const CELL = 2.4
+const STILL_FRAMES = 420
+
+/** The ground is the colour with the most room; a dark one darkens the paper too (Grow's rule, used by the fallback). */
 export function paperIsDark(p: Pal): boolean {
   let most = 0
   p.shares.forEach((x, i) => { if (x > (p.shares[most] ?? 0)) most = i })
@@ -20,152 +34,622 @@ export function paperIsDark(p: Pal): boolean {
   return g ? valueOf(g) < 50 : false
 }
 
-const PATTERN_TIPS = [
-  'Flow lines: strokes follow a smooth flow; each colour covers about its share of the picture.',
-  'Pebbles: packed stones; each colour covers about its share of the picture.',
-  'Veins: branches grow out from the middle, like the veins of a leaf, in your colours.',
-]
+/**
+ * The order the coat lays a palette out in, from the ground (least of the second chemical) to the marks' cores: the
+ * ground is the colour with the most room, then the rest from the nearest in value to the furthest, so the marks'
+ * edges are soft and their cores stand out.
+ */
+export function coatOrder(colors: readonly Oklch[], shares: readonly number[]): number[] {
+  if (!colors.length) return []
+  const v = colors.map(valueOf)
+  const { ground } = rampOrder(v, shares, false)
+  const g = v[ground] ?? 50
+  return [ground, ...colors.map((_, i) => i).filter((i) => i !== ground).sort((a, b) => Math.abs((v[a] ?? 0) - g) - Math.abs((v[b] ?? 0) - g))]
+}
+
+const ANIMAL_LCH: readonly Oklch[][] = PATH.map((a) => a.colours.map((h) => oklabToOklch(hexOklab(h))))
+/** The animal whose own colours these are (within rounding), or -1. */
+function ownAnimal(colors: readonly Oklch[]): number {
+  for (let k = 0; k < PATH.length; k++) if (paletteDistance(colors, ANIMAL_LCH[k]!) < 0.01) return k
+  return -1
+}
 
 export class PictureSource implements Source {
   readonly id = 'picture'
   readonly name = 'Picture'
-  readonly hint = matchMedia('(pointer: coarse)').matches ? 'Your palette as a painting. Tap New for another palette from the rule; tap the picture to add a swirl.' : 'Your palette as a painting. Hover a variation to try it. Space: a new palette from the rule. Click to add a swirl.'
+  readonly hint = 'Your colours, grown into animal patterns. Drag along the animals, or draw on the pattern.'
   private host!: HTMLElement
   private frame!: Frame
-  private svg!: SVGSVGElement
-  private stage!: Stage
-  private paint: Paint = { n: 0, colours: [], shares: [], order: [], ground: 0, darkPaper: false, steps: false, version: 0, shown: [], shownVersion: 0 }
-  private patterns: Pattern[] = []
-  private cur = 0
+  private canvas!: HTMLCanvasElement
+  private coat: Coat | null = null
+  private fallback: Fallback | null = null
+  private walk!: HTMLElement
+  private ring!: HTMLElement
   private active = false
-  private seg!: HTMLElement
-  private started = new Set<number>()
-  private style: HTMLStyleElement | null = null
+  private raf = 0
+  private frameNo = 0
+  private still = 0
+  private t0 = performance.now()
   private unlisten: (() => void) | null = null
+
+  // The chemistry: where the coat is on the path, and where it is heading.
+  private s = 1
+  private sT = 1
+  // The palette as the coat lays it out (ground first), with each colour's share and the current cuts.
+  private order: number[] = []
+  private cols: Oklab[] = []
+  private shares: number[] = []
+  private cuts: number[] = []
+  private committed: Pal | null = null
+  private sample: Float32Array = new Float32Array(0)
+  /** When we last handed the frame a palette (its echo comes back through listen). */
+  private emitted = 0
+  private pendingTune = -1
+  private keyTimer = 0
+
+  // Size: 0 = as grown; 1 = the spacing inside a feather.
+  private sizeU = 0
+  private tiles = 1
+  private nano: [number, number, number] = [0, 0, 0]
+  private nanoMix = 0
+  private sizeTimer = 0
+
+  private walking: { x: number; moved: boolean } | null = null
+  private lost = false
+  private seedTimer = 0
+  private emitNext = false
+  private emittedCols: readonly Oklch[] = []
+  private wr: DOMRect | null = null
+  private draw: [number, number] | null = null
+  private touches = new Map<number, [number, number]>()
+  private pinch: { d: number; u: number } | null = null
 
   mount(host: HTMLElement, frame: Frame) {
     this.host = host
     this.frame = frame
-    host.style.background = '#f3f2ef'
+    host.style.background = '#e9e3d3'
+    this.canvas = document.createElement('canvas')
+    this.canvas.className = 'coat'
+    this.canvas.setAttribute('aria-hidden', 'true')
+    host.append(this.canvas)
+    try {
+      this.coat = new Coat(this.canvas)
+      this.coat.setStops(PATH)
+    } catch {
+      // No WebGL2 float targets: paint the palette as flow lines instead (the 0.4 Picture).
+      this.canvas.remove()
+      this.coat = null
+      this.fallback = new Fallback(host, frame)
+    }
+    this.buildWalk()
+    if (this.coat) {
+      this.wire()
+      // A lost GPU context (a driver reset, too many tabs): stop, then rebuild the coat when it comes back, or fall
+      // back to flow lines if it can't be rebuilt.
+      this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; cancelAnimationFrame(this.raf); this.raf = 0 })
+      this.canvas.addEventListener('webglcontextrestored', () => {
+        this.lost = false
+        try { this.coat!.init(); this.resize() } catch { this.toFallback() }
+      })
+    }
+    this.unlisten = frame.listen((p, preview) => this.setPaint(p, preview))
+  }
+
+  // ---- The walk: the animals in a row; drag along them, or tap one.
+  private buildWalk() {
+    const w = document.createElement('div')
+    w.className = 'coatwalk glass'
+    // The stage is the slider for the keyboard and screen readers (knob, step); this row is for pointers.
+    w.setAttribute('aria-hidden', 'true')
+    this.ring = document.createElement('div')
+    this.ring.className = 'cw-ring'
+    w.append(this.ring)
+    const chips = document.createElement('div')
+    chips.className = 'cw-chips'
+    for (const a of PATH) {
+      const c = document.createElement('span')
+      c.className = 'cw-chip'
+      c.dataset.tip = `${a.name}: ${a.pattern}`
+      let acc = 0
+      const stops = a.colours.map((col, i) => { const from = acc * 100; acc += a.shares[i] ?? 0; return `${col} ${from.toFixed(0)}% ${(acc * 100).toFixed(0)}%` }).join(', ')
+      c.innerHTML = `<i style="background:conic-gradient(${stops})"></i><b>${a.short}</b>`
+      chips.append(c)
+      this.chips.push(c)
+    }
+    w.append(chips)
+    this.walk = w
+    this.host.append(w)
+    // While the coat is shrunk, one button brings the animal back at full size.
+    this.back = document.createElement('button')
+    this.back.type = 'button'
+    this.back.className = 'coat-back glass pill'
+    this.back.textContent = '↺ Full size'
+    this.back.dataset.tip = 'Back to the animal’s marks at full size'
+    this.back.hidden = true
+    this.back.addEventListener('click', () => { this.setSize(0) })
+    this.host.append(this.back)
+    if (this.fallback) { w.style.display = 'none'; return }
+    const sAtX = (x: number) => { const r = w.getBoundingClientRect(); return Math.max(0, Math.min(N - 1, ((x - r.left) / r.width) * N - 0.5)) }
+    // The press also reaches the stage, so the frame knows a person moved the scene (a hold here explains nothing).
+    w.addEventListener('pointerdown', (e) => { if (!e.isPrimary) return; this.walking = { x: e.clientX, moved: false }; this.passed = Math.round(this.sT); w.setPointerCapture(e.pointerId) })
+    w.addEventListener('pointermove', (e) => {
+      if (!this.walking) return
+      if (Math.abs(e.clientX - this.walking.x) > 6) this.walking.moved = true
+      if (!this.walking.moved) return
+      this.sT = sAtX(e.clientX)
+      this.s += (this.sT - this.s) * 0.5
+      // The palette follows once per frame (in the loop), not once per pointer event.
+      this.emitNext = true
+      // Name each animal as the ring passes it, so a drag reads as a walk past nine coats.
+      const at = Math.round(this.sT)
+      if (at !== this.passed) { this.passed = at; this.frame.whisper(`${PATH[at]!.name}: ${PATH[at]!.pattern}`) }
+      this.wake()
+    })
+    const end = (e: PointerEvent) => {
+      if (!this.walking) return
+      const moved = this.walking.moved
+      this.walking = null
+      this.emitNext = false
+      if (e.type === 'pointercancel' && !moved) return
+      this.sT = Math.round(moved ? this.sT : sAtX(e.clientX))
+      this.resetSize()
+      this.emit(this.sT, false)
+      this.sayAnimal()
+      this.frame.did?.('walk')
+      this.wake()
+    }
+    w.addEventListener('pointerup', end)
+    w.addEventListener('pointercancel', end)
+  }
+
+  // ---- Drawing, pinching and scrolling on the coat.
+  private wire() {
+    const cv = this.canvas
+    const toCell = (cx: number, cy: number): [number, number] => {
+      const coat = this.coat!
+      const per = innerWidth / Math.max(1, coat.w)
+      return [((cx / per) * this.tiles) % coat.w, ((cy / per) * this.tiles) % coat.h]
+    }
+    cv.addEventListener('pointerdown', (e) => {
+      this.touches.set(e.pointerId, [e.clientX, e.clientY])
+      if (this.touches.size === 2) {
+        const [a, b] = [...this.touches.values()]
+        this.pinch = { d: Math.hypot(a![0] - b![0], a![1] - b![1]), u: this.sizeU }
+        this.draw = null
+        return
+      }
+      if (!e.isPrimary) return
+      cv.setPointerCapture(e.pointerId)
+      // Nothing is drawn until the finger moves, so a still press-and-hold explains without dropping a blot.
+      this.draw = [e.clientX, e.clientY]
+      this.drawStart = [e.clientX, e.clientY]
+      this.downAt = performance.now()
+    })
+    cv.addEventListener('pointermove', (e) => {
+      if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, [e.clientX, e.clientY])
+      if (this.pinch && this.touches.size >= 2) {
+        const [a, b] = [...this.touches.values()]
+        const d = Math.hypot(a![0] - b![0], a![1] - b![1])
+        // Pinching in shrinks the coat: halving the distance moves about an eighth of the way to feather scale, so a
+        // child's pinch blurs the marks without jumping past the stages.
+        this.setSize(this.pinch.u - Math.log(d / Math.max(1, this.pinch.d)) * 0.18)
+        return
+      }
+      if (!this.draw || this.frame.holding) return
+      if (this.drawStart) {
+        if (Math.hypot(e.clientX - this.drawStart[0], e.clientY - this.drawStart[1]) < 6) return
+        this.drawStart = null
+        this.drew()
+      }
+      const [x0, y0] = toCell(this.draw[0], this.draw[1]), [x1, y1] = toCell(e.clientX, e.clientY)
+      const c = this.coat!
+      if (Math.abs(x1 - x0) < c.w / 2 && Math.abs(y1 - y0) < c.h / 2) c.paint(x0, y0, x1, y1, 3, this.ink())
+      this.draw = [e.clientX, e.clientY]
+      this.wake()
+    })
+    const up = (e: PointerEvent) => {
+      this.touches.delete(e.pointerId)
+      if (this.touches.size < 2) this.pinch = null
+      if (!this.touches.size) {
+        // A tap (no move, no hold) leaves a dot.
+        if (this.drawStart && e.type === 'pointerup' && !this.frame.holding && performance.now() - this.downAt < 350) {
+          const [x, y] = toCell(this.drawStart[0], this.drawStart[1])
+          this.coat?.paint(x, y, x, y, 3.5, this.ink())
+          this.drew()
+          this.wake()
+        }
+        this.draw = null
+        this.drawStart = null
+      }
+    }
+    cv.addEventListener('pointerup', up)
+    cv.addEventListener('pointercancel', up)
+    cv.addEventListener('lostpointercapture', up)
+    this.host.addEventListener('wheel', (e) => {
+      if (!this.active || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return
+      if (this.walk.contains(e.target as Node)) return
+      // About 25 notches of a mouse wheel from the coat as grown to a feather's spacing, so every stage gets a look;
+      // a trackpad's small steps add up the same way.
+      this.setSize(this.sizeU + Math.max(-60, Math.min(60, e.deltaY)) * 0.0007)
+    }, { passive: true })
+  }
+
+  /** Draw what shows: marks on a coat that is mostly ground, the ground on a coat that is mostly marks. */
+  private ink() { return (this.shares[0] ?? 1) >= 0.4 ? 0.25 : 0 }
+  private drawStart: [number, number] | null = null
+  private downAt = 0
+  private toldHeal = false
+  private drew() {
+    if (this.toldHeal) return
+    this.toldHeal = true
+    this.frame.whisper('Your line stays for a moment, then the skin heals it back into the pattern.')
+  }
+
+  private back!: HTMLButtonElement
+  /** Back to the coat as grown, quietly (picking an animal shows its marks, not a blur). */
+  private resetSize() {
+    if (!this.sizeU) return
+    this.sizeU = 0
+    clearTimeout(this.sizeTimer)
+    this.applySize()
+  }
+
+  private setSize(u: number) {
+    const v = Math.max(0, Math.min(1, u))
+    if (Math.abs(v - this.sizeU) < 1e-4) return
+    this.sizeU = v
+    this.applySize()
+    this.wake()
+    clearTimeout(this.sizeTimer)
+    this.sizeTimer = window.setTimeout(() => {
+      this.sizeTimer = 0
+      this.frame.whisper(this.sizeU < 0.01 ? 'Back to the coat as it grows.' : sizeWords(spacingAt(this.sizeU)))
+      if (this.sizeU > 0.2) this.frame.did?.('shrink')
+    }, 260)
+  }
+
+  /** How many copies fit across, and how far the marks have mixed in the eye or become a feather's colour. */
+  private applySize() {
+    const d = spacingAt(this.sizeU)
+    // Past five copies the repeat would show; the fade into one colour takes over from there.
+    this.tiles = Math.min(5, 4e6 / d)
+    const { eye, feather } = mixes(d)
+    const avg: [number, number, number] = [0, 0, 0]
+    this.cols.forEach((c, i) => { const l = oklabToLinear(c); for (let k = 0; k < 3; k++) avg[k] = avg[k]! + Math.max(0, l[k]!) * (this.shares[i] ?? 0) })
+    const st = structural(d)
+    this.nano = [0, 1, 2].map((k) => avg[k]! * (1 - feather) + st[k]! * feather) as [number, number, number]
+    this.nanoMix = Math.max(eye, feather)
+    this.back.hidden = this.sizeU < 0.01
+    if (!this.back.hidden) {
+      const r = this.walkBox()
+      this.back.style.left = `${r.left + r.width / 2}px`
+      this.back.style.top = `${r.bottom + 10}px`
+    }
+  }
+
+  // ---- Palettes in and out.
+  /** Hand the frame the palette for a place on the path: a blend while walking, the animal's own when you let go. */
+  private emit(sp: number, quiet: boolean) {
+    const k = Math.round(sp)
+    const p = quiet ? between(sp) : { colours: PATH[k]!.colours.map(hexOklab), shares: [...PATH[k]!.shares] }
+    this.emitted = performance.now()
+    // The frame names the step from the knob while the old palette is still on screen: say which animal this is.
+    this.naming = PATH[k]!.name
+    this.emittedCols = p.colours.map(oklabToOklch)
+    this.frame.setPalette({ colors: this.emittedCols, shares: p.shares }, quiet)
+    this.naming = null
+  }
+  private naming: string | null = null
+
+  private sayAnimal() {
+    const a = PATH[Math.round(this.sT)]!
+    this.frame.whisper(`${a.name}: ${a.kid}\n${a.adult}`)
+  }
+
+  /** The palette on screen into the coat's colours, order and shares. */
+  private setPaint(p: Pal, preview: boolean) {
+    if (!this.active) return
+    if (this.fallback) { this.fallback.paint(p); return }
+    const colors = p.colors.slice(0, MAX)
+    if (!colors.length) return
+    const raw = p.shares.length === p.colors.length ? p.shares.slice(0, MAX) : colors.map(() => 1)
+    const tot = raw.reduce((a, b) => a + b, 0) || 1
+    const shares = raw.map((x) => x / tot)
+    // Our own walk coming back (an animal's three colours, perhaps with a kept variation on them).
+    const ours = performance.now() - this.emitted < 1500 && colors.length === this.emittedCols.length && paletteDistance(this.emittedCols, colors) < 0.12
+    const own = ownAnimal(colors)
+    const prev = this.committed
+    const near = !!prev && paletteDistance(prev.colors.slice(0, MAX), colors) < 0.12
+    let order: number[]
+    if (own >= 0 || ours) order = colors.map((_, i) => i)
+    else if (near && this.order.length === colors.length) order = this.order
+    else order = coatOrder(colors, shares)
+    if (!preview) {
+      const g = shares[order[0]!] ?? 0
+      const before = prev && this.order.length ? (prev.shares[this.order[0]!] ?? 0) / (prev.shares.reduce((a, b) => a + b, 0) || 1) : -1
+      if (own >= 0 && !ours && !this.walking) this.sT = own
+      else if (!ours && own < 0 && (!near || Math.abs(g - before) > 0.02)) {
+        // Shares you asked for pick the pattern that leaves that much ground.
+        const was = Math.round(this.sT)
+        // Rounded to the nearest animal, so the ring rests on a chip, not between two.
+        this.sT = Math.round(sForGround(g))
+        if (near && Math.round(this.sT) !== was) this.frame.whisper(`${Math.round(g * 100)} % ground: it grows as ${PATH[Math.round(this.sT)]!.pattern}, like a ${PATH[Math.round(this.sT)]!.name.toLowerCase()}’s coat.`)
+      }
+      this.committed = { colors, shares }
+      // Your own colours on an animal's pattern: the ring is drawn as an outline, so it doesn't claim "this is a giraffe".
+      this.walk.classList.toggle('mine', ownAnimal(colors) < 0)
+      this.order = order
+    }
+    // A colour with no share (dragged to nothing) is left out, so it doesn't show as a thin edge.
+    const used = order.filter((i, n) => n === 0 || (shares[i] ?? 0) > 1e-4)
+    this.cols = used.map((i) => oklchToOklab(colors[i]!))
+    this.shares = used.map((i) => shares[i] ?? 0)
+    // Cut at once from the last sample, so a hovered variation repaints this frame.
+    this.cuts = this.sample.length ? cutsFor(this.sample, this.shares, undefined, true) : this.shares.slice(0, -1).map((_, i) => 0.08 + i * 0.05)
+    if (this.sizeU > 0) this.applySize()
+    this.host.style.background = css(oklabToOklch(this.cols[0]!))
+    this.wake()
+  }
+
+  // ---- The loop.
+  private look(): Look {
+    const reduced = this.frame.reduced
+    return {
+      s: this.s, wave: reduced ? 0 : 0.18, t: reduced ? 0 : (performance.now() - this.t0) / 1000, pulse: !reduced,
+      colours: this.cols, cuts: this.cuts, tiles: this.tiles, nano: this.nano, nanoMix: this.nanoMix,
+      grey: this.frame.holding,
+    }
+  }
+  private lastStop = -1
+  private passed = -1
+  private onChip = -1
+  private chips: HTMLElement[] = []
+  private loop = () => {
+    this.raf = 0
+    if (!this.active || !this.coat || this.lost) return
+    const moving = Math.abs(this.sT - this.s) > 0.002
+    this.s += (this.sT - this.s) * (this.walking ? 0.25 : 0.035)
+    if (this.emitNext && this.walking) { this.emitNext = false; this.emit(this.sT, true) }
+    const look = this.look()
+    // Grow fast at first and after a walk, then at the pace of the slow pulse.
+    this.coat.run(this.frameNo < 200 || moving ? 28 : 12, look)
+    this.coat.draw(look)
+    // Stripes keep their direction when the stretch lets go, so an unstretched coat that arrives striped
+    // is given a few breaks (as a real puffer's maze starts from many points), and meanders from there.
+    const at = Math.round(this.s)
+    if (at !== this.onChip) { this.chips[this.onChip]?.classList.remove('on'); this.chips[at]?.classList.add('on'); this.onChip = at }
+    if (Math.abs(this.s - at) < 0.08 && at !== this.lastStop) {
+      if (PATH[at]!.aniso === 0 && PATH[this.lastStop]?.aniso) this.coat.scatter(0.004, 0.012)
+      this.lastStop = at
+    }
+    if (this.frameNo % 30 === 5) this.measure()
+    this.ring.style.left = `${((this.s + 0.5) / N) * 100}%`
+    this.frameNo++
+    this.still = moving ? 0 : this.still + 1
+    // With less motion the coat settles and stops; anything you do wakes it.
+    if (this.frame.reduced && this.still > STILL_FRAMES && !this.walking && !this.draw) return
+    this.raf = requestAnimationFrame(this.loop)
+  }
+  private wake() { this.still = 0; if (this.active && this.coat && !this.lost && !this.raf) this.raf = requestAnimationFrame(this.loop) }
+  /** The walk's box, read once per layout (reading it on every render forced a layout per pointer move). */
+  private walkBox(): DOMRect { if (!this.wr || !this.wr.width) this.wr = this.walk.getBoundingClientRect(); return this.wr }
+  /** The coat can't run (a lost context that won't come back): paint the palette as flow lines from now on. */
+  private toFallback() {
+    cancelAnimationFrame(this.raf); this.raf = 0
+    this.coat = null
+    this.canvas.remove()
+    this.walk.style.display = 'none'
+    this.back.hidden = true
+    this.fallback = new Fallback(this.host, this.frame)
+    if (this.active) this.fallback.show(true)
+  }
+
+  /** Read the coat back: cut it so each colour covers its share, and nudge a coat that has drifted from its pattern. */
+  private measure() {
+    const v = this.coat!.probe()
+    if (!v.length) return
+    // Sorted once here; the cuts, the flat check and the next repaint all read the sorted copy.
+    if (this.sample.length !== v.length) this.sample = new Float32Array(v.length)
+    this.sample.set(v); this.sample.sort()
+    const sorted = this.sample
+    const target = cutsFor(sorted, this.shares, undefined, true)
+    // Ease the cuts, so the edges never jump while the chemistry breathes.
+    this.cuts = target.length === this.cuts.length ? target.map((c, i) => this.cuts[i]! + (c - this.cuts[i]!) * 0.5) : target
+    // A coat that has gone flat (all ground, or all filled in) has no pattern to cut: seed it, or punch holes, at once.
+    const lo = sorted[Math.floor(v.length * 0.05)]!, hi = sorted[Math.floor(v.length * 0.95)]!
+    if (hi - lo < 0.04 && this.frameNo > 60) { this.coat!.scatter(hi < 0.1 ? 0.02 : 0, hi < 0.1 ? 0 : 0.03); return }
+    if (this.frameNo < 300 || Math.abs(this.s - this.sT) > 0.05 || this.walking) return
+    // The chemistry's own ground at this place on the path, against what the coat shows at that animal's own cut.
+    const i = Math.floor(this.s), j = Math.min(i + 1, N - 1), f = blendAt(this.s)
+    const cut0 = PATH[i]!.cuts[0] + (PATH[j]!.cuts[0] - PATH[i]!.cuts[0]) * f
+    const want = GROUND[i]! + (GROUND[j]! - GROUND[i]!) * f
+    const got = bandShares(v, [cut0])[0]!
+    if (got > want + 0.12) this.coat!.scatter(got > 0.97 ? 0.02 : 0.006, 0)
+    else if (got < want - 0.12) this.coat!.scatter(0, 0.008)
+  }
+
+  // ---- The frame's side.
+  show(on: boolean) {
+    this.active = on
+    if (this.fallback) { this.fallback.show(on); return }
+    if (on) {
+      if (!this.coat?.w) this.resize()
+      if (this.pendingTune >= 0) {
+        // A typed animal: show its colours now (as a preview, so the old palette can't move the chemistry); the
+        // frame's echo of the new palette then commits it.
+        const k = this.pendingTune
+        this.pendingTune = -1
+        this.sT = k
+        this.emit(k, true)
+        this.setPaint({ colors: ANIMAL_LCH[k]!, shares: [...PATH[k]!.shares] }, true)
+      } else this.setPaint(this.frame.palette, false)
+      this.wake()
+    } else {
+      cancelAnimationFrame(this.raf); this.raf = 0; clearTimeout(this.keyTimer); this.keyTimer = 0
+      // A stroke that was still going when the scene changed is dropped, not drawn all at once on the way back.
+      this.draw = null; this.drawStart = null; this.coat?.clearPaint()
+    }
+  }
+  resize() {
+    if (this.fallback) { this.fallback.resize(); return }
+    if (!this.coat) return
+    const dpr = Math.min(1.5, devicePixelRatio || 1)
+    this.canvas.width = Math.round(innerWidth * dpr)
+    this.canvas.height = Math.round(innerHeight * dpr)
+    this.wr = null
+    // A new coat only when the grid changes size, and only once the window stops moving (so a drawing survives small
+    // changes, and a window drag doesn't re-seed it 60 times a second). The first coat, or a rebuilt one, comes at once.
+    const gw = Math.max(60, Math.round(innerWidth / CELL)), gh = Math.max(60, Math.round(innerHeight / CELL))
+    const seed = () => {
+      this.seedTimer = 0
+      if (!this.coat) return
+      this.coat.setup(gw, gh, 3)
+      this.frameNo = 0
+      this.sample = new Float32Array(0)
+      this.applySize()
+      this.wake()
+    }
+    clearTimeout(this.seedTimer)
+    if (!this.coat.w) seed()
+    else if (gw !== this.coat.w || gh !== this.coat.h) this.seedTimer = window.setTimeout(seed, 250)
+    this.applySize()
+    this.wake()
+  }
+  drawNow() { if (this.coat) this.coat.draw(this.look()) }
+  light(shown: Pal) {
+    const tot = shown.shares.reduce((a, b) => a + b, 0) || 1
+    return shown.colors.reduce((a, c, i) => a + valueOf(c) * (shown.shares[i] ?? 0), 0) / tot > 50
+  }
+  gradient() { return null }
+
+  knob(): Knob | null {
+    // Asked during the app's first render, before mount: no walk yet, so no knob yet.
+    if (this.fallback || !this.walk) return null
+    const k = Math.round(this.sT)
+    const r = this.walkBox()
+    const mine = ownAnimal(this.committed?.colors ?? []) < 0
+    return { label: 'Animal', value: k, min: 0, max: N - 1, text: this.naming ?? (mine ? `${PATH[k]!.name}’s pattern, your colours` : PATH[k]!.name), spoken: `${PATH[k]!.name}, ${PATH[k]!.pattern}${mine ? ', your colours' : ''}`, at: [r.left + ((this.sT + 0.5) / N) * r.width, r.top + r.height / 2] }
+  }
+  step(dir: -1 | 1, big: boolean) {
+    if (this.fallback) return
+    this.sT = Math.max(0, Math.min(N - 1, Math.round(this.sT) + dir * (big ? 2 : 1)))
+    this.resetSize()
+    this.emit(this.sT, true)
+    this.wake()
+    clearTimeout(this.keyTimer)
+    // Steps in a row become one undo step.
+    this.keyTimer = window.setTimeout(() => { this.keyTimer = 0; this.emit(this.sT, false); this.sayAnimal() }, 500)
+  }
+  scene(): Scene { return { animal: Math.round(this.sT) } }
+  restore(scene: Scene) {
+    const a = scene.animal
+    if (typeof a !== 'number' || !Number.isFinite(a)) return
+    this.sT = Math.max(0, Math.min(N - 1, Math.round(a)))
+    // On a fresh page the coat starts there; later (Undo) it walks there.
+    if (!this.committed) this.s = this.sT
+    this.wake()
+  }
+  tune(word: string): string | null {
+    const k = animalFor(word)
+    if (k < 0) return null
+    // Without the coat, a typed animal still brings its colours, drawn as flow lines.
+    if (this.fallback) { this.emit(k, false); return `${PATH[k]!.name}’s colours, drawn as flow lines: this browser can’t grow the coat.` }
+    this.sT = k
+    if (this.active) this.emit(k, false)
+    else this.pendingTune = k
+    this.resetSize()
+    const a = PATH[k]!
+    return `${a.name}: ${a.kid}\n${a.adult}`
+  }
+
+  why(x: number, y: number): Why | null {
+    if (!this.walk || this.walk.contains(document.elementFromPoint(x, y))) return null
+    if (this.fallback) return this.fallback.why()
+    const coat = this.coat!
+    if (!coat.w) return null
+    const per = innerWidth / coat.w
+    const gx = Math.floor(((x / per) * this.tiles) % coat.w), gy = Math.floor(((y / per) * this.tiles) % coat.h)
+    const row = coat.row(gy)
+    if (!row.length) return null
+    // The second chemical along 81 cells of this row, centred on the finger.
+    const n = 81, half = 40, W = 252, H = 108, top = 8, plot = 64, band = 14
+    const vs = Array.from({ length: n }, (_, i) => row[((gx - half + i) % coat.w + coat.w) % coat.w] ?? 0)
+    const vMax = Math.max(0.42, ...vs)
+    const X = (i: number) => 6 + (i / (n - 1)) * (W - 12)
+    const Y = (v: number) => top + plot - (v / vMax) * plot
+    const colourAt = (v: number) => { let b = 0; while (b < this.cuts.length && v >= this.cuts[b]!) b++; return css(oklabToOklch(this.cols[b] ?? this.cols[0]!)) }
+    const bands = vs.map((v, i) => `<rect x="${(X(i) - (W - 12) / (n - 1) / 2).toFixed(1)}" y="${top + plot + 8}" width="${((W - 12) / (n - 1) + 0.6).toFixed(1)}" height="${band}" fill="${colourAt(v)}"/>`).join('')
+    const lines = this.cuts.map((c) => `<line x1="6" x2="${W - 6}" y1="${Y(c).toFixed(1)}" y2="${Y(c).toFixed(1)}" stroke="var(--label-2)" stroke-width="0.8" stroke-dasharray="3 3"/>`).join('')
+    const curve = vs.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`).join('')
+    const mid = `<line x1="${X(half)}" x2="${X(half)}" y1="${top}" y2="${top + plot + 8 + band}" stroke="var(--label)" stroke-width="1" opacity=".35"/>`
+    const svg = `<svg viewBox="0 0 ${W} ${H - 12}">${lines}${mid}<path d="${curve}" fill="none" stroke="var(--label)" stroke-width="1.6" stroke-linejoin="round"/>${bands}</svg>`
+    const k = Math.round(this.s)
+    const own = ownAnimal(this.committed?.colors ?? []) >= 0
+    const who = own ? PATH[k]!.name : `Your colours, as ${PATH[k]!.pattern}`
+    return {
+      title: 'The chemistry under your finger',
+      svg,
+      text: `${who}. The curve is the second chemical along this row; where it crosses a dashed line, the next colour starts. In zebrafish, pigment cells play the chemicals’ part.`,
+    }
+  }
+
+  whyAt(): [number, number] { return [innerWidth / 2, innerHeight / 2] }
+  /** + shrinks the marks a step (as about two wheel notches do), − grows them back, 0 is full size. */
+  zoom(dir: -1 | 0 | 1) { if (!this.fallback) this.setSize(dir === 0 ? 0 : this.sizeU + dir * 0.05) }
+
+  destroy() {
+    cancelAnimationFrame(this.raf)
+    clearTimeout(this.keyTimer); clearTimeout(this.sizeTimer); clearTimeout(this.seedTimer)
+    this.unlisten?.(); this.unlisten = null
+    this.coat?.dispose(); this.coat = null
+    this.fallback?.destroy()
+    this.canvas.remove(); this.walk.remove(); this.back.remove()
+  }
+}
+
+/** Without WebGL2 float targets: the palette as flow lines (as Picture painted it in 0.4). */
+class Fallback {
+  private svg: SVGSVGElement
+  private style: HTMLStyleElement
+  private paintState: Paint = { n: 0, colours: [], shares: [], order: [], ground: 0, darkPaper: false, steps: false, version: 0, shown: [], shownVersion: 0 }
+  private stage: Stage
+  private flow: FlowLines
+  private raf = 0
+  private on = false
+  constructor(private host: HTMLElement, private frame: Frame) {
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
     this.svg.classList.add('scene', 'pic')
     this.svg.setAttribute('preserveAspectRatio', 'none')
     host.append(this.svg)
-    const style = document.createElement('style')
-    this.style = style
-    style.textContent = Array.from({ length: MAX }, (_, i) => `.pic .s${i}{stroke:var(--p${i})}.pic .f${i}{fill:var(--p${i})}`).join('') + '.pic path{fill:none;stroke-linecap:round;stroke-linejoin:round}.pic circle{stroke:none}.pic g[stroke-width]{transition:stroke-width .45s ease}.pic .paper{fill:var(--paper,#f3f2ef)}'
-    document.head.append(style)
-    this.stage = { w: innerWidth, h: innerHeight, dpr: Math.min(2, devicePixelRatio || 1), svg: this.svg, gl: null, paint: this.paint, reduced: frame.reduced }
+    this.style = document.createElement('style')
+    this.style.textContent = Array.from({ length: MAX }, (_, i) => `.pic .s${i}{stroke:var(--p${i})}.pic .f${i}{fill:var(--p${i})}`).join('') + '.pic path{fill:none;stroke-linecap:round;stroke-linejoin:round}.pic circle{stroke:none}.pic .paper{fill:var(--paper,#f3f2ef)}'
+    document.head.append(this.style)
+    this.stage = { w: innerWidth, h: innerHeight, dpr: Math.min(2, devicePixelRatio || 1), svg: this.svg, gl: null, paint: this.paintState, reduced: frame.reduced }
     this.svg.setAttribute('viewBox', `0 0 ${innerWidth} ${innerHeight}`)
-    this.patterns = [new FlowLines(this.stage), new Pebbles(this.stage), new Veins(this.stage)]
-    // Veins grow out from the middle here: from the bottom edge their root would sit under the palette strip.
-    this.patterns[2]!.setPreset('bloom')
-    // A quiet picture switch, top centre (the only control this source adds).
-    this.seg = document.createElement('div')
-    this.seg.className = 'picseg glass'
-    this.seg.setAttribute('role', 'group')
-    this.seg.setAttribute('aria-label', 'How the picture paints your palette')
-    this.patterns.forEach((p, i) => {
-      const b = document.createElement('button')
-      b.type = 'button'
-      b.textContent = p.label
-      b.dataset.tip = PATTERN_TIPS[i] ?? p.label
-      b.setAttribute('aria-pressed', String(i === this.cur))
-      b.onclick = () => this.use(i)
-      this.seg.append(b)
-    })
-    host.append(this.seg)
-    host.addEventListener('pointerdown', (e) => { if (e.target === this.svg || this.svg.contains(e.target as Node)) this.patterns[this.cur]!.pointer('down', e.clientX, e.clientY) })
-    this.unlisten = frame.listen((p) => this.setPaint(p))
+    this.flow = new FlowLines(this.stage)
   }
-
-  light(shown: Pal) { return !paperIsDark(shown) }
-
-  private use(i: number) {
-    this.patterns[this.cur]!.show(false)
-    this.cur = i
-    const p = this.patterns[i]!
-    p.show(true)
-    if (!this.started.has(i)) { this.started.add(i); p.resize() }
-    p.recolour()
-    p.draw()
-    ;[...this.seg.children].forEach((b, k) => { b.classList.toggle('on', k === i); b.setAttribute('aria-pressed', String(k === i)) })
-  }
-
-  /** The palette into the pattern's paint: colours, shares, value order, ground (the biggest share). */
-  private setPaint(p: Pal) {
+  paint(p: Pal) {
     const colours = p.colors.slice(0, MAX)
     if (!colours.length) return
-    // Shares that don't match the colours (never expected) fall back to equal ones, so no stale slot is painted.
     const raw = p.shares.length === p.colors.length ? p.shares.slice(0, MAX) : colours.map(() => 1)
     const tot = raw.reduce((a, b) => a + b, 0) || 1
     const shares = raw.map((s) => s / tot)
-    const v = colours.map(valueOf)
     const dark = paperIsDark({ colors: colours, shares })
-    const { order, ground } = rampOrder(v, shares, dark)
-    this.paint.n = colours.length
-    this.paint.colours = colours
-    this.paint.shares = shares
-    this.paint.order = order
-    this.paint.ground = ground
-    this.paint.darkPaper = dark
-    this.paint.shown = colours.map((c) => { const l = oklchToOklab(c); return [l[0], l[1], l[2]] })
-    this.paint.version++
-    this.paint.shownVersion++
-    const root = this.host.style
-    // Every slot gets a colour: slots past the palette repeat the ground, so a class left over from a longer
-    // palette can never show a colour that is no longer in it.
-    for (let i = 0; i < MAX; i++) root.setProperty(`--p${i}`, css(colours[i] ?? colours[ground]!))
-    root.setProperty('--paper', dark ? '#1e1e20' : '#f3f2ef')
-    root.background = dark ? '#1e1e20' : '#f3f2ef'
-    if (this.active) { const pt = this.patterns[this.cur]!; pt.recolour(); pt.draw() }
+    const { order, ground } = rampOrder(colours.map(valueOf), shares, dark)
+    Object.assign(this.paintState, { n: colours.length, colours, shares, order, ground, darkPaper: dark, shown: colours.map((c) => { const l = oklchToOklab(c); return [l[0], l[1], l[2]] }) })
+    this.paintState.version++; this.paintState.shownVersion++
+    for (let i = 0; i < MAX; i++) this.host.style.setProperty(`--p${i}`, css(colours[i] ?? colours[ground]!))
+    this.host.style.setProperty('--paper', dark ? '#1e1e20' : '#f3f2ef')
+    this.host.style.background = dark ? '#1e1e20' : '#f3f2ef'
+    this.flow.recolour(); this.flow.draw(); this.wake()
   }
-
   show(on: boolean) {
-    this.active = on
-    if (on) {
-      this.setPaint(this.frame.palette)
-      this.use(this.cur)
-      if (!this.raf) this.raf = requestAnimationFrame(this.loop)
-    } else { cancelAnimationFrame(this.raf); this.raf = 0 }
+    this.on = on
+    if (on) { this.paint(this.frame.palette); this.flow.show(true); this.flow.resize(); this.wake() } else { cancelAnimationFrame(this.raf); this.raf = 0 }
   }
-  private raf = 0
-  private loop = () => {
-    this.raf = 0
-    if (!this.active) return
-    const p = this.patterns[this.cur]!
-    p.tick(1)
-    p.draw()
-    this.raf = requestAnimationFrame(this.loop)
-  }
-  resize() {
-    this.stage.w = innerWidth; this.stage.h = innerHeight
-    this.svg.setAttribute('viewBox', `0 0 ${innerWidth} ${innerHeight}`)
-    for (const p of this.patterns) p.resize()
-  }
-  gradient() { return null }
-  destroy() { for (const p of this.patterns) p.dispose(); this.style?.remove(); this.unlisten?.(); this.unlisten = null; this.svg.remove(); this.seg.remove() }
-  why(): Why | null {
-    // Squint: the palette in values only, as a strip, with the numbers.
-    const p = this.frame.palette
-    const order = p.colors.map((_, i) => i).sort((a, b) => valueOf(p.colors[b]!) - valueOf(p.colors[a]!))
-    const W = 252, H = 64
-    let x = 6
-    const tot = p.shares.reduce((a, b) => a + b, 0) || 1
-    const rects = order.map((i) => {
-      const w = Math.max(14, ((p.shares[i] ?? 0) / tot) * (W - 12))
-      const v = valueOf(p.colors[i]!)
-      const grey: Oklch = oklabToOklch([greyL(v), 0, 0])
-      const r = `<rect x="${x.toFixed(1)}" y="6" width="${(w - 2).toFixed(1)}" height="34" rx="5" fill="${css(grey)}"/><text x="${(x + w / 2).toFixed(1)}" y="56" font-size="10" text-anchor="middle" fill="var(--label-2)">${Math.round(v)}</text>`
-      x += w
-      return r
-    }).join('')
-    return { title: 'The same palette in grey', svg: `<svg viewBox="0 0 ${x + 6} ${H}">${rects}</svg>`, text: 'Values (0 black to 100 white) carry the picture. If two neighbours look alike here, their edge will look soft in the painting and their shapes will be hard to read, whatever their hues.' }
-  }
-}
-
-/** OKLab L of the neutral grey with this value (CIELAB L*). */
-function greyL(v: number): number {
-  const y = v > 8 ? ((v + 16) / 116) ** 3 : v / 903.3
-  return Math.cbrt(y)
+  resize() { this.stage.w = innerWidth; this.stage.h = innerHeight; this.svg.setAttribute('viewBox', `0 0 ${innerWidth} ${innerHeight}`); this.flow.resize(); this.wake() }
+  private loop = () => { this.raf = 0; if (!this.on) return; this.flow.tick(1); this.flow.draw(); if (this.flow.settled()) return; this.raf = requestAnimationFrame(this.loop) }
+  private wake() { if (this.on && !this.raf) this.raf = requestAnimationFrame(this.loop) }
+  why(): Why | null { return null }
+  destroy() { cancelAnimationFrame(this.raf); this.flow.dispose(); this.style.remove(); this.svg.remove() }
 }

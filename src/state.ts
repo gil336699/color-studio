@@ -25,6 +25,10 @@ export interface Palette {
   readonly changes?: number
   /** The scene that made these colours (a source and its knobs), so Undo and a reload put the scene back too. */
   readonly scene?: SceneRef | null
+  /** True while the colours are exactly what a scene handed over: no variation kept, no colour or share edited, nothing
+   *  opened or made by a rule since. Switching scene replaces such a palette; any other palette stays. Locks and the
+   *  press fit do not change it (they are not edits). */
+  readonly fromScene?: boolean
 }
 
 /** Where a palette came from: a source's id and its knobs (the sun's height, the season, the temperature). */
@@ -98,6 +102,8 @@ export type Action =
     scene?: SceneRef | null
     /** The end of a drag: the next change starts a new undo step even if it comes quickly. */
     close?: boolean
+    /** Not a hand edit (fitting colours to the press): the palette stays a scene's own if it was one. */
+    edit?: false
   }
   | { type: 'keep'; lch: Oklch; at: number; text: string; fit?: Fit }
   | { type: 'remove'; index: number; at: number }
@@ -200,7 +206,19 @@ export function clampToWall(lch: Oklch, wall: Pick<Wall, 'cMax'>): { lch: Oklch;
   return c > w ? { lch: { l, c: w, h }, atWall: true } : { lch: { l, c, h: c < 1e-4 && !Number.isFinite(lch.h) ? NaN : h }, atWall: false }
 }
 
+/** Actions that never count as editing the colours: the scene's hand-over, history, the gamut and the press mode. */
+const NOT_EDITS = new Set<Action['type']>(['set-palette', 'undo', 'redo', 'gamut', 'mode', 'lock', 'select', 'rename', 'vision', 'squint', 'view', 'clear-history', 'begin', 'cancel'])
+
 export function reducer(s: StudioState, a: Action): StudioState {
+  const t = reduce(s, a)
+  // Any other change to the colours or their shares makes the palette yours: the next scene will not replace it.
+  if (t.palette.fromScene && !NOT_EDITS.has(a.type) && (!sameColors(t.palette, s.palette) || !sameShares(t.palette, s.palette))) {
+    return { ...t, palette: { ...t.palette, fromScene: false } }
+  }
+  return t
+}
+
+function reduce(s: StudioState, a: Action): StudioState {
   switch (a.type) {
     case 'shuffle': {
       const recipe = { ...s.palette.recipe, seed: a.seed }
@@ -319,6 +337,7 @@ export function reducer(s: StudioState, a: Action): StudioState {
       const palette: Palette = {
         colors, locked: kept.fixed.map((f) => !!f), recipe: countTo(s.palette.recipe, colors.length), name: s.palette.name, changes: s.palette.changes ?? 0,
         scene: a.scene === undefined ? s.palette.scene ?? null : a.scene,
+        fromScene: a.scene ? true : a.edit === false ? !!s.palette.fromScene : false,
         // No shares given: the user's shares stay when the count does (a preset is re-applied to the new colours).
         ...(sh ? { shares: normalShares(sh), ratio: null } : carryShares(colors, s.palette)),
       }
@@ -327,7 +346,7 @@ export function reducer(s: StudioState, a: Action): StudioState {
       if (grouped(s, a.group, a.at)) return { ...s, palette, group, selected, log: relogged(s, a.text, a.at) }
       // The same palette again (a second tap on the same spot): no new undo step, but the scene still follows.
       // A closed group stays closed: a late echo of the same colours must not reopen it and swallow the next drag.
-      if (sameColors(palette, s.palette) && sameShares(palette, s.palette)) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null } }
+      if (sameColors(palette, s.palette) && sameShares(palette, s.palette)) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene } }
       return { ...s, ...remember(s), group, palette: { ...palette, changes: changed(s.palette) }, selected, log: logged(s, a.text, a.at) }
     }
     case 'keep': {

@@ -60,6 +60,8 @@ export interface Pattern {
   resize(): void
   /** Advance one frame's worth (boost > 1 for the Step button). */
   tick(boost: number): void
+  /** Nothing left to grow until something changes (a tap, new paint): the caller may stop ticking. */
+  settled?(): boolean
   draw(): void
   pointer(kind: 'down' | 'move' | 'up', x: number, y: number): void
   seed(): void

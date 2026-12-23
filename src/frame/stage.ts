@@ -10,6 +10,8 @@ export interface StageEvents {
   onHold(why: Why | null, x: number, y: number): void
   /** A finger or button went down on the scene: whatever it drags is a new undo step. */
   onDown?(): void
+  /** A sideways trackpad swipe asks for another source. Without this the stage switches by itself. */
+  onSwipe?(index: number): void
 }
 
 const HOLD_MS = 450
@@ -86,7 +88,12 @@ export class SourceStage {
     on(el, 'wheel', (e) => {
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.5 || performance.now() < this.swipeLock) return
       this.swipeAcc += e.deltaX
-      if (Math.abs(this.swipeAcc) > 160) { this.go(this.cur + Math.sign(this.swipeAcc)); this.swipeAcc = 0; this.swipeLock = performance.now() + 700 }
+      if (Math.abs(this.swipeAcc) > 160) {
+        const to = this.cur + Math.sign(this.swipeAcc)
+        if (this.ev.onSwipe) this.ev.onSwipe(to)
+        else this.go(to)
+        this.swipeAcc = 0; this.swipeLock = performance.now() + 700
+      }
     }, { passive: true })
   }
 

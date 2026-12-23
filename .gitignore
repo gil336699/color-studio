@@ -2,3 +2,5 @@ node_modules
 dist
 local
 .DS_Store
+# Screenshots belong in local/, not the repo root.
+/*.png

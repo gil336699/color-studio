@@ -52,3 +52,23 @@ describe('leaf shapes', () => {
     expect(Math.max(...near(0))).toBeGreaterThan(Math.max(...near(100)) * 4)
   })
 })
+
+describe('the ginkgo fan', () => {
+  it('runs out from its stalk in smooth concave curves, not straight wedge lines', () => {
+    for (const seed of [1, 7, 99]) {
+      const o = leafForm('Ginkgo', seeded(seed)).outline
+      for (const sg of [-1, 1]) {
+        // The fan's corner on this side: the far point turned most toward this side.
+        const far = o.filter((p) => Math.hypot(p[0], p[1]) > 0.85 && Math.sign(p[1]) === sg)
+        const corner = far.reduce((b, p) => (Math.abs(Math.atan2(p[1], p[0])) > Math.abs(Math.atan2(b[1], b[0])) ? p : b))
+        const L = Math.hypot(corner[0], corner[1])
+        // Points along the side, between the stalk and the corner.
+        const sidePts = o.filter((p) => { const r = Math.hypot(p[0], p[1]); return r > 0.05 && r < 0.8 * L && Math.sign(p[1]) === sg })
+        expect(sidePts.length).toBeGreaterThanOrEqual(5)
+        // How far the side bows in from the straight line stalk-to-corner, toward the middle of the leaf.
+        const depth = Math.max(...sidePts.map((p) => (sg * (corner[1] * p[0] - corner[0] * p[1])) / L))
+        expect(depth).toBeGreaterThan(0.05)
+      }
+    }
+  })
+})

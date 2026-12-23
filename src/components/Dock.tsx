@@ -3,6 +3,7 @@
 // gradient and three checks, each a button that explains itself. The whisper floats above the panel and says what just
 // happened. The strip is the one constant: it shows the same palette whatever is on stage.
 import { Fragment, useRef, useState } from 'react'
+import { splitWhisper } from '../lib/tips'
 import { spanAt, TAP_SLOP } from '../lib/strip-hit'
 import { moveBorder, roundShares, sharesLabel, valueOf, type Gamut, type Oklch, type Swatch } from '../engine'
 import { cssOf, type Look } from '../views/raster'
@@ -41,6 +42,21 @@ export function Dock(props: {
   /** Checks whose view is on (grey, colour-blind): their buttons show pressed. */
   showing: Readonly<Record<string, boolean>>
   whisper: string | null
+  /** The variations rest at 60 % (before the first hold). */
+  quietVariations?: boolean
+  /** No warning marks on the checks yet (nothing has been changed). */
+  calmChecks?: boolean
+  /** The palette came straight from a scene: nature made it, so a weak check is a neutral note, not a warning. */
+  natural?: boolean
+  /** Kept variations that stay on across drags of the scene, each with ✕. */
+  chips?: readonly { id: string; name: string }[]
+  onChipOff?: (id: string) => void
+  /** The gradient row's label ("The sky's gradient"). */
+  gradientLabel?: string
+  /** The pointer is over the whisper, or Why? opened it: hold it on screen. */
+  onWhisperHold?: (hold: boolean) => void
+  /** "Why?" opened the rest of the whisper: it gets the time to read it. */
+  onWhy?: () => void
   onPreview: (offer: Offer | null) => void
   onKeep: (offer: Offer) => void
   onShares: (shares: readonly number[], text: string, group: string) => void
@@ -55,7 +71,11 @@ export function Dock(props: {
   // Touch has no hover: press and hold previews (and shows the tip); letting go of a hold does not keep.
   const press = useRef<{ timer: number; long: boolean } | null>(null)
   const [dragging, setDragging] = useState(-1)
+  // Which whisper has its Why? open (by its text, so a new whisper starts closed).
+  const [whyOpen, setWhyOpen] = useState<string | null>(null)
   const { colors, shares } = props
+  const [first, rest] = props.whisper ? splitWhisper(props.whisper) : ['', '']
+  const opened = !!props.whisper && whyOpen === props.whisper
   const pct = roundShares(shares)
   const before = (i: number, v: readonly number[]) => v.slice(0, i).reduce((a, b) => a + b, 0)
   const previewing = props.previewing !== null
@@ -109,11 +129,14 @@ export function Dock(props: {
 
   return (
     <div className="f-dock">
-      <div className={props.whisper ? 'f-whisper show' : 'f-whisper'} role="status" aria-live="polite">{props.whisper ?? ''}</div>
+      <div className={props.whisper ? 'f-whisper show' : 'f-whisper'} role="status" aria-live="polite"
+        onPointerEnter={() => props.onWhisperHold?.(true)} onPointerLeave={() => props.onWhisperHold?.(false)}>
+        {props.whisper ? (opened || !rest ? props.whisper : <>{first}<button type="button" className="f-why" onClick={() => { setWhyOpen(props.whisper); props.onWhy?.() }}>Why?</button></>) : ''}
+      </div>
 
       <div className="f-panel glass">
         {props.showVariations ? (
-          <div className="f-vars" role="group" aria-label="Variations: hover or press and hold to preview, click to keep" onPointerLeave={() => { hush.current = false }}>
+          <div className={props.quietVariations ? 'f-vars quiet' : 'f-vars'} role="group" aria-label="Variations: hover or press and hold to preview, click to keep" onPointerLeave={() => { hush.current = false }}>
             {props.offers.map((o, idx) => {
               const tot = o.pal.shares.reduce((a, b) => a + b, 0) || 1
               // Keyed by place, not by name: after a keep the focused button stays focused (its contents change).
@@ -147,6 +170,14 @@ export function Dock(props: {
           </div>
         ) : null}
 
+        {props.chips && props.chips.length ? (
+          <div className="f-chips" role="group" aria-label="Kept variations: they stay on when you drag the scene">
+            {props.chips.map((c) => (
+              <span key={c.id} className="f-chip">{c.name}<button type="button" aria-label={`Turn off ${c.name}`} data-tip={`Turn off ${c.name}: the next drag gives the scene's own colours`} onClick={() => props.onChipOff?.(c.id)}>×</button></span>
+            ))}
+          </div>
+        ) : null}
+
         <div className={previewing ? 'f-strip f-previewing' : 'f-strip'} ref={row} role="group"
           aria-label={previewing ? `Previewing ${props.offers.find((o) => o.id === props.previewing)?.name ?? 'a variation'}. Click it to keep.` : 'Your palette. Each colour is as wide as its share of the picture.'}>
           {colors.map((s, i) => (
@@ -173,17 +204,20 @@ export function Dock(props: {
         </div>
 
         {grad ? (
-          <button type="button" className="f-grad" aria-label="The gradient. Open Make to take it out." data-tip={`${props.gradientTip} Click to take it out in Make.`}
-            style={{ background: `linear-gradient(90deg in oklab, ${grad.map((c) => css(c, props.gamut)).join(', ')})` }} onClick={props.onGradient} />
+          <div className="f-grad-row">
+            {props.gradientLabel ? <span className="f-grad-label" aria-hidden="true">{props.gradientLabel}</span> : null}
+            <button type="button" className="f-grad" aria-label={`${props.gradientLabel ?? 'The gradient'}. Open it in Make as a CSS gradient.`} data-tip={`${props.gradientTip} Click to take it out as a CSS gradient.`}
+              style={{ background: `linear-gradient(90deg in oklab, ${grad.map((c) => css(c, props.gamut)).join(', ')})` }} onClick={props.onGradient} />
+          </div>
         ) : null}
 
-        <div className="f-checks" role="group" aria-label="Checks">
+        <div className={props.calmChecks ? 'f-checks calm' : 'f-checks'} role="group" aria-label="Checks">
           {props.checks.map((c) => (
-            <span key={c.id} className={c.ok ? 'f-check-row ok' : 'f-check-row weak'}>
-              {/* A shape and a word, not colour alone: ✓ passes, ! needs a look. The button says why. */}
-              <button type="button" className={props.showing[c.id] ? 'f-check on' : 'f-check'} aria-label={`${c.label}: ${c.ok ? 'passes' : 'weak'}.${c.id in props.showing ? ' Show it.' : ' Tell me why.'}`}
+            <span key={c.id} className={c.ok ? 'f-check-row ok' : props.natural ? 'f-check-row close' : 'f-check-row weak'}>
+              {/* A shape and a word, not colour alone: ✓ passes, ! needs a look (· on nature's own palette, which nobody got wrong). The button says why. */}
+              <button type="button" data-check={c.id} className={props.showing[c.id] ? 'f-check on' : 'f-check'} aria-label={`${c.label}: ${c.ok ? 'passes' : props.natural ? 'close' : 'weak'}.${c.id in props.showing ? ' Show it.' : ' Tell me why.'}`}
                 aria-pressed={c.id in props.showing ? !!props.showing[c.id] : undefined} data-tip={c.tip} onClick={() => props.onExplain(c)}>
-                <i aria-hidden="true">{c.ok ? '✓' : '!'}</i>{c.short ? <><span className="f-long">{c.label}</span><span className="f-short" aria-hidden="true">{c.short}</span></> : c.label}
+                <i aria-hidden="true">{c.ok ? '✓' : props.natural ? '·' : '!'}</i>{c.short ? <><span className="f-long">{c.label}</span><span className="f-short" aria-hidden="true">{c.short}</span></> : c.label}
               </button>
               {!c.ok && c.fix ? (
                 <button type="button" className="f-fix" data-tip={`${c.fix.name}: ${c.fix.lesson}`} aria-label={`Fix ${c.label} with ${c.fix.name}`}

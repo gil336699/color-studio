@@ -62,6 +62,8 @@ export class FlowLines implements Pattern {
   private queue: [number, number][] = []
   private fails = 0
   private done = false
+  /** True once no stroke fits: the picture is finished and can stop drawing. */
+  settled() { return this.done }
   private width = 10
   private have: number[] = []
 

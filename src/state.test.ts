@@ -178,3 +178,39 @@ describe('cancel', () => {
     expect(s.log).toHaveLength(0)
   })
 })
+
+describe('fromScene: is the strip still the scene’s own colours?', () => {
+  const sky = { source: 'sky', knobs: { el: 4 } }
+  const sceneCols = [{ l: 0.8, c: 0.05, h: 240 }, { l: 0.6, c: 0.1, h: 60 }, { l: 0.3, c: 0.04, h: 250 }]
+  const fromSky = (s: StudioState) => reducer(s, { type: 'set-palette', colors: sceneCols, shares: [0.5, 0.3, 0.2], at, text: 'Sun 4° up', scene: sky, keepLocked: true })
+  it('a scene’s hand-over is the scene’s own', () => {
+    expect(fromSky(start()).palette.fromScene).toBe(true)
+  })
+  it('a lock, or fitting to the press, keeps it the scene’s own', () => {
+    let s = reducer(fromSky(start()), { type: 'lock', index: 1, at })
+    expect(s.palette.fromScene).toBe(true)
+    // The next scene's colours with a colour locked: still a scene's hand-over (the bug in 0.4 said "your palette stays").
+    s = reducer(s, { type: 'set-palette', colors: sceneCols.map((c) => ({ ...c, h: c.h + 20 })), shares: [0.4, 0.4, 0.2], at, text: 'Leaf', scene: { source: 'leaf', knobs: { season: 0.5 } }, keepLocked: true })
+    expect(s.palette.fromScene).toBe(true)
+    s = reducer(s, { type: 'set-palette', colors: s.palette.colors.map((c) => ({ ...c.lch, c: c.lch.c * 0.9 })), shares: null, at, text: 'Fitted', keepLocked: true, close: true, edit: false })
+    expect(s.palette.fromScene).toBe(true)
+  })
+  it('a kept variation, an edited colour, new shares or a rule makes it yours', () => {
+    const base = fromSky(start())
+    const kept = reducer(base, { type: 'set-palette', colors: sceneCols.map((c) => ({ ...c, c: c.c * 0.5 })), shares: null, at, text: 'Calmer', keepLocked: true, close: true })
+    expect(kept.palette.fromScene).toBe(false)
+    const edited = reducer(base, { type: 'set-color', index: 0, lch: { l: 0.5, c: 0.1, h: 30 }, at, text: 'picked' })
+    expect(edited.palette.fromScene).toBe(false)
+    const shared = reducer(base, { type: 'shares', shares: [0.2, 0.3, 0.5], ratio: null, at, text: 'shares' })
+    expect(shared.palette.fromScene).toBe(false)
+    const ruled = reducer(base, { type: 'set-palette', colors: sceneCols.map((c) => ({ ...c, h: c.h + 90 })), shares: null, at, text: 'Natural', close: true, scene: null })
+    expect(ruled.palette.fromScene).toBe(false)
+  })
+  it('undo brings back the scene’s own palette, flag and all', () => {
+    let s = fromSky(start())
+    s = reducer(s, { type: 'set-color', index: 0, lch: { l: 0.5, c: 0.1, h: 30 }, at, text: 'picked' })
+    expect(s.palette.fromScene).toBe(false)
+    s = reducer(s, { type: 'undo', at })
+    expect(s.palette.fromScene).toBe(true)
+  })
+})

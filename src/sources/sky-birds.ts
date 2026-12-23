@@ -41,6 +41,8 @@ export class Birds {
   /** Screen positions from the last frame (CSS px), for holds and scares. */
   private screen = new Float32Array(0)
   private shown = false
+  /** The device-pixel box drawn last frame: only it is cleared, so an empty sky costs nothing. */
+  private box: [number, number, number, number] | null = null
   /** Companion offsets, three numbers per drawn bird. */
   private comp = new Float32Array(0)
 
@@ -58,6 +60,8 @@ export class Birds {
     const dpr = Math.min(2, devicePixelRatio || 1)
     this.canvas.width = Math.round(innerWidth * dpr)
     this.canvas.height = Math.round(innerHeight * dpr)
+    this.box = null
+    this.shown = false
   }
 
   /** The light changed: pick the flock this sun calls for, and work its colours out again. */
@@ -76,9 +80,13 @@ export class Birds {
   frame(now: number, reduced: boolean) {
     const g = this.g
     if (!g) return
+    if (reduced || !this.light) { this.last = now; if (this.shown) this.clear(); return }
+    // About 30 steps a second while the flock is calm (smooth for birds this small, and half the work); every frame
+    // while the hawk is after them.
+    const chased = !!this.threat && now < this.threat.until
+    if (!chased && this.last && now - this.last < 1000 / 30 - 4) return
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 1 / 60
     this.last = now
-    if (reduced || !this.light) { if (this.shown) this.clear(); return }
     const f = this.flock
     const pxPerRad = (innerHeight / 2) / TV
     let threat: { dir: V3; reach: number } | null = null
@@ -111,6 +119,7 @@ export class Birds {
   private clear() {
     this.g?.clearRect(0, 0, this.canvas.width, this.canvas.height)
     this.shown = false
+    this.box = null
   }
 
   /** A colour per distance bin, for the flock's direction now (the light barely changes across one flock). */
@@ -131,9 +140,11 @@ export class Birds {
     const f = this.flock, W = innerWidth, H = innerHeight, aspect = W / H
     const dpr = this.canvas.width / W
     g.setTransform(1, 0, 0, 1, 0, 0)
-    g.clearRect(0, 0, this.canvas.width, this.canvas.height)
+    // Everything outside last frame's box is already clear: clear only that box.
+    if (this.box) { const [x0, y0, x1, y1] = this.box; g.clearRect(x0, y0, x1 - x0, y1 - y0); this.box = null }
     this.shown = f.n > 0
     if (!f.n) return
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     // The flock's centre direction sets the colour table.
     let cx = 0, cy = 0, cz = 0
@@ -158,6 +169,9 @@ export class Birds {
         if (c === 0) { this.screen[i * 2] = sx; this.screen[i * 2 + 1] = sy }
         if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue
         const span = (f.span / r) * pxPerRad
+        const pad = span * 0.7 + 3
+        if (sx - pad < bx0) bx0 = sx - pad; if (sx + pad > bx1) bx1 = sx + pad
+        if (sy - pad < by0) by0 = sy - pad; if (sy + pad > by1) by1 = sy + pad
         let bin = 0
         while (bin < BINS.length - 1 && r > (BINS[bin]! + BINS[bin + 1]!) / 2) bin++
         g.fillStyle = g.strokeStyle = this.colours[bin] ?? '#000'
@@ -166,26 +180,60 @@ export class Birds {
         const nx = -hz * Math.sin(b), ny = Math.cos(b), nz = hx * Math.sin(b)
         const face = Math.abs(nx * d[0] + ny * d[1] + nz * d[2])
         if (span < 2.4) {
-          // Smaller than a few pixels: a speck whose darkness keeps the bird's real share of the pixel.
-          const size = Math.max(1.15, span * 0.6)
-          g.globalAlpha = Math.min(0.95, (starling ? 0.28 : 0.4) + (starling ? 0.75 : 0.5) * face + span * 0.25)
-          g.fillRect(sx - size / 2, sy - size / 2, size, size)
+          // Smaller than a few pixels: a rounded speck, wider than tall (the wings seen nearly edge-on, fuller as
+          // they turn to face us), drawn as two crossed bars so its middle is darker and its rim soft, not a square
+          // grain. Its ink adds up to about the bird's real share of the pixel.
+          const w = Math.max(1.5, span), h = Math.max(1.15, span * (0.45 + 0.45 * face))
+          g.globalAlpha = Math.min(0.95, (starling ? 0.28 : 0.4) + (starling ? 0.75 : 0.5) * face + span * 0.25) * 0.75
+          g.fillRect(sx - w / 2, sy - h * 0.3, w, h * 0.6)
+          g.fillRect(sx - w * 0.3, sy - h / 2, w * 0.6, h)
         } else {
-          // Near enough to see wings: the classic flapping "M", rolled by the bank.
+          // Near enough to see wings: a filled silhouette (a spindle body, each wing bent at the wrist and swept to a
+          // pointed tip), built in the bird's own frame (along the wing, up, forward) and seen through the camera, so
+          // wings pointing at you foreshorten and a bird seen from below shows its whole underside. It flaps at the
+          // wrist and the tip, and banks with its turn.
           const beat = Math.sin(2 * Math.PI * (f.flapHz * t + f.phase[i]!))
-          const w = span / 2, lift = beat * span * 0.2, roll = b * 0.6
-          const cr = Math.cos(roll), sr = Math.sin(roll)
-          const P = (u: number, v: number): [number, number] => [sx + u * cr - v * sr, sy + u * sr + v * cr]
+          const hy = vy / vs, hh = Math.hypot(hx, hz) || 1
+          const cb = Math.cos(b), sb = Math.sin(b)
+          // Side (heading × up, banked), up (banked), forward: each one half-span long, onto the screen.
+          const half = f.span / 2
+          const sdx = (-hz / hh) * cb, sdy = sb, sdz = (hx / hh) * cb
+          const udx = (hz / hh) * sb, udy = cb, udz = (-hx / hh) * sb
+          const onto = (ax: number, ay: number, az: number): [number, number] => {
+            const X = x + ax * half, Y = y + ay * half, Z = z + az * half, rr = Math.hypot(X, Y, Z)
+            const q = screenOf([X / rr, Y / rr, Z / rr], aspect)
+            return q ? [((q[0] + 1) / 2) * W - sx, ((1 - q[1]) / 2) * H - sy] : [0, 0]
+          }
+          const Su = onto(sdx, sdy, sdz), Sv = onto(udx, udy, udz), Sh = onto(hx, hy, hz)
+          const P = (u: number, v: number, w: number): [number, number] => [sx + u * Su[0] + v * Sv[0] + w * Sh[0], sy + u * Su[1] + v * Sv[1] + w * Sh[1]]
+          const wristV = 0.22 * beat + 0.04, tipV = 0.55 * beat - 0.06
           g.globalAlpha = 0.95
-          g.lineWidth = Math.max(0.9, span * 0.085)
           g.beginPath()
-          const a = P(-w, -lift), m1 = P(-w * 0.45, -lift * 0.35 - span * 0.05), o0 = P(0, span * 0.03), m2 = P(w * 0.45, -lift * 0.35 - span * 0.05), e = P(w, -lift)
-          g.moveTo(a[0], a[1]); g.quadraticCurveTo(m1[0], m1[1], o0[0], o0[1]); g.quadraticCurveTo(m2[0], m2[1], e[0], e[1])
+          for (const sg of [-1, 1]) {
+            // Gull proportions: a half-span of 1, the inner wing about 0.3 deep, the hand swept back to the tip.
+            const pts = [P(sg * 0.08, 0, 0.12), P(sg * 0.26, wristV * 0.55, 0.14), P(sg * 0.48, wristV, 0.1), P(sg * 0.76, (wristV + tipV) / 2, -0.02),
+              P(sg, tipV, -0.2), P(sg * 0.74, (wristV + tipV) / 2, -0.17), P(sg * 0.46, wristV, -0.16), P(sg * 0.22, wristV * 0.4, -0.2), P(sg * 0.07, 0, -0.18)]
+            g.moveTo(pts[0]![0], pts[0]![1])
+            for (let k = 1; k < pts.length - 1; k++) { const m = pts[k]!, n = pts[k + 1]!; g.quadraticCurveTo(m[0], m[1], (m[0] + n[0]) / 2, (m[1] + n[1]) / 2) }
+            g.lineTo(pts[pts.length - 1]![0], pts[pts.length - 1]![1])
+            g.closePath()
+          }
+          // The body: a spindle from the head to a short square tail, about 0.45 of the span long.
+          const head = P(0, 0.02, 0.44), bl = P(-0.1, 0, 0.04), tail = P(0, 0, -0.46), br = P(0.1, 0, 0.04)
+          const tl = P(-0.06, 0, -0.44), tr = P(0.06, 0, -0.44)
+          g.moveTo(head[0], head[1]); g.quadraticCurveTo(bl[0], bl[1], tl[0], tl[1]); g.lineTo(tail[0], tail[1]); g.lineTo(tr[0], tr[1]); g.quadraticCurveTo(br[0], br[1], head[0], head[1])
+          g.fill()
+          // A hairline round the shape, so a wing turned edge-on still shows as a line.
+          g.lineWidth = Math.max(0.5, span * 0.012)
           g.stroke()
         }
       }
     }
     g.globalAlpha = 1
+    if (bx1 > bx0) {
+      const cw = this.canvas.width, ch = this.canvas.height
+      this.box = [Math.max(0, Math.floor(bx0 * dpr)), Math.max(0, Math.floor(by0 * dpr)), Math.min(cw, Math.ceil(bx1 * dpr)), Math.min(ch, Math.ceil(by1 * dpr))]
+    }
   }
 
   /** The bird (or the flock) under a screen point, with a little picture of one bird and the seven it follows. */

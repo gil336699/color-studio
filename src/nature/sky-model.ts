@@ -3,7 +3,7 @@
 // and mostly forward (Mie), and ozone absorbs orange-red a little (the Chappuis band, which keeps twilight blue).
 // Light is followed at 16 wavelengths and seen through the CIE 1931 observer, so every colour on screen and in the
 // palette comes from the same equations. The CPU functions here and the GLSL in skyShader() are twins.
-import { cmf, planck, pbrNeutral } from './spectral'
+import { cmf, planck } from './spectral'
 
 // Lengths in km.
 export const R_EARTH = 6360
@@ -182,12 +182,32 @@ export const dirOf = (azDeg: number, elDeg: number): V3 => {
 }
 
 // ---- Hills: silhouettes at set distances, coloured by the same light (aerial perspective emerges by itself).
+// `valley`: the layer's base and the share of its height it keeps at the floor of the valley (see VALLEY_AZ).
 export const HILLS = [
-  { d: 60, base: 1.2, amp: 2.4, freq: 0.035, crown: 0 },
-  { d: 18, base: 0.2, amp: 1.8, freq: 0.06, crown: 0 },
-  { d: 5, base: -1.0, amp: 1.6, freq: 0.1, crown: 0.1 },
-  { d: 1.2, base: -4.5, amp: 2.2, freq: 0.16, crown: 0.42 },
+  { d: 60, base: 1.2, amp: 2.4, freq: 0.035, crown: 0, valley: [0.05, 0.2] },
+  { d: 18, base: 0.2, amp: 1.8, freq: 0.06, crown: 0, valley: [-0.3, 0.25] },
+  { d: 5, base: -1.0, amp: 1.6, freq: 0.1, crown: 0.1, valley: [-1.25, 0.45] },
+  { d: 1.2, base: -4.5, amp: 2.2, freq: 0.16, crown: 0.42, valley: [-4.5, 1] },
 ] as const
+/**
+ * The land opens into a valley at azimuth VALLEY_AZ (where the words and Now put the sun), about VALLEY_W degrees
+ * wide: the far ridges fall away there, so a setting sun meets a low ridge instead of hiding behind the mountains.
+ */
+export const VALLEY_AZ = 4, VALLEY_W = 9
+const valleyAt = (az: number) => Math.exp(-(((az - VALLEY_AZ) / VALLEY_W) ** 2))
+/**
+ * How far away the land is at elevation el (degrees) on hill layer k, whose ridge at this azimuth is at ridgeEl and d km
+ * away. The slope comes down toward you: model it as a plane falling with gradient g from the ridge, so looking lower
+ * meets it nearer (x = d (g − tan r) / (g − tan el)). The air in front of the land thins toward the bottom of the
+ * screen, as it does in a real valley, instead of one haze per layer that jumps at each ridge.
+ */
+export function slopeDist(d: number, ridgeEl: number, el: number): number {
+  const tr = Math.tan((ridgeEl * Math.PI) / 180), te = Math.tan((Math.min(el, ridgeEl) * Math.PI) / 180)
+  const g = Math.max(SLOPE_G, tr + 0.1)
+  return Math.min(d, Math.max(d * SLOPE_MIN, (d * (g - tr)) / (g - te)))
+}
+/** The slope's gradient (rise over run) and the nearest it comes, as a share of the ridge's distance. */
+export const SLOPE_G = 0.25, SLOPE_MIN = 0.12
 /** Tree crowns along the near ridges: about 9 m wide, so their angular width shrinks with distance. */
 export const CROWN_M = 9
 /** Vegetation reflectance: dark, a little green bump near 550 nm, the "red edge" rising past 700 nm. */
@@ -205,13 +225,101 @@ export function crowns(x: number): number {
   }
   return top
 }
+const fract = (v: number) => v - Math.floor(v)
+const hash22 = (x: number, y: number): [number, number] => [fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453), fract(Math.sin(x * 269.5 + y * 183.3) * 43758.5453)]
+/**
+ * Tree crowns over the near hillsides, in cells about one crown across: `a` is the azimuth (radians), `qy` counts
+ * crowns up the slope and `kc` is the slope's scale (K, see the shader's terrain(), over the crown width). Each cell
+ * holds one round crown of its own size; where crowns overlap, the lower one is nearer and hides the bottom of the one
+ * behind, so the slope shows rows of rounded tops. Returns the two nearest crowns over the point, front first, each as
+ * its cover (soft at the rim) and the point on it as a unit-disc vector (x right, y up). Twin in the shader.
+ */
+export function crownCover(a: number, qy: number, kc: number): [number, number, number][] {
+  const ny = Math.floor(qy), fy = qy - ny
+  const hit: [number, number, number, number][] = []
+  for (let j = -1; j <= 1; j++) {
+    // Each row of crowns is laid out across at its own distance, so the crowns stay round on the screen, and shifted.
+    const row = ny + j, px = (a * Math.exp((row + 0.5) / kc)) / (CROWN_M * 1e-3) + hash22(row, -7)[0], nx = Math.floor(px), fx = px - nx
+    for (let i = -1; i <= 1; i++) {
+      const h = hash22(nx + i, row), ox = i + 0.15 + 0.7 * h[0] - fx, oy = j + 0.15 + 0.7 * h[1] - fy
+      const r = 0.55 + 0.2 * fract(h[0] * 7.13 + h[1] * 3.71), d = Math.hypot(ox, oy) / r
+      if (d < 1) hit.push([oy, 1 - smooth(0.8, 1, d), -ox / r, -oy / r])
+    }
+  }
+  return hit.sort((p, q) => p[0] - q[0]).slice(0, 2).map((h) => [h[1], h[2], h[3]])
+}
+/**
+ * The light on the crowns, as factors on the direct and the sky light, each averaging about 1 over many crowns, so the
+ * light on the hillside as a whole is what it was (and what the palette, which uses the average, takes). Each crown is
+ * a dome: lit from the front, by the sun on the side facing it; lit from behind, by light coming through the leaves,
+ * more at the top; by the sky from above. The gaps get only light bounced off the leaves around them. `sun` is the
+ * sun in the crowns' frame: x right, y up, z toward you. Twin of crownTex() in the shader.
+ */
+export function crownTex(a: number, qy: number, kc: number, sun: V3): [number, number] {
+  let cover = 0, lit = 0, top = 0
+  for (const [al, ux, uy] of crownCover(a, qy, kc)) {
+    const w = al * (1 - cover), nz = Math.sqrt(Math.max(0, 1 - ux * ux - uy * uy))
+    lit += w * Math.max(0, ux * sun[0] + uy * sun[1] + nz * sun[2]); top += (w * (1 + uy)) / 2; cover += w
+  }
+  const { mask: mm, sky, bounce, gapSky } = CROWN_MEAN, gap = 1 - cover, open = 1 + bounce * (1 - mm)
+  const e = crownLit(sun), w = smooth(0.02, 0.12, e)
+  const front = (lit + bounce * e * gap) / Math.max(e * open, 1e-4), back = (top + bounce * sky * gap) / (sky * open)
+  return [back * (1 - w) + front * w, (top + gapSky * gap) / (sky + gapSky * (1 - mm))]
+}
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+/**
+ * Over many crowns: the mean crown cover and the mean sky view of the crowns ((1 + up) / 2 per point), both measured
+ * (see the test); the light the gaps get, as a share of the crowns' (bounced sun) and of the open sky.
+ */
+export const CROWN_MEAN = { mask: 0.836, sky: 0.4605, bounce: 0.25, gapSky: 0.22 }
+/**
+ * Mean sunlight on the crowns (with their cover), measured over many crowns for suns across z (toward you, −1 to 1,
+ * 9 steps) and y (up, 0 to 1, 6 steps); x is what is left, either side (see the test). Read between steps.
+ */
+export const CROWN_LIT: readonly number[] = [
+  0, 0.006, 0.0349, 0.0852, 0.1553, 0.2448, 0.3541, 0.4845, 0.6374,
+  0, 0.007, 0.0382, 0.0911, 0.1638, 0.256, 0.3678, 0.5006, 0.6417,
+  0.0002, 0.0079, 0.0417, 0.0971, 0.1725, 0.2673, 0.3817, 0.5167, 0.6234,
+  0.0016, 0.0087, 0.0451, 0.1032, 0.1813, 0.2788, 0.3958, 0.5329, 0.5909,
+  0.0061, 0.0167, 0.0482, 0.1094, 0.1903, 0.2906, 0.4103, 0.5049, 0.5532,
+  0.0137, 0.0297, 0.0611, 0.1168, 0.1995, 0.2976, 0.39, 0.4634, 0.5165,
+]
+export function crownLit(sun: V3): number {
+  const fi = Math.min(Math.max((sun[2] + 1) * 4, 0), 8), fj = Math.min(Math.max(sun[1] * 5, 0), 5)
+  const i = Math.min(7, Math.floor(fi)), j = Math.min(4, Math.floor(fj)), u = fi - i, v = fj - j, t = (a: number, b: number) => CROWN_LIT[b * 9 + a]!
+  return (t(i, j) * (1 - u) + t(i + 1, j) * u) * (1 - v) + (t(i, j + 1) * (1 - u) + t(i + 1, j + 1) * u) * v
+}
 /** Ridge elevation (degrees) of hill layer k at azimuth az: the land's shape, finer detail, and trees on near ridges. */
 export function ridge(k: number, az: number, seed: number): number {
   const h = HILLS[k]!
   const x = az * h.freq * 4 + seed * 13.7 + k * 31
-  const n = vnoise(x) * 0.6 + vnoise(x * 2.1) * 0.28 + vnoise(x * 4.3) * 0.12 + (vnoise(x * 9.7) - 0.5) * 0.07 + (vnoise(x * 21.1) - 0.5) * 0.03
+  // On ridges with trees the crowns make the fine skyline; the two finest octaves would only add spikes there.
+  const fine = h.crown > 0 ? 0 : (vnoise(x * 9.7) - 0.5) * 0.07 + (vnoise(x * 21.1) - 0.5) * 0.03
+  const n = vnoise(x) * 0.6 + vnoise(x * 2.1) * 0.28 + vnoise(x * 4.3) * 0.12 + fine
   const t = h.crown > 0 ? h.crown * crowns(az / ((CROWN_M / (h.d * 1000)) * 180 / Math.PI) + seed * 7.3 + k * 11) : 0
-  return h.base + h.amp * n + t
+  const v = valleyAt(az)
+  return h.base + (h.valley[0] - h.base) * v + h.amp * (1 + (h.valley[1] - 1) * v) * n + t
+}
+/**
+ * Where the sky's own gradient is sampled, in screen pixels: a column 4° of view
+ * beside the sun (toward the middle, so the sun's disc and glare stay out of it),
+ * from the top of the view down to 0.5° above the highest ridge in that column.
+ */
+export function gradientColumn(sunX: number, w: number, h: number, seed: number): [number, number] {
+  const aspect = w / h, pxDeg = h / VFOV
+  const side = sunX > w / 2 ? -1 : 1
+  const col = Math.min(w - 8, Math.max(8, sunX + side * Math.max(40, 4 * pxDeg)))
+  const hy = ((1 - HORIZON_Y) / 2) * h
+  // A screen column bends slightly in azimuth as it goes down, so settle the end row in a few passes.
+  let end = hy
+  for (let pass = 0; pass < 3; pass++) {
+    const [az] = azElOf(rayOf((col / w) * 2 - 1, 1 - (end / h) * 2, aspect))
+    let top = -90
+    for (let k = 0; k < HILLS.length; k++) top = Math.max(top, ridge(k, az, seed))
+    const p = screenOf(dirOf(az, top + 0.5), aspect)
+    end = p ? ((1 - p[1]) / 2) * h : hy - 8
+  }
+  return [col, Math.min(h - 8, Math.max(40, end))]
 }
 export const HILL_GLSL = `
 float hash1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
@@ -225,19 +333,27 @@ float crowns(float x) {
   }
   return top;
 }
+const vec2 VALLEY[4] = vec2[4](${HILLS.map((h) => `vec2(${h.valley[0].toFixed(3)}, ${h.valley[1].toFixed(3)})`).join(', ')});
 float ridge(int k, float az) {
   float x = az * uHill[k].z * 4. + uSeed * 13.7 + float(k) * 31.;
-  float n = vnoise(x) * 0.6 + vnoise(x * 2.1) * 0.28 + vnoise(x * 4.3) * 0.12 + (vnoise(x * 9.7) - .5) * .07 + (vnoise(x * 21.1) - .5) * .03;
+  float fine = uCrown[k] > 0. ? 0. : (vnoise(x * 9.7) - .5) * .07 + (vnoise(x * 21.1) - .5) * .03;
+  float n = vnoise(x) * 0.6 + vnoise(x * 2.1) * 0.28 + vnoise(x * 4.3) * 0.12 + fine;
   float t = uCrown[k] > 0. ? uCrown[k] * crowns(az / degrees(${CROWN_M}e-3 / uHillD[k]) + uSeed * 7.3 + float(k) * 11.) : 0.;
-  return uHill[k].x + uHill[k].y * n + t;
+  float v = exp(-pow((az - ${VALLEY_AZ.toFixed(1)}) / ${VALLEY_W.toFixed(1)}, 2.));
+  return uHill[k].x + (VALLEY[k].x - uHill[k].x) * v + uHill[k].y * (1. + (VALLEY[k].y - 1.) * v) * n + t;
+}
+float slopeDist(float d, float r, float el) {
+  float tr = tan(radians(r)), te = tan(radians(min(el, r)));
+  float g = max(${SLOPE_G.toFixed(3)}, tr + .1);
+  return min(d, max(d * ${SLOPE_MIN.toFixed(3)}, d * (g - tr) / (g - te)));
 }`
 
 /** The Sun's real angular radius, degrees (0.533° across). */
 export const SUN_R = 0.2666
 /** Solid angle of the Sun's disc, steradians. */
 export const SUN_OMEGA = 2 * Math.PI * (1 - Math.cos((SUN_R * Math.PI) / 180))
-/** Limb darkening (linear law, approximate): the disc's edge is dimmer, more so at short wavelengths. */
-export const LIMB_U: readonly number[] = WL.map((l) => 0.85 - 0.0016 * (l - 400))
+/** Limb darkening (linear law): the disc's edge is dimmer, more so at short wavelengths; coefficients from the measured solar values (Hestroffer and Magnan 1998: 0.81, 0.60, 0.48 at 400, 560, 700 nm). */
+export const LIMB_U: readonly number[] = WL.map((l) => (l <= 560 ? 0.81 - (0.21 * (l - 400)) / 160 : 0.6 - (0.12 * (l - 560)) / 140))
 /** Brightness across the disc at r (0 centre, 1 edge) for wavelength index k, averaging 1 over the disc. */
 export function limb(r: number, k: number): number {
   const u = LIMB_U[k]!, mu = Math.sqrt(Math.max(0, 1 - r * r))
@@ -253,6 +369,26 @@ export function glareSpread(thetaDeg: number): number {
   return 10 / t ** 3 + (5 / t ** 2 + 0.05 / t) * 1.0256 + 0.00125
 }
 export const GLARE = 0.03
+
+/**
+ * Atmospheric refraction (Bennett 1982), arcminutes, at apparent elevation h degrees: near the horizon the air bends
+ * the light from the Sun's lower edge up more than from its upper edge.
+ */
+export const refraction = (h: number) => 1 / Math.tan(((h + 7.31 / (h + 4.4)) * Math.PI) / 180)
+/** How much refraction flattens the Sun's disc at apparent elevation h (vertical over horizontal size): about 0.8 on the horizon, 1 high up. */
+export function refractionSquash(h: number): number {
+  const e = Math.max(0, h)
+  return 1 + (refraction(e + 0.05) - refraction(e)) / 0.05 / 60
+}
+/**
+ * How white the Sun's own light looks at its brightest (0 to 1): its brightness against the Sun high in clean air.
+ * A bright sun blinds the eye and a camera alike, so it shows white; dimmed and reddened low in the air, it shows its
+ * colour. A display choice, like the tone map: the light itself is computed.
+ */
+export function sunWhite(sunG: readonly number[]): number {
+  return Math.min(1, Math.pow(toXyz16(sunG)[1] / SUN_REF_Y, 0.8))
+}
+const SUN_REF_Y = (() => { const s = sunAtGround([0, Math.sin(Math.PI / 4), Math.cos(Math.PI / 4)], AIR).spectrum; return toXyz16(s)[1] * 0.85 })()
 
 /** Radiance of a hill surface at distance d seen along direction dir: sky light plus sunlight on leaves, then the air in between. */
 export function hillLight(dir: V3, s: V3, air: Air, d: number, sunG: number[], skyE: number[], ms: readonly number[] | null = null): number[] {
@@ -278,7 +414,7 @@ export function birdLight(dir: V3, s: V3, air: Air, d: number, r: number, sunG: 
  * a hundredth of noon the eye adapts by `adapt`; deeper into twilight it adapts less and less (to 0.5 at about
  * 1/30,000 of noon), so night gets dark instead of a faint glow being stretched to white.
  */
-export function exposureFor(y: number, noonY: number, key = 0.2, adapt = 0.82): number {
+export function exposureFor(y: number, noonY: number, key = 0.24, adapt = 0.82): number {
   const yy = Math.max(y, 1e-12)
   const r = Math.log10(yy / noonY)
   const x = Math.min(1, Math.max(0, (r + 4.5) / 2.5))
@@ -286,16 +422,79 @@ export function exposureFor(y: number, noonY: number, key = 0.2, adapt = 0.82): 
   return key / (Math.pow(yy, a) * Math.pow(noonY, 1 - a))
 }
 
-/** Scene XYZ to display linear RGB (tone mapped), through a given XYZ→RGB matrix. */
-export function display(xyz: V3, exposure: number, fromXyz: readonly (readonly number[])[]): V3 {
-  const x = xyz.map((v) => v * exposure) as V3
-  const lin: V3 = [
-    fromXyz[0]![0]! * x[0] + fromXyz[0]![1]! * x[1] + fromXyz[0]![2]! * x[2],
-    fromXyz[1]![0]! * x[0] + fromXyz[1]![1]! * x[1] + fromXyz[1]![2]! * x[2],
-    fromXyz[2]![0]! * x[0] + fromXyz[2]![1]! * x[1] + fromXyz[2]![2]! * x[2],
-  ]
-  return pbrNeutral([Math.max(0, lin[0]), Math.max(0, lin[1]), Math.max(0, lin[2])])
+type M3 = readonly (readonly number[])[]
+const mul3 = (m: M3, v: readonly number[]): V3 => [
+  m[0]![0]! * v[0]! + m[0]![1]! * v[1]! + m[0]![2]! * v[2]!,
+  m[1]![0]! * v[0]! + m[1]![1]! * v[1]! + m[1]![2]! * v[2]!,
+  m[2]![0]! * v[0]! + m[2]![1]! * v[1]! + m[2]![2]! * v[2]!,
+]
+// OKLab (Ottosson 2020) from and to XYZ (D65), for gamut mapping.
+const OK_M1: M3 = [[0.8189330101, 0.3618667424, -0.1288597137], [0.0329845436, 0.9293118715, 0.0361456387], [0.0482003018, 0.2643662691, 0.633851707]]
+const OK_M2: M3 = [[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099], [0.0259040371, 0.7827717662, -0.808675766]]
+const OK_M1I: M3 = [[1.2270138511, -0.5577999807, 0.281256149], [-0.0405801784, 1.1122568696, -0.0716766787], [-0.0763812845, -0.4214819784, 1.5861632204]]
+const OK_M2I: M3 = [[1, 0.3963377774, 0.2158037573], [1, -0.1055613458, -0.0638541728], [1, -0.0894841775, -1.291485548]]
+/**
+ * XYZ to display linear RGB, with colours outside the display's gamut (a channel below 0, as for a deep sunset orange)
+ * brought inside by lowering their chroma at the same OKLab lightness and hue, instead of clipping the channel (which
+ * shifts the hue). GLSL twin: gamut() in the shader.
+ */
+export function toDisplayGamut(xyz: readonly number[], fromXyz: M3): V3 {
+  const rgb = mul3(fromXyz, xyz)
+  if (Math.min(rgb[0], rgb[1], rgb[2]) >= 0) return rgb
+  const lab = mul3(OK_M2, mul3(OK_M1, xyz).map(Math.cbrt))
+  if (lab[0] <= 0) return [0, 0, 0]
+  const at = (t: number) => mul3(fromXyz, mul3(OK_M1I, mul3(OK_M2I, [lab[0], lab[1] * t, lab[2] * t]).map((v) => v * v * v)))
+  let lo = 0, hi = 1
+  for (let i = 0; i < 12; i++) { const t = (lo + hi) / 2, c = at(t); if (Math.min(c[0], c[1], c[2]) >= 0) lo = t; else hi = t }
+  const c = at(lo)
+  return [Math.max(0, c[0]), Math.max(0, c[1]), Math.max(0, c[2])]
 }
+/**
+ * Khronos PBR Neutral (adapted from github.com/KhronosGroup/ToneMapping, Apache 2.0), as in nature/spectral.ts but with
+ * less desaturation (0.05, not 0.15): the sky's bright parts near the sun and the horizon keep more of their colour.
+ */
+export function skyTone(c: V3): V3 {
+  const startCompression = 0.8 - 0.04, desaturation = SKY_DESATURATION
+  const x = Math.min(c[0], c[1], c[2])
+  const offset = x < 0.08 ? x - 6.25 * x * x : 0.04
+  let r = c[0] - offset, g = c[1] - offset, b = c[2] - offset
+  const peak = Math.max(r, g, b)
+  if (peak < startCompression) return [r, g, b]
+  const d = 1 - startCompression
+  const newPeak = 1 - (d * d) / (peak + d - startCompression)
+  r *= newPeak / peak; g *= newPeak / peak; b *= newPeak / peak
+  const f = 1 - 1 / (desaturation * (peak - newPeak) + 1)
+  return [r + (newPeak - r) * f, g + (newPeak - g) * f, b + (newPeak - b) * f]
+}
+export const SKY_DESATURATION = 0.05
+/**
+ * The Sun's own light (its disc and the glare around it), display linear RGB in, 0 to 1 out. It is far brighter than
+ * the screen, so its brightness is compressed (logarithmically above 1, keeping its hue), then each channel saturates
+ * as on film or in the eye: red first, so an orange sun shows yellow at its core and a white sun white, never pink.
+ * `white` (sunWhite) sets how hard the compressed light is pushed: a high sun's disc and glare are white, a low,
+ * dimmed sun's disc yellow-orange in an orange glow. Faint glare adds as light.
+ */
+export function sunTone(lin: V3, white: number): V3 {
+  const m = Math.max(lin[0], lin[1], lin[2])
+  if (m <= 0) return [0, 0, 0]
+  const x = m < 1 ? m : 1 + (0.4 + 2.6 * white) * Math.log10(m)
+  return lin.map((v) => 1 - Math.exp(-(Math.max(0, v) / m) * x)) as V3
+}
+/** Scene XYZ (sky, hills, birds) to display linear RGB (tone mapped), through a given XYZ→RGB matrix. */
+export function display(xyz: V3, exposure: number, fromXyz: M3): V3 {
+  return skyTone(toDisplayGamut(xyz.map((v) => v * exposure), fromXyz))
+}
+/**
+ * One pixel of the sky picture: the sky (or hill) light tone mapped, and the Sun's own light over it, its hue kept,
+ * joined as light on film is (screen: neither can push the other past white). The CPU twin of the shader's last step.
+ */
+export function pixel(skyXyz: V3, sunXyz: V3, exposure: number, fromXyz: M3, white: number): V3 {
+  const a = display(skyXyz, exposure, fromXyz)
+  const s = sunTone(toDisplayGamut(sunXyz.map((v) => v * exposure), fromXyz), white)
+  return [1 - (1 - a[0]) * (1 - s[0]), 1 - (1 - a[1]) * (1 - s[1]), 1 - (1 - a[2]) * (1 - s[2])]
+}
+/** The Sun's disc at (dx, dy) degrees from its centre (dy up), flattened by refraction: 0 at the centre, 1 at the edge, more outside. */
+export const discR = (dx: number, dy: number, squash: number) => Math.hypot(dx, dy / squash) / SUN_R
 
 /** The fragment shader: the same light, per pixel. */
 export function skyShader(): string {
@@ -307,6 +506,8 @@ in vec2 vUv;
 out vec4 outColor;
 uniform vec3 uSun;       // direction to the sun
 uniform float uMie, uG, uOzone, uExposure, uSeed, uMist, uSunVis, uGlare;
+uniform float uSquash;   // refraction: the disc's height over its width
+uniform float uSunWhite; // how white the Sun's brightest light looks (sunWhite)
 uniform mat3 uFromXyz;   // XYZ (D65) to display linear RGB
 uniform vec3 uHill[4];   // base, amplitude, frequency (degrees)
 uniform float uHillD[4]; // distance, km
@@ -393,17 +594,67 @@ float vnoise2(vec2 p) {
   float c = dot(grad2(i + vec2(0, 1)), f - vec2(0, 1)), e = dot(grad2(i + vec2(1, 1)), f - vec2(1, 1));
   return clamp(.5 + .75 * mix(mix(a, b, u.x), mix(c, e, u.x), u.y), 0., 1.);
 }
-// The land under a ridge: slopes that face the sun are lighter, and woods make a fine grain. Features keep their size
-// in metres, so they shrink with distance and fade out before they are smaller than a pixel. Averages about 1.
-float terrain(int k, float az, float el, float pxDeg) {
+vec2 hash22(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+const float CROWN_LIT[54] = float[54](${CROWN_LIT.map((v) => v.toFixed(4)).join(',')});
+float crownLit(vec3 sun) {
+  float fi = clamp((sun.z + 1.) * 4., 0., 8.), fj = clamp(sun.y * 5., 0., 5.);
+  int i = min(7, int(fi)), j = min(4, int(fj));
+  float u = fi - float(i), v = fj - float(j);
+  return mix(mix(CROWN_LIT[j * 9 + i], CROWN_LIT[j * 9 + i + 1], u), mix(CROWN_LIT[j * 9 + 9 + i], CROWN_LIT[j * 9 + 10 + i], u), v);
+}
+// Twin of crownCover() and crownTex(): the two nearest crowns over the point (each row laid out across at its own
+// distance, so the crowns stay round), the front one over the one behind. lc: the point relative to its crown.
+vec2 crownTex(float a, float qy, float kc, vec2 seed, vec3 sun, out vec2 lc) {
+  float ny = floor(qy), fy = qy - ny, y0 = 9., y1 = 9., d0 = 2., d1 = 2.;
+  vec2 u0 = vec2(0), u1 = vec2(0);
+  lc = vec2(0);
+  for (int j = -1; j <= 1; j++) {
+    float row = ny + float(j), px = a * exp((row + .5) / kc) / ${CROWN_M.toFixed(1)}e-3 + hash22(vec2(row, -7.)).x, nx = floor(px), fx = px - nx;
+    for (int i = -1; i <= 1; i++) {
+      vec2 h = hash22(vec2(nx + float(i), row) + seed), o = vec2(float(i), float(j)) + .15 + .7 * h - vec2(fx, fy);
+      float r = .55 + .2 * fract(h.x * 7.13 + h.y * 3.71), dr = length(o) / r;
+      if (dr >= 1.) continue;
+      if (o.y < y0) { y1 = y0; d1 = d0; u1 = u0; y0 = o.y; d0 = dr; u0 = -o / r; lc = h * 17. - o; }
+      else if (o.y < y1) { y1 = o.y; d1 = dr; u1 = -o / r; }
+    }
+  }
+  float c0 = 1. - smoothstep(.8, 1., d0), c1 = (1. - smoothstep(.8, 1., d1)) * (1. - c0);
+  vec3 n0 = vec3(u0, sqrt(max(0., 1. - dot(u0, u0)))), n1 = vec3(u1, sqrt(max(0., 1. - dot(u1, u1))));
+  float lit = c0 * max(0., dot(n0, sun)) + c1 * max(0., dot(n1, sun));
+  float top = (c0 * (1. + u0.y) + c1 * (1. + u1.y)) * .5, gap = 1. - c0 - c1;
+  float mm = ${CROWN_MEAN.mask.toFixed(3)}, sky = ${CROWN_MEAN.sky.toFixed(4)}, bo = ${CROWN_MEAN.bounce.toFixed(3)}, gs = ${CROWN_MEAN.gapSky.toFixed(3)};
+  float e = crownLit(sun), w = smoothstep(.02, .12, e), open = 1. + bo * (1. - mm);
+  float front = (lit + bo * e * gap) / max(e * open, 1e-4), back = (top + bo * sky * gap) / (sky * open);
+  return vec2(mix(back, front, w), (top + gs * gap) / (sky + gs * (1. - mm)));
+}
+// The land under a ridge, as factors on the direct and the sky light (each averaging about 1). Far ridges: slopes that
+// face the sun are lighter, and woods make a fine grain. Near ridges (with trees): tree crowns, each about CROWN_M
+// across wherever it stands, so they grow toward the bottom of the screen as the slope comes nearer (x km away).
+// Features keep their size in metres and fade out before they are smaller than a pixel or two.
+vec2 terrain(int k, float az, float el, float pxDeg, float x, float rk) {
   float d = uHillD[k];
   vec2 p = vec2(az, el * 1.6) * d / 9. + vec2(uSeed * 3.1 + float(k) * 17.);
   float big = vnoise2(p) * .6 + vnoise2(p * 2.3) * .4;
   float dx = (vnoise2(p + vec2(.15, 0)) - vnoise2(p - vec2(.15, 0))) / .3;
-  float side = clamp(clamp((degrees(atan(uSun.x, uSun.z)) - az) / 6., -1., 1.) * dx * .55, -.35, .35) * smoothstep(-2., 6., degrees(asin(uSun.y)));
+  float sunAz = degrees(atan(uSun.x, uSun.z));
+  float side = clamp(clamp((sunAz - az) / 6., -1., 1.) * dx * .55, -.35, .35) * smoothstep(-2., 6., degrees(asin(uSun.y)));
   float fineF = d / .9, fade = clamp(1. - fineF * pxDeg * 1.5, 0., 1.);
   float fine = (vnoise2(vec2(az, el * 1.3) * fineF + float(k) * 5.) - .5) * fade;
-  return 1. + (big - .5) * .45 + side + fine * .5;
+  float tex = 1. + (big - .5) * .45 + side + fine * .5;
+  vec2 far = vec2(tex, .75 + .25 * tex);
+  if (uCrown[k] <= 0.) return far;
+  // Crowns: across, the lateral distance in crown widths; down the slope, a coordinate whose step is one crown's
+  // angular height at every distance (the slope's distance x = K / (g − tan el), so ln x does it).
+  float C = ${CROWN_M.toFixed(1)}e-3, crownPx = degrees(C / x) / pxDeg;
+  float cf = smoothstep(1.5, 4., crownPx);
+  if (cf <= 0.) return far;
+  float tr = tan(radians(rk)), K = d * (max(${SLOPE_G.toFixed(3)}, tr + .1) - tr);
+  float ra = radians(sunAz - az), ce = sqrt(max(0., 1. - uSun.y * uSun.y));
+  vec2 lc;
+  vec2 c = crownTex(radians(az), K * log(x) / C, K / C, vec2(uSeed * 7.1 + float(k) * 13.), vec3(sin(ra) * ce, uSun.y, -cos(ra) * ce), lc);
+  // Leaves within each crown: a fine, sharp stipple once the crowns are big enough to hold it.
+  float st = 1. + (vnoise2(lc * 4.7) - .5) * .7 * smoothstep(2.5, 6., crownPx / 4.7 * 1.6);
+  return mix(far, c * st, cf);
 }
 vec3 toXyz(float L[16]) { vec3 x = vec3(0); for (int k = 0; k < 16; k++) x += L[k] * vec3(WX[k], WY[k], WZ[k]); return x; }
 void main() {
@@ -420,25 +671,36 @@ void main() {
   float L[16]; float T[16];
   for (int k = 3; k >= 0; k--) {
     if (rest < .002) break;
-    float cov = clamp((ridge(k, az) - el) / pxDeg + .5, 0., 1.);
+    float rk = ridge(k, az);
+    float cov = clamp((rk - el) / pxDeg + .5, 0., 1.);
     if (cov <= 0.) continue;
-    light(d, uHillD[k], L, T);
-    float tex = terrain(k, az, el, pxDeg);
-    for (int i = 0; i < 16; i++) L[i] += T[i] * (LEAF[i] / PI) * (uSunG[i] * cosS * tex + uSkyE[i] * (.75 + .25 * tex));
+    float x = slopeDist(uHillD[k], rk, el);
+    light(d, x, L, T);
+    vec2 tex = terrain(k, az, el, pxDeg, x, rk);
+    // On a crest against the sun, light shining through the leaves at the very edge makes a thin bright rim (drawn,
+    // a stand-in for the leaves' forward scattering; too thin to change the palette).
+    float rim = uCrown[k] > 0. ? (1. - smoothstep(0., 2.2 * pxDeg, rk - el)) * exp(-degrees(acos(clamp(dot(d, uSun), -1., 1.))) / 9.) * uSunVis * .6 : 0.;
+    for (int i = 0; i < 16; i++) L[i] += T[i] * (LEAF[i] / PI) * (uSunG[i] * (cosS * tex.x + rim) + uSkyE[i] * tex.y);
     xyz += rest * cov * toXyz(L);
     rest *= 1. - cov;
   }
   float sunA = degrees(acos(clamp(dot(d, uSun), -1., 1.)));
+  vec3 sunX = vec3(0);
   if (rest > .002) {
     light(d, 1e9, L, T);
-    // The Sun's disc at its real size, darker toward its edge (limb darkening), with an anti-aliased rim.
-    float edge = clamp((SUN_R - sunA) / pxDeg + .5, 0., 1.);
-    if (edge > 0.) {
-      float r = min(sunA / SUN_R, 1.);
-      float mu = sqrt(max(0., 1. - r * r));
-      for (int i = 0; i < 16; i++) L[i] += edge * uSunG[i] / SUN_OMEGA * (1. - LIMB_U[i] * (1. - mu)) / (1. - LIMB_U[i] / 3.);
-    }
     xyz += rest * toXyz(L);
+    // The Sun's disc at its real size, flattened by refraction near the horizon, darker and redder toward its edge
+    // (limb darkening), with an anti-aliased rim.
+    if (sunA < 2.) {
+      vec3 e = normalize(vec3(uSun.z, 0., -uSun.x)), u = cross(uSun, e);
+      float rd = degrees(length(vec2(dot(d, e), dot(d, u) / uSquash)));
+      float edge = clamp((SUN_R - rd) / pxDeg + .5, 0., 1.);
+      if (edge > 0.) {
+        float r = min(rd / SUN_R, 1.), mu = sqrt(max(0., 1. - r * r));
+        for (int i = 0; i < 16; i++) L[i] = uSunG[i] / SUN_OMEGA * (1. - LIMB_U[i] * (1. - mu)) / (1. - LIMB_U[i] / 3.);
+        sunX += rest * edge * toXyz(L);
+      }
+    }
   }
   // Glare: light from the visible part of the Sun spread by the lens over everything near it, hills included.
   if (uSunVis > 0.) {
@@ -446,19 +708,23 @@ void main() {
     float gs = (10. / (t * t * t) + (5. / (t * t) + .05 / t) * 1.0256 + .00125) * uGlare * uSunVis;
     vec3 gx = vec3(0);
     for (int i = 0; i < 16; i++) gx += uSunG[i] * vec3(WX[i], WY[i], WZ[i]);
-    xyz += gs * gx;
+    sunX += gs * gx;
   }
-  vec3 lin = max(uFromXyz * (xyz * uExposure), 0.);
-  vec3 c = pbrNeutral(lin);
+  // The sky tone mapped, then the Sun's own light over it with its hue kept (twin of pixel()).
+  vec3 c = skyTone(gamut(xyz * uExposure));
+  vec3 sc = sunTone(gamut(sunX * uExposure), uSunWhite);
+  c = 1. - (1. - c) * (1. - sc);
   c = mix(12.92 * c, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c));
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
   outColor = vec4(c + (n - .5) / 255., 1);
 }`
 }
+const m3 = (m: M3) => m.map((r) => `vec3(${r.map((v) => v.toFixed(10)).join(', ')})`)
+const okRows = (name: string, m: M3) => m3(m).map((r, i) => `const vec3 ${name}${i} = ${r};`).join('\n')
 const PBR_GLSL = `
-vec3 pbrNeutral(vec3 color) {
+vec3 skyTone(vec3 color) {
   const float startCompression = 0.8 - 0.04;
-  const float desaturation = 0.15;
+  const float desaturation = ${SKY_DESATURATION.toFixed(3)};
   float x = min(color.r, min(color.g, color.b));
   float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
   color -= offset;
@@ -469,4 +735,32 @@ vec3 pbrNeutral(vec3 color) {
   color *= newPeak / peak;
   float g = 1. - 1. / (desaturation * (peak - newPeak) + 1.);
   return mix(color, newPeak * vec3(1, 1, 1), g);
+}
+${okRows('OKA', OK_M1)}
+${okRows('OKB', OK_M2)}
+${okRows('OKAI', OK_M1I)}
+${okRows('OKBI', OK_M2I)}
+vec3 rows(vec3 a, vec3 b, vec3 c, vec3 v) { return vec3(dot(a, v), dot(b, v), dot(c, v)); }
+vec3 okToRgb(vec3 lab) { vec3 l = rows(OKBI0, OKBI1, OKBI2, lab); return uFromXyz * rows(OKAI0, OKAI1, OKAI2, l * l * l); }
+// Twin of toDisplayGamut(): out-of-gamut colours lose chroma at the same OKLab lightness and hue.
+vec3 gamut(vec3 xyz) {
+  vec3 rgb = uFromXyz * xyz;
+  if (min(rgb.r, min(rgb.g, rgb.b)) >= 0.) return rgb;
+  vec3 lms = rows(OKA0, OKA1, OKA2, xyz);
+  vec3 lab = rows(OKB0, OKB1, OKB2, sign(lms) * pow(abs(lms), vec3(1. / 3.)));
+  if (lab.x <= 0.) return vec3(0);
+  float lo = 0., hi = 1.;
+  for (int i = 0; i < 12; i++) {
+    float t = (lo + hi) * .5;
+    vec3 c = okToRgb(vec3(lab.x, lab.yz * t));
+    if (min(c.r, min(c.g, c.b)) >= 0.) lo = t; else hi = t;
+  }
+  return max(okToRgb(vec3(lab.x, lab.yz * lo)), 0.);
+}
+// Twin of sunTone().
+vec3 sunTone(vec3 lin, float white) {
+  float m = max(lin.r, max(lin.g, lin.b));
+  if (m <= 0.) return vec3(0);
+  float x = m < 1. ? m : 1. + (.4 + 2.6 * white) * log2(m) * .30103;
+  return 1. - exp(-max(lin, 0.) / m * x);
 }`

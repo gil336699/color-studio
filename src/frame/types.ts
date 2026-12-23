@@ -2,6 +2,7 @@
 // season, the temperature) drawn full screen; it hands the frame a palette (colours with shares) whenever the knob moves.
 // Sources are plain TypeScript that draw into the element they are given, like the modes, so other apps can host them.
 import type { Oklch } from '../engine'
+import type { Place } from '../nature/place'
 
 /** A palette as sources and variations see it: colours and each colour's share of the picture (adding up to 1). */
 export interface Pal { readonly colors: readonly Oklch[]; readonly shares: readonly number[] }
@@ -24,17 +25,24 @@ export interface Source {
   renew?(): void
   /** Hold at (x, y), in window pixels: the picture and sentence that explain what is there. */
   why(x: number, y: number): Why | null
+  /** Where the keyboard's "why" (Enter, H) opens, when that isn't the knob (Picture's knob is the animal walk). */
+  whyAt?(): [number, number]
+  /** + and − on the keyboard: a scene with a size (Picture) shrinks or grows it; 0 puts it back. */
+  zoom?(dir: -1 | 0 | 1): void
   /** A natural gradient from this scene (top to bottom), if it has one. */
   gradient(): Oklch[] | null
   /** "Say what you want": set the scene for a word (dusk, autumn, candle); returns a line to show, or null. */
   tune?(word: string): string | null
+  /** Now: set the scene for this time and place (the real Sun, the season where you are), with the weather's air if
+   *  asked for. Returns the line to show. */
+  now?(t: Date, place: Place, air?: { mie: number; mist: number } | null): string
   /** The knobs now. */
   scene?(): Scene
   /** Put the knobs back (Undo, a reload) without handing the frame a new palette. */
   restore?(scene: Scene): void
   /** The one knob, for the keyboard and screen readers: its name, value, range, the value in words, and where it is on
    *  screen (so "why" can open there). A source with no knob (Picture) leaves this out. */
-  knob?(): Knob
+  knob?(): Knob | null
   /** Turn the knob one step with the keyboard (big: Shift held). Steps in a row become one undo step. */
   step?(dir: -1 | 1, big: boolean): void
   /** Draw the picture now, in the caller's task (a WebGL canvas can only be copied before the browser clears it). */
@@ -44,7 +52,7 @@ export interface Source {
   destroy?(): void
 }
 
-export interface Knob { readonly label: string; readonly value: number; readonly min: number; readonly max: number; readonly text: string; readonly at: readonly [number, number] }
+export interface Knob { readonly label: string; readonly value: number; readonly min: number; readonly max: number; readonly text: string; readonly at: readonly [number, number]; /** What a screen reader says, if more than the text. */ readonly spoken?: string }
 
 export interface Frame {
   /** A new palette from the scene. `quiet` while a knob is still moving: the whole drag becomes one undo step. */
@@ -60,4 +68,6 @@ export interface Frame {
   readonly reduced: boolean
   /** True from the moment a hold opens its bubble until the finger lifts: letting go then must not act. */
   readonly holding: boolean
+  /** The person did something a tip teaches ('walk', 'shrink'), so that tip can go. */
+  did?(what: string): void
 }

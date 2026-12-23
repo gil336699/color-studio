@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest'
+import { PATH, GROUND, sForGround, cutsFor, bandShares, animalFor, animalOf, between, blendAt, hexOklab } from './coat-path'
+import { splitWhisper } from '../lib/tips'
+
+describe('the path of animals', () => {
+  it('leaves less ground at every step, so one slider is the animal, the chemistry and the shares at once', () => {
+    for (let i = 1; i < GROUND.length; i++) expect(GROUND[i]!).toBeLessThan(GROUND[i - 1]!)
+  })
+  it('each animal’s shares add up to 1, and its cuts rise', () => {
+    for (const a of PATH) {
+      expect(a.shares.reduce((x, y) => x + y, 0)).toBeCloseTo(1, 6)
+      expect(a.cuts[1]).toBeGreaterThan(a.cuts[0])
+    }
+  })
+  it('keeps every coat stable: mark size at most 1, so diffusion stays under a quarter per step', () => {
+    for (const a of PATH) {
+      const ds = Math.max(a.scale * a.scale, 0.5)
+      expect(0.2097 * ds).toBeLessThanOrEqual(0.25)
+    }
+  })
+  it('stretches only stripy coats, and within what still makes stripes', () => {
+    for (const a of PATH) expect(a.aniso).toBeGreaterThanOrEqual(0)
+    expect(PATH.find((a) => a.id === 'zebra')!.aniso).toBeGreaterThan(0)
+    expect(PATH.find((a) => a.id === 'mappa')!.aniso).toBe(0)
+  })
+  it('says what each animal is in one sentence a child can follow, with the grown-up fact behind Why?', () => {
+    for (const a of PATH) {
+      const [shown, rest] = splitWhisper(`${a.name}: ${a.kid}\n${a.adult}`)
+      expect(shown).toBe(`${a.name}: ${a.kid}`)
+      expect(rest).toBe(a.adult)
+      expect(a.kid.split(/\s+/).length).toBeLessThanOrEqual(24)
+    }
+  })
+  it('calls the patterns reaction–diffusion, not "Turing" (with Du/Dv = 2 they need a seed: Turing-like at best)', () => {
+    for (const a of PATH) expect(`${a.kid} ${a.adult}`).not.toMatch(/turing/i)
+  })
+})
+
+describe('sForGround', () => {
+  it('finds each animal from its own ground share', () => {
+    GROUND.forEach((g, k) => expect(sForGround(g)).toBeCloseTo(k, 6))
+  })
+  it('moves steadily between animals, and stops at the ends', () => {
+    let prev = -1
+    for (let g = 0.9; g >= 0.05; g -= 0.01) { const s = sForGround(g); expect(s).toBeGreaterThanOrEqual(prev); prev = s }
+    expect(sForGround(0.99)).toBe(0)
+    expect(sForGround(0.01)).toBe(PATH.length - 1)
+  })
+})
+
+describe('cutsFor', () => {
+  const ramp = Float32Array.from({ length: 1000 }, (_, i) => i / 1000)
+  it('cuts the coat so each colour covers exactly its share', () => {
+    const shares = [0.5, 0.2, 0.3]
+    const got = bandShares(ramp, cutsFor(ramp, shares))
+    got.forEach((g, i) => expect(g).toBeCloseTo(shares[i]!, 2))
+  })
+  it('never cuts inside the flat ground, where noise would turn into speckles', () => {
+    const flat = Float32Array.from({ length: 1000 }, (_, i) => (i < 800 ? 0.0001 * (i % 7) : 0.3))
+    const c = cutsFor(flat, [0.3, 0.7])
+    expect(c[0]).toBeGreaterThanOrEqual(0.012)
+  })
+  it('always rises, even where the coat has no spread', () => {
+    const same = new Float32Array(500).fill(0.25)
+    const c = cutsFor(same, [0.2, 0.2, 0.2, 0.4])
+    for (let i = 1; i < c.length; i++) expect(c[i]!).toBeGreaterThan(c[i - 1]!)
+  })
+  it('takes shares that do not add up to 1', () => {
+    const got = bandShares(ramp, cutsFor(ramp, [2, 1, 1]))
+    expect(got[0]).toBeCloseTo(0.5, 2)
+  })
+})
+
+describe('words and palettes', () => {
+  it('finds animals by name and by pattern', () => {
+    const id = (w: string) => PATH[animalFor(w)]?.id
+    expect(id('zebra')).toBe('zebra')
+    expect(id('Stripes!')).toBe('zebra')
+    expect(id('bee frog')).toBe('leucomelas')
+    expect(id('sea bunny')).toBe('bunny')
+    expect(id('giraffe')).toBe('giraffe')
+    expect(id('maze')).toBe('mappa')
+    expect(id('spots')).toBe('azureus')
+    expect(id('poison dart frog')).toBe('azureus')
+    expect(id('tiger')).toBe('zebra')
+    expect(animalFor('blueberry')).toBe(-1)
+  })
+  it('knows an animal’s own palette, in order', () => {
+    PATH.forEach((a, k) => expect(animalOf([...a.colours])).toBe(k))
+    expect(animalOf([...PATH[0]!.colours].reverse())).toBe(-1)
+  })
+  it('between animals: each holds its own colours round its stop, and shares still add up to 1', () => {
+    expect(blendAt(3)).toBe(0)
+    expect(blendAt(3.2)).toBe(0)
+    expect(blendAt(3.9)).toBe(1)
+    const at = between(4)
+    expect(at.colours[0]![0]).toBeCloseTo(hexOklab(PATH[4]!.colours[0])[0], 6)
+    for (const sp of [0, 0.5, 2.3, 7.7, 8]) expect(between(sp).shares.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6)
+  })
+})

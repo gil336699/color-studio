@@ -129,11 +129,12 @@ function fan(f: Fan, rand: () => number): LeafForm {
   const ph = rand() * 6
   const radius = (th: number) => 1 - f.notch * Math.exp(-((th / 0.06) ** 2)) + 0.022 * Math.sin(th * 21 + ph) + 0.012 * Math.sin(th * 47 + ph * 2)
   const outline: Pt[] = [[0, 0]]
-  // A narrow wedge from the petiole, then the wavy outer edge.
-  outline.push([0.32 * Math.cos(f.spread * 0.92), -0.32 * Math.sin(f.spread * 0.92)])
+  // The sides run out from the petiole as concave curves (narrow at the stalk, opening wide), then the wavy outer edge.
+  const side = (sg: number) => Array.from({ length: 12 }, (_, i): Pt => { const t = (i + 1) / 13, th = sg * f.spread * t ** 0.2, r = t * radius(sg * f.spread); return [r * Math.cos(th), r * Math.sin(th)] })
+  outline.push(...side(-1))
   const N = 140
   for (let i = 0; i <= N; i++) { const th = -f.spread + (i / N) * 2 * f.spread; const r = radius(th); outline.push([r * Math.cos(th), r * Math.sin(th)]) }
-  outline.push([0.32 * Math.cos(f.spread * 0.92), 0.32 * Math.sin(f.spread * 0.92)])
+  outline.push(...side(1).reverse())
   const veins: Vein[] = []
   for (let i = 0; i < f.veins; i++) {
     const th = -f.spread * 0.97 + (i / (f.veins - 1)) * 2 * f.spread * 0.97

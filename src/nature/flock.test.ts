@@ -50,7 +50,7 @@ describe('flock', () => {
     // nbr is filled from the positions at the start of the step: freeze those, then step once more.
     const before = Float32Array.from(f.pos)
     f.step(1 / 30)
-    for (const i of [0, 17, 299, f.n - 1]) {
+    for (let i = 0; i < f.n; i++) {
       const got = Array.from(f.nbr.subarray(i * NEIGHBOURS, (i + 1) * NEIGHBOURS))
       const d = (j: number) => Math.hypot(before[j * 3]! - before[i * 3]!, before[j * 3 + 1]! - before[i * 3 + 1]!, before[j * 3 + 2]! - before[i * 3 + 2]!)
       const want = Array.from({ length: f.n }, (_, j) => j).filter((j) => j !== i).sort((a, b) => d(a) - d(b)).slice(0, NEIGHBOURS)
@@ -81,5 +81,21 @@ describe('flock', () => {
     const dir: V3 = [c[0] / r, c[1] / r, c[2] / r]
     for (let t = 0; t < 30; t++) { a.step(1 / 30, { dir, reach: 0.12 }); b.step(1 / 30) }
     expect(angleFrom(a, dir)).toBeGreaterThan(angleFrom(b, dir) * 1.2)
+  })
+  it('the grid search stays exact when birds are far apart (a few gulls, a flock spread wide)', () => {
+    for (const seed of [1, 2, 3]) {
+      const f = new Flock(seed)
+      f.set('murmuration', 0)
+      // Spread the flock over kilometres: the grid must grow its cells and still find the true nearest seven.
+      for (let i = 0; i < f.n; i++) { f.pos[i * 3] = (f.pos[i * 3]! - 100) * (i % 3 === 0 ? 40 : 1); f.pos[i * 3 + 1] = f.pos[i * 3 + 1]! * (i % 5 === 0 ? 30 : 1) }
+      const before = Float32Array.from(f.pos)
+      f.step(1 / 30)
+      for (let i = 0; i < f.n; i += 7) {
+        const got = Array.from(f.nbr.subarray(i * NEIGHBOURS, (i + 1) * NEIGHBOURS))
+        const d = (j: number) => Math.hypot(before[j * 3]! - before[i * 3]!, before[j * 3 + 1]! - before[i * 3 + 1]!, before[j * 3 + 2]! - before[i * 3 + 2]!)
+        const want = Array.from({ length: f.n }, (_, j) => j).filter((j) => j !== i).sort((a, b) => d(a) - d(b)).slice(0, NEIGHBOURS)
+        expect(got.map(d).sort((a, b) => a - b)).toEqual(want.map(d).sort((a, b) => a - b))
+      }
+    }
   })
 })

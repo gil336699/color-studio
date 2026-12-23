@@ -6,7 +6,9 @@ import { clamp, css } from '../modes/shared/kit'
 import { mainColours, type Frame, type Knob, type Source, type Why } from '../frame'
 import { LAMBDA, surfaceXyz, xyzToLab } from '../nature/spectral'
 import { spectrumSvg } from './chart'
-import { leafForm, ribbon, type Pt } from './leaf-shapes'
+import { FORMS, leafForm, ribbon, type Pt } from './leaf-shapes'
+import { leafSeason } from '../nature/sun-position'
+import type { Place } from '../nature/place'
 
 const g = (l: number, mu: number, s: number) => Math.exp(-0.5 * ((l - mu) / s) ** 2)
 /**
@@ -63,7 +65,7 @@ const PAPER: Oklch = oklabToOklch(rgbToOklab(parseHex(PAPER_HEX)!))
 export class LeafSource implements Source {
   readonly id = 'leaf'
   readonly name = 'Leaf'
-  readonly hint = matchMedia('(pointer: coarse)').matches ? 'Drag across the branch to turn the season. Tap New for another tree. Hold to see why.' : 'Drag across the branch to turn the season. Space: another tree. Hold to see why.'
+  readonly hint = matchMedia('(pointer: coarse)').matches ? 'Drag across the branch to turn the season. Tap New for another tree. Touch and hold to see why.' : 'Drag across the branch to turn the season. Space: another tree. Press and hold to see why.'
   private frame!: Frame
   private svg!: SVGSVGElement
   private season = 0.15
@@ -125,7 +127,10 @@ export class LeafSource implements Source {
     this.layout()
   }
 
-  show(on: boolean) { this.active = on; if (on) { this.layout(); this.recolour(true) } }
+  /** What the leaves were last laid out for: a switch back to Leaf skips the layout (13 ms) when nothing changed. */
+  private laidFor = ''
+  private layoutKey() { return `${this.sp}|${innerWidth}x${innerHeight}` }
+  show(on: boolean) { this.active = on; if (on) { if (this.laidFor !== this.layoutKey()) this.layout(); this.recolour(true) } }
   resize() { this.layout(); this.recolour(false) }
   knob(): Knob {
     const s = this.season
@@ -148,6 +153,7 @@ export class LeafSource implements Source {
 
   /** A branch with leaves along it; each leaf turns at its own pace (sun-side leaves first). */
   private layout() {
+    this.laidFor = this.layoutKey()
     const W = innerWidth, H = innerHeight
     const sp = SPECIES[this.sp]!
     const rand = mulberry(17 + this.sp * 101)
@@ -167,6 +173,20 @@ export class LeafSource implements Source {
     // The light comes from the upper left: shadows fall a little down and to the right.
     const off = Math.min(W, H) * 0.012
     const shadowOf = (d: string) => mk('path', { d, transform: `translate(${off * 0.6},${off})` }, shadows)
+    // Leaf on leaf: each leaf also casts a closer, sharper shadow on the leaves and the branch under it (they are
+    // near it, so the shadow is small and only a little soft). It lives in the leaf layer, just under its leaf, and is
+    // clipped to what lies below, so the paper keeps only its own soft shadow. Drawn once per layout.
+    const cast = mk('filter', { id: 'leaf-cast', x: '-10%', y: '-10%', width: '120%', height: '120%' }, defs)
+    mk('feGaussianBlur', { stdDeviation: Math.max(1.2, Math.min(W, H) * 0.0025) }, cast)
+    const boxes: { d: string; x0: number; y0: number; x1: number; y1: number }[] = []
+    // One path per clip, every outline wound the same way, so the clip is their union (a clip of many shapes or of
+    // <use> copies costs Chrome a mask on every repaint, which made the season drag stutter).
+    const wound = (q: readonly Pt[]) => {
+      let a = 0
+      for (let k = 0, j = q.length - 1; k < q.length; j = k++) a += (q[j]![0] - q[k]![0]) * (q[j]![1] + q[k]![1])
+      const r = a < 0 ? [...q].reverse() : q
+      return 'M' + r.map((v) => `${v[0].toFixed(1)},${v[1].toFixed(1)}`).join('L') + 'Z'
+    }
 
     // Branch: a gentle curve across the picture that tapers toward its tip.
     const y0 = H * 0.55
@@ -181,17 +201,36 @@ export class LeafSource implements Source {
     // A round branch: lit on top, darker underneath, with a little light bounced back from the paper at the bottom edge.
     for (const [o, dl, op] of [[0, 0.1, 1], [0.32, 0.04, 1], [0.7, -0.07, 1], [1, -0.03, 1]] as const) mk('stop', { offset: o, 'stop-color': css({ l: bark.l + dl, c: bark.c, h: bark.h }), 'stop-opacity': op }, grad)
     mk('path', { d: branchD, fill: 'url(#leaf-bark)' })
-    // Bark: fine dark lines along the branch, and pale lenticels.
-    const texture: string[] = [], dots: string[] = []
-    for (let i = 2; i < curve.length - 2; i++) {
-      const t = i / (curve.length - 1), w = thick * (1 - 0.7 * t)
-      const [x, y] = curve[i]!, [x2, y2] = curve[i + 1]!
-      const nx = -(y2 - y), ny = x2 - x, nl = Math.hypot(nx, ny) || 1
-      if (rand() < 0.7) { const o = (rand() - 0.5) * w * 0.7; const l = 0.4 + rand() * 0.8; texture.push(`M${(x + (nx / nl) * o).toFixed(1)},${(y + (ny / nl) * o).toFixed(1)}l${((x2 - x) * l).toFixed(1)},${((y2 - y) * l).toFixed(1)}`) }
-      if (rand() < 0.25) { const o = (rand() - 0.5) * w * 0.6; dots.push(`M${(x + (nx / nl) * o).toFixed(1)},${(y + (ny / nl) * o).toFixed(1)}h${(w * 0.12).toFixed(1)}`) }
+    const branchNums = (branchD.match(/-?\d*\.?\d+/g) ?? []).map(Number)
+    const branchClip = wound(Array.from({ length: branchNums.length >> 1 }, (_, k): Pt => [branchNums[2 * k]!, branchNums[2 * k + 1]!]))
+    // Bark: long, thin fissures that wander along the branch at different depths across its width (fainter toward the
+    // lit top and the edges, where the round branch turns away), and small pale lenticels across it.
+    const along = (i: number): [Pt, Pt, number] => {
+      const a = curve[Math.max(0, i - 1)]!, b = curve[Math.min(curve.length - 1, i + 1)]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+      return [curve[i]!, [-(b[1] - a[1]) / l, (b[0] - a[0]) / l], thick * (1 - 0.7 * (i / (curve.length - 1)))]
     }
-    mk('path', { d: texture.join(''), stroke: css({ l: bark.l - 0.1, c: bark.c, h: bark.h }), 'stroke-width': 0.8, opacity: 0.55, fill: 'none', 'stroke-linecap': 'round' })
-    mk('path', { d: dots.join(''), stroke: css({ l: bark.l + 0.16, c: bark.c * 0.5, h: bark.h }), 'stroke-width': Math.max(1, thick * 0.08), opacity: 0.5, fill: 'none', 'stroke-linecap': 'round' })
+    // The bark has its own random numbers; the leaves draw the same ones as before, so they stay where they were.
+    for (let i = 2; i < curve.length - 2; i++) { if (rand() < 0.7) { rand(); rand() } if (rand() < 0.25) rand() }
+    const brand = mulberry(911 + this.sp * 37)
+    const fissures: [string, number][] = [], dots: string[] = []
+    for (let f = 0; f < 26; f++) {
+      const i0 = 1 + Math.floor(brand() * (curve.length - 6)), n = 3 + Math.floor(brand() * 6), o = brand() - 0.5, ph = brand() * 6
+      const pts: string[] = []
+      for (let i = i0; i < Math.min(curve.length - 1, i0 + n); i++) {
+        const [q, nrm, w] = along(i), oo = (o + 0.06 * Math.sin(i * 1.7 + ph)) * w * 0.8
+        pts.push(`${(q[0] + nrm[0] * oo).toFixed(1)},${(q[1] + nrm[1] * oo).toFixed(1)}`)
+      }
+      if (pts.length > 1) fissures.push([`M${pts.join('L')}`, (0.35 + 0.45 * brand()) * (1 - Math.abs(o) * 1.2) * (o < 0 ? 0.7 : 1)])
+    }
+    for (let i = 2; i < curve.length - 2; i++) if (brand() < 0.22) {
+      const [q, nrm, w] = along(i), o = (brand() - 0.5) * w * 0.6, tx = nrm[1], ty = -nrm[0]
+      dots.push(`M${(q[0] + nrm[0] * o - nrm[0] * w * 0.04).toFixed(1)},${(q[1] + nrm[1] * o - nrm[1] * w * 0.04).toFixed(1)}l${(nrm[0] * w * 0.08 + tx * 0.3).toFixed(1)},${(nrm[1] * w * 0.08 + ty * 0.3).toFixed(1)}`)
+    }
+    const fissure = css({ l: bark.l - 0.13, c: bark.c, h: bark.h })
+    for (const [d, op] of fissures) mk('path', { d, stroke: fissure, 'stroke-width': Math.max(0.7, thick * 0.08), opacity: op.toFixed(2), fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
+    mk('path', { d: dots.join(''), stroke: css({ l: bark.l + 0.14, c: bark.c * 0.5, h: bark.h }), 'stroke-width': Math.max(1, thick * 0.09), opacity: 0.45, fill: 'none', 'stroke-linecap': 'round' })
+    const nodes: string[] = []
+    const nodePath = mk('path', { stroke: css({ l: bark.l - 0.05, c: bark.c, h: bark.h }), 'stroke-width': Math.max(1.5, thick * 0.2), 'stroke-linecap': 'round', fill: 'none' })
 
     this.leaves = []; this.stops = []; this.veins = []; this.petioles = []
     const n = sp.opposite ? 32 : 34
@@ -219,11 +258,31 @@ export class LeafSource implements Source {
       const mid: Pt = [(bx + base[0]) / 2 + Math.cos(ang + Math.PI / 2) * plen * 0.08, (by + base[1]) / 2 + Math.sin(ang + Math.PI / 2) * plen * 0.08]
       const petD = ribbon(dense([[bx, by], mid, base], 8), Math.max(1.6, len * 0.028), Math.max(1, len * 0.016))
       shadowOf(outlineD); shadowOf(petD)
+      // Its shadow on the leaves and branch already drawn under it: upper leaves (later, on top) stand a little higher.
+      const q = form.outline.map(T), lift = off * (0.35 + 0.3 * (i / n)), pad = lift * 1.6
+      const box = { d: wound(q), x0: Math.min(...q.map((v) => v[0])) - pad, y0: Math.min(...q.map((v) => v[1])) - pad, x1: Math.max(...q.map((v) => v[0])) + pad, y1: Math.max(...q.map((v) => v[1])) + pad }
+      const under = boxes.filter((b) => b.x0 < box.x1 && b.x1 > box.x0 && b.y0 < box.y1 && b.y1 > box.y0)
+      const clip = mk('clipPath', { id: `leaf-under-${i}` }, defs)
+      mk('path', { d: branchClip + under.map((b) => b.d).join('') }, clip)
+      const castG = mk('g', { 'clip-path': `url(#leaf-under-${i})` })
+      mk('path', { d: outlineD + petD, transform: `translate(${lift * 0.6},${lift})`, fill: 'rgb(36,26,16)', opacity: 0.3, filter: 'url(#leaf-cast)' }, castG)
+      boxes.push(box)
+      // A bud and a small swelling (node) where the petiole joins the branch.
+      nodes.push(`M${(bx + Math.cos(ang) * thick * 0.18).toFixed(1)},${(by + Math.sin(ang) * thick * 0.18).toFixed(1)}l${(Math.cos(ang + 0.5) * thick * 0.22).toFixed(1)},${(Math.sin(ang + 0.5) * thick * 0.22).toFixed(1)}`)
       this.petioles.push(mk('path', { d: petD }))
       // The fill: veins and the middle of the leaf lag, the margin and tip lead (chlorophyll goes from the edges first).
       const g = mk('radialGradient', { id: `leaf-${i}`, gradientUnits: 'userSpaceOnUse', cx: T([0.32, 0])[0], cy: T([0.32, 0])[1], r: len * 0.72 }, defs)
       this.stops.push([0, 0.45, 1].map((o) => mk('stop', { offset: o }, g)))
       mk('path', { d: outlineD, fill: `url(#leaf-${i})` })
+      if (FORMS[sp.name]?.kind === 'fan') {
+        // A ginkgo fan has no midrib to fold along: it is gently cupped, a little lighter near the stalk and toward the
+        // light, darker out at its rim.
+        const cup = mk('radialGradient', { id: `fold-${i}`, gradientUnits: 'userSpaceOnUse', cx: base[0], cy: base[1], r: len * 1.05 }, defs)
+        for (const [o, col, op] of [[0, '#fff', 0.12], [0.45, '#fff', 0.04], [0.75, '#000', 0], [1, '#000', 0.1]] as [number, string, number][]) mk('stop', { offset: o, 'stop-color': col, 'stop-opacity': op }, cup)
+        mk('path', { d: outlineD, fill: `url(#fold-${i})` })
+        this.veins.push(mk('path', { d: form.veins.map((v) => ribbon(v.pts.map(T), v.w0 * len, v.w1 * len)).join(''), opacity: 0.75 }))
+        continue
+      }
       // A soft fold along the midrib: the half facing the light is lighter, with a little sheen near the fold.
       const nx = -sn, ny = c, cx = T([0.45, 0])
       const fold = mk('linearGradient', { id: `fold-${i}`, gradientUnits: 'userSpaceOnUse', x1: cx[0] - nx * len * 0.4, y1: cx[1] - ny * len * 0.4, x2: cx[0] + nx * len * 0.4, y2: cx[1] + ny * len * 0.4 }, defs)
@@ -232,6 +291,7 @@ export class LeafSource implements Source {
       mk('path', { d: outlineD, fill: `url(#fold-${i})` })
       this.veins.push(mk('path', { d: form.veins.map((v) => ribbon(v.pts.map(T), v.w0 * len, v.w1 * len)).join(''), opacity: 0.75 }))
     }
+    nodePath.setAttribute('d', nodes.join(''))
   }
 
   /** Pigments in one leaf at the current season. */
@@ -293,6 +353,14 @@ export class LeafSource implements Source {
   private say() {
     const s = this.season
     this.frame.whisper(s < 0.25 ? 'Summer: chlorophyll absorbs red and blue light, so leaves reflect green.' : s < 0.55 ? 'Early autumn: chlorophyll is broken down first. The yellow carotenoids were there all summer.' : s < 0.9 ? (SPECIES[this.sp]!.red > 0.4 ? 'Autumn: this tree makes new red anthocyanins in the leaves.' : 'Autumn: the chlorophyll is gone and the carotenoids show, so the tree turns gold.') : 'Late autumn: the pigments break down; brown tannins and other oxidised compounds are left. Red trees darken to maroon, then brown.')
+  }
+
+  now(t: Date, place: Place): string {
+    const { season, note } = leafSeason(t, place.lat)
+    this.season = season
+    if (this.active) this.recolour(true)
+    const date = t.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })
+    return `${date} ${place.label}: ${this.knob().text.toLowerCase()} for the ${SPECIES[this.sp]!.name.toLowerCase()}.${note ? ` ${note}` : ''}`
   }
 
   tune(w: string): string | null {

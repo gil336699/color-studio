@@ -6,9 +6,9 @@ import { defineConfig } from 'vitest/config'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
 
-/** The tone map in src/nature/spectral.ts follows Khronos's reference PBR Neutral code. */
+/** The tone maps in src/nature/spectral.ts and src/nature/sky-model.ts follow Khronos's reference PBR Neutral code. */
 const KHRONOS = `
------ Khronos PBR Neutral tone mapper (src/nature/spectral.ts, adapted) -----
+----- Khronos PBR Neutral tone mapper (src/nature/spectral.ts and src/nature/sky-model.ts, adapted) -----
 
 Copyright 2024 The Khronos Group Inc.
 https://github.com/KhronosGroup/ToneMapping
@@ -19,6 +19,19 @@ the License. You may obtain a copy of the License at http://www.apache.org/licen
 Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on
 an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
+`
+
+/** Data behind Now: time-zone places (public domain) and, only when asked for, today's weather (CC BY 4.0). */
+const PLACE_AND_WEATHER = `
+----- tz database zone.tab (src/nature/zones.ts) -----
+
+The time-zone places come from the tz database's zone.tab (IANA). The file is in the public domain (Arthur David Olson,
+Paul Eggert and contributors).
+
+----- Open-Meteo (weather, fetched only when you choose "Add today's weather") -----
+
+Weather data by Open-Meteo.com, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Your place is
+rounded to 0.1° before it is sent.
 `
 
 /** Writes third-party-notices.txt beside the site: the licence of every package the bundles use, and of color-engine and voronoi-studio. */
@@ -38,7 +51,7 @@ function notices(): Plugin {
           dirs.add(id.slice(0, at + 14) + (rest[0].startsWith('@') ? `${rest[0]}/${rest[1]}` : rest[0]))
         }
       }
-      const parts = ['Color Studio uses these open-source projects.\n', '\n----- color-engine (vendor/color-engine) -----\n\n' + readFileSync('vendor/color-engine/LICENSE', 'utf8'), '\n----- voronoi-studio (vendor/voronoi-studio, its Voronoi engine) -----\n\n' + readFileSync('vendor/voronoi-studio/LICENSE', 'utf8'), KHRONOS]
+      const parts = ['Color Studio uses these open-source projects.\n', '\n----- color-engine (vendor/color-engine) -----\n\n' + readFileSync('vendor/color-engine/LICENSE', 'utf8'), '\n----- voronoi-studio (vendor/voronoi-studio, its Voronoi engine) -----\n\n' + readFileSync('vendor/voronoi-studio/LICENSE', 'utf8'), KHRONOS, PLACE_AND_WEATHER]
       for (const dir of [...dirs].sort()) {
         const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string; version: string; license?: string }
         const file = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'license', 'LICENCE'].map((f) => join(dir, f)).find((f) => existsSync(f))
@@ -56,6 +69,6 @@ export default defineConfig({
   plugins: [react(), notices()],
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   // three.js gets its own chunk (about 140 kB gzipped), shared by the views that draw in 3D and loaded only when one is shown.
-  build: { chunkSizeWarningLimit: 600, rollupOptions: { output: { manualChunks: (id) => (id.includes('/node_modules/three/') ? 'three' : undefined) } } },
+  build: { chunkSizeWarningLimit: 600, rollupOptions: { output: { manualChunks: (id) => (id.includes('/node_modules/three/') ? 'three' : id.includes('/vendor/color-engine/') ? 'engine' : undefined) } } },
   test: { environment: 'node', exclude: ['node_modules/**', 'dist/**', 'local/**', 'vendor/**'] },
 })

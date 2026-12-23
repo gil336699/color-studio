@@ -5,7 +5,8 @@
 // vein is drawn as one filled ribbon from where it branches off to its tip, tapering smoothly.
 // Line picture on neutral paper: colours run from the tips (near the paper's value) to the trunk (far from it), cut so
 // each colour gets its share of the ink.
-import { mulberry32 } from '../../../engine'
+import { mulberry32, oklabToOklch } from '../../../engine'
+import { css } from '../../shared/kit'
 import { ribbonPath } from './ribbon'
 import { asShares } from './shares'
 import type { Pattern, Preset, Stage } from './types'
@@ -16,6 +17,12 @@ const EAT = 7 // px: a vein this close eats it
 const STEP = 5 // px a tip grows per step
 const SPACING = 15 // px between food points (jittered grid)
 const MAX_NODES = 14000
+/** Nodes before and after a colour change that the soft join spans (about 20 px: two widths of a twig). */
+const JOIN = 2
+let instances = 0
+
+/** A soft join where a vein changes colour: a short piece over the cut, shaded from one colour into the next. */
+interface Join { d: string; x1: number; y1: number; x2: number; y2: number; from: number; to: number }
 
 export class Veins implements Pattern {
   readonly id = 'veins'
@@ -52,13 +59,20 @@ export class Veins implements Pattern {
   private done = false
   private dirty = true
   private got: number[] | null = null
+  private defs: SVGDefsElement
+  private ids: string
+  private joins: Join[] = []
+  private joinsShown = -1
+  private jpool = new Map<string, SVGGElement>()
 
   constructor(private s: Stage) {
     this.root = document.createElementNS(NS, 'g')
     this.bg = document.createElementNS(NS, 'rect')
     this.bg.setAttribute('class', 'paper')
     this.g = document.createElementNS(NS, 'g')
-    this.root.append(this.bg, this.g)
+    this.defs = document.createElementNS(NS, 'defs')
+    this.ids = `vj${++instances}`
+    this.root.append(this.defs, this.bg, this.g)
     this.root.style.display = 'none'
     s.svg.append(this.root)
   }
@@ -195,7 +209,8 @@ export class Veins implements Pattern {
   }
 
   draw() {
-    if (!this.dirty) return
+    // A colour fade (Grow) repaints the joins' gradients, which hold real colours (a saved picture keeps them).
+    if (!this.dirty) { if (this.joinsShown !== this.s.paint.shownVersion) this.paintJoins(); return }
     this.dirty = false
     const paint = this.s.paint
     const chains = this.chains()
@@ -224,8 +239,10 @@ export class Veins implements Pattern {
       got[c] = (got[c] ?? 0) + a
     }
     // Each chain in runs of one colour, one ribbon per run. Where the colour changes the runs are cut straight
-    // across, and the twig-side run (drawn first) reaches one node under the trunk-side one, so no seam shows.
+    // across, and the twig-side run (drawn first) reaches one node under the trunk-side one, so no seam shows; a
+    // short piece over the cut then shades the trunk's colour into the twig's, as pigment and light do along a vein.
     const groups = new Map<number, string[]>()
+    const joins = new Map<number, Join[]>()
     for (const ch of chains) {
       let from = 0
       let capStart = true
@@ -237,12 +254,23 @@ export class Veins implements Pattern {
         const last = i === m
         const d = ribbonPath(ch.xs, ch.ys, ch.ws, from, i, (capStart ? 1 : 0) | (last ? 2 : 0))
         if (d) { let list = groups.get(prev); if (!list) { list = []; groups.set(prev, list) } list.push(d) }
+        if (!last) {
+          // The cut is at node i - 1; the join spans JOIN nodes either side, its ends over its own two colours.
+          const a = Math.max(0, i - 1 - JOIN), b = Math.min(m - 1, i - 1 + JOIN)
+          const jd = ribbonPath(ch.xs, ch.ys, ch.ws, a, b + 1, (a === 0 && capStart ? 1 : 0) | (b === m - 1 ? 2 : 0))
+          if (jd) {
+            let list = joins.get(prev); if (!list) { list = []; joins.set(prev, list) }
+            list.push({ d: jd, x1: ch.xs[a] as number, y1: ch.ys[a] as number, x2: ch.xs[b] as number, y2: ch.ys[b] as number, from: paint.order[prev] ?? 0, to: paint.order[here] ?? 0 })
+          }
+        }
         from = Math.max(0, i - 2)
         capStart = false
       }
     }
     for (const [key, el] of this.pool) if (!groups.has(Number(key))) { el.remove(); this.pool.delete(key) }
-    // Twig colours first, so the trunk's sit on top where veins meet.
+    for (const [key, el] of this.jpool) if (!joins.has(Number(key))) { el.remove(); this.jpool.delete(key) }
+    // Twig colours first, so the trunk's sit on top where veins meet; each colour's joins right over it.
+    this.joins = []
     for (const r of [...groups.keys()].sort((a, b) => a - b)) {
       const key = String(r)
       let el = this.pool.get(key)
@@ -250,8 +278,30 @@ export class Veins implements Pattern {
       el.setAttribute('class', `vein f${paint.order[r] ?? 0}`)
       el.setAttribute('d', (groups.get(r) as string[]).join(''))
       this.g.append(el)
+      const js = joins.get(r)
+      if (!js) continue
+      let jg = this.jpool.get(key)
+      if (!jg) { jg = document.createElementNS(NS, 'g'); this.jpool.set(key, jg) }
+      jg.innerHTML = js.map((j, n) => `<path d="${j.d}" style="fill:url(#${this.ids}-${this.joins.length + n})"/>`).join('')
+      this.joins.push(...js)
+      this.g.append(jg)
     }
+    this.paintJoins()
     this.got = asShares(got)
+  }
+
+  /** The joins' gradients, in the colours on screen now: from the trunk's colour at one end to the twig's at the other. */
+  private paintJoins() {
+    const shown = this.s.paint.shown
+    this.joinsShown = this.s.paint.shownVersion
+    const cols = new Map<number, string>()
+    const col = (i: number) => {
+      let c = cols.get(i)
+      if (c === undefined) { const lab = shown[i]; c = lab ? css(oklabToOklch(lab)) : '#888'; cols.set(i, c) }
+      return c
+    }
+    const f = (v: number) => v.toFixed(1)
+    this.defs.innerHTML = this.joins.map((j, n) => `<linearGradient id="${this.ids}-${n}" gradientUnits="userSpaceOnUse" x1="${f(j.x1)}" y1="${f(j.y1)}" x2="${f(j.x2)}" y2="${f(j.y2)}"><stop offset="0" stop-color="${col(j.from)}"/><stop offset="1" stop-color="${col(j.to)}"/></linearGradient>`).join('')
   }
 
   private plant(x: number, y: number) {
@@ -271,6 +321,10 @@ export class Veins implements Pattern {
     this.acells = Array.from({ length: this.acols * this.arows }, () => [])
     for (const el of this.pool.values()) el.remove()
     this.pool.clear()
+    for (const el of this.jpool.values()) el.remove()
+    this.jpool.clear()
+    this.joins = []
+    this.defs.replaceChildren()
     if (this.preset === 'roots') for (const x of [0.22, 0.5, 0.78]) this.addNode(W * x, 6, -1)
     else if (this.preset === 'bloom') this.addNode(W / 2, H / 2, -1)
     else this.addNode(W / 2, H - 6, -1)
@@ -281,5 +335,5 @@ export class Veins implements Pattern {
   setPreset(id: string) { if (id === 'fan' || id === 'roots' || id === 'bloom') { this.preset = id; this.clear() } }
   recolour() { this.dirty = true }
   achieved() { return this.got }
-  dispose() { this.root.remove(); this.pool.clear() }
+  dispose() { this.root.remove(); this.pool.clear(); this.jpool.clear() }
 }

@@ -51,7 +51,9 @@ void main() {
 }`
 
 const PRESETS: Record<string, [number, number]> = {
-  spots: [0.03, 0.062], maze: [0.029, 0.057], coral: [0.0545, 0.062], mitosis: [0.0367, 0.0649], worms: [0.078, 0.061],
+  spots: [0.03, 0.062], maze: [0.029, 0.057], coral: [0.0545, 0.062], mitosis: [0.0367, 0.0649],
+  // Worms: F 0.078, k 0.061 died out on this grid with these seeds (note 27, §2.2); 0.042, 0.0645 grows worms and spots.
+  worms: [0.042, 0.0645],
 }
 
 export class ReactionDiffusion implements Pattern {

@@ -6,11 +6,12 @@
 
 .f-studio { position: fixed; inset: 0; overflow: hidden; background: #111; }
 .f-stage { position: fixed; inset: 0; touch-action: none; outline: none; }
-.f-stage:focus-visible { box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 6px var(--focus); }
-.source { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .45s ease; cursor: grab; }
+/* The ring is drawn on top, so a scene that fills the stage (the coat's canvas) can't paint over it. */
+.f-stage:focus-visible::after { content: ''; position: fixed; inset: 0; z-index: 30; pointer-events: none; box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 6px var(--focus); }
+.source { position: absolute; inset: 0; opacity: 0; pointer-events: none; visibility: hidden; transition: opacity .45s ease, visibility 0s linear .45s; cursor: grab; }
 .source:active { cursor: grabbing; }
 .source[data-id="picture"] { cursor: crosshair; }
-.source.on { opacity: 1; pointer-events: auto; }
+.source.on { opacity: 1; pointer-events: auto; visibility: visible; transition: opacity .45s ease, visibility 0s; }
 .source canvas, .source svg.scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .source canvas.sky-birds { pointer-events: none; }
 .source-note { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); max-width: min(440px, calc(100vw - 40px)); margin: 0; color: #ddd; font-size: 14px; line-height: 1.45; text-align: center; }
@@ -30,6 +31,16 @@
 .f-source-pick { display: none; }
 .f-source-pick select { min-height: max(var(--target), 36px); border-radius: 999px; padding: 0 30px 0 14px; font: 600 15px var(--font); color: var(--label); background: var(--well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 11px center no-repeat; -webkit-appearance: none; appearance: none; }
 .f-new { min-height: max(var(--target), 32px); padding: 0 12px 0 10px; font: 500 13px var(--font); color: var(--label); }
+/* Now: a card under the source bar with where the time and place came from, and what you may add. */
+.f-now-card { position: fixed; left: max(16px, env(safe-area-inset-left)); top: calc(max(16px, env(safe-area-inset-top)) + 56px); z-index: 6; max-width: min(440px, calc(100vw - 32px)); padding: 10px 44px 10px 16px; border-radius: 22px; display: grid; gap: 8px; color: var(--label); font: 13px/1.35 var(--font); }
+.f-now-card p { margin: 0; }
+.f-now-card a { color: inherit; }
+.f-now-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.f-now-actions button { min-height: max(var(--target), 32px); padding: 0 14px; border-radius: 999px; background: var(--well); color: var(--label); font: 500 13px var(--font); }
+.f-now-actions button.icon { position: absolute; top: 6px; right: 6px; width: max(var(--target), 32px); padding: 0; background: transparent; font-size: 18px; }
+/* On narrow phones the source bar has no room for Now: it lives in the ⋯ menu instead. */
+.f-more-now { display: none; }
+@media (max-width: 420px) { .f-nav .f-now { display: none; } .f-more-now { display: flex; } }
 .f-ask { width: 190px; height: max(var(--target), 32px); min-height: max(var(--target), 32px); border: 0; border-radius: 999px; padding: 0 12px; background: var(--well); color: var(--label); font: 13px var(--font); outline: none; transition: width .2s; }
 .f-ask::placeholder, .f-ask-phone::placeholder { color: var(--label); opacity: .78; }
 .f-ask:focus { width: 230px; background: var(--paper); box-shadow: 0 0 0 2px var(--focus); }
@@ -55,9 +66,18 @@
 .f-rules { position: fixed; left: 50%; top: calc(max(16px, env(safe-area-inset-top)) + 56px); transform: translateX(-50%); z-index: 4; display: flex; gap: 6px; align-items: center; padding: 4px 6px; }
 .f-rules select { border: 0; background: transparent; font: 500 13px var(--font); color: var(--label); min-height: max(var(--target), 32px); padding: 0 6px; }
 .f-mood { position: fixed; left: 16px; top: 76px; z-index: 4; width: min(320px, calc(100vw - 32px)); padding: 12px; }
-.picseg { position: absolute; left: 50%; top: calc(max(16px, env(safe-area-inset-top)) + 104px); transform: translateX(-50%); display: flex; gap: 2px; padding: 3px; border-radius: 999px; z-index: 4; }
-.picseg button { min-height: max(var(--target), 32px); padding: 0 13px; background: none; font: 500 13px var(--font); color: var(--label); }
-.picseg button.on { background: var(--selected); color: var(--label); box-shadow: var(--selected-shadow); }
+.coatwalk { position: absolute; left: 50%; top: calc(max(16px, env(safe-area-inset-top)) + 104px); transform: translateX(-50%); width: min(570px, calc(100vw - 20px)); height: 56px; padding: 3px; border-radius: 20px; z-index: 4; touch-action: none; cursor: ew-resize; user-select: none; -webkit-user-select: none; }
+.cw-chips { position: absolute; inset: 3px; display: grid; grid-template-columns: repeat(9, 1fr); pointer-events: none; }
+.cw-chip { display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 0; pointer-events: auto; }
+.cw-chip i { width: 26px; height: 26px; border-radius: 50%; display: block; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .75), 0 1px 3px rgba(0, 0, 0, .22); }
+.cw-chip b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; font: 500 11px/1.1 var(--font); color: var(--label); }
+.coatwalk.mine .cw-ring { background: transparent; box-shadow: inset 0 0 0 2px var(--label-2, rgba(60, 60, 67, .6)); }
+.cw-ring { position: absolute; top: 3px; bottom: 3px; width: calc((100% - 6px) / 9); transform: translateX(-50%); margin-left: 0; border-radius: 16px; background: var(--selected); box-shadow: var(--selected-shadow); }
+@media (pointer: coarse) { .coatwalk { height: 60px; } .cw-chip i { width: 30px; height: 30px; } }
+.coat-back { position: absolute; z-index: 4; transform: translateX(-50%); min-height: 36px; padding: 0 16px; font: 500 14px/1 var(--font); color: var(--label); }
+.coat-back[hidden] { display: none; }
+@media (pointer: coarse) { .coat-back { min-height: 44px; } }
+canvas.coat { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; display: block; }
 
 /* The dock: one glass panel. Variations, the strip (the hero), the gradient, the checks; the whisper floats above. */
 .f-dock { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(680px, calc(100vw - 24px)); z-index: 6; }
@@ -68,10 +88,12 @@
 @media (prefers-reduced-transparency: reduce) { .f-panel.glass { -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .f-whisper { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translate(-50%, 6px); width: max-content; max-width: min(600px, calc(100vw - 32px)); padding: 9px 16px; border-radius: 18px; background: rgba(22, 22, 24, .74); color: #fff; font: 500 13px/1.4 var(--font); text-align: center; opacity: 0; transition: opacity .35s, transform .35s; pointer-events: none; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .f-whisper.show { opacity: 1; transform: translate(-50%, 0); }
+/* While a hold explains, the whisper steps aside: one explanation at a time. */
+.holding .f-whisper.show { opacity: 0; }
 @media (prefers-reduced-transparency: reduce) { .f-whisper { background: rgba(22, 22, 24, .95); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
 .f-vars { display: flex; gap: 2px; justify-content: center; flex-wrap: wrap; }
-.f-var { display: grid; gap: 4px; align-content: center; min-height: max(var(--target), 40px); padding: 5px 10px; border-radius: 14px; min-width: 84px; background: transparent; -webkit-touch-callout: none; user-select: none; }
+.f-var { display: grid; gap: 4px; align-content: center; min-height: max(var(--target), 40px); padding: 5px 12px; border-radius: 999px; min-width: 84px; background: transparent; -webkit-touch-callout: none; user-select: none; }
 .f-var:hover:not(:disabled), .f-var.on { background: var(--well); }
 .f-mini { display: flex; gap: 1.5px; height: 9px; border-radius: 4px; overflow: hidden; }
 .f-mini i { display: block; min-width: 3px; }
@@ -106,6 +128,7 @@
 .f-check.on { background: var(--label); color: var(--paper); }
 .f-check i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font: 700 10px/1 var(--font); font-style: normal; color: #fff; background: var(--mark-good); }
 .f-check-row.weak .f-check i { background: var(--mark-fair); border-radius: 4px; }
+.f-check-row.close .f-check i { background: color-mix(in srgb, var(--label) 38%, transparent); font-size: 16px; }
 .f-short { display: none; }
 .f-card-id .nw { white-space: nowrap; }
 .f-fix { min-height: max(var(--target), 28px); min-width: max(var(--target), 28px); padding: 0 12px; font: 600 12px var(--font); background: var(--well-strong); color: var(--label); }
@@ -147,9 +170,27 @@
 .f-hex.bad input { box-shadow: 0 0 0 2px var(--mark-weak); }
 
 /* Quick start, first visit only. */
-.f-quick { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 7; width: min(360px, calc(100vw - 32px)); padding: 16px 18px 14px; border-radius: 22px; display: grid; gap: 10px; }
-.f-quick ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.4; }
-.f-quick button { justify-self: end; }
+/* First-use tips: one at a time, beside what it names, with a small arrow; a breathing ring marks a point on the scene. */
+.f-tip { position: fixed; z-index: 7; display: flex; align-items: center; gap: 2px; max-width: min(300px, calc(100vw - 20px)); padding: 7px 6px 7px 14px; border-radius: 999px; background: var(--glass-dense); color: var(--label); font: 600 13px/1.3 var(--font); box-shadow: 0 6px 24px rgba(0, 0, 0, .18); animation: tip-in .3s cubic-bezier(.2, .8, .2, 1); }
+.f-tip::after { content: ''; position: absolute; left: calc(var(--ax, 50%) - 6px); width: 12px; height: 12px; background: inherit; transform: rotate(45deg); border-radius: 2px; }
+.f-tip.above::after { bottom: -5px; }
+.f-tip.below::after { top: -5px; }
+.f-tip.left::after, .f-tip.right::after { left: auto; top: calc(var(--ax, 50%) - 6px); }
+.f-tip.left::after { right: -5px; }
+.f-tip.right::after { left: -5px; }
+.f-tip span { position: relative; z-index: 1; }
+.f-tip-x { position: relative; z-index: 1; width: 26px; min-width: 26px; height: 26px; min-height: 26px; padding: 0; border-radius: 50%; background: transparent; color: var(--label-2); font-size: 16px; line-height: 1; }
+.f-tip-x:hover:not(:disabled) { background: var(--well); color: var(--label); }
+@media (pointer: coarse) { .f-tip-x { width: 36px; min-width: 36px; height: 36px; min-height: 36px; } }
+@keyframes tip-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.f-tip-ring { position: fixed; z-index: 5; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .9), 0 0 0 5px rgba(0, 0, 0, .16); animation: tip-breathe 1.6s ease-in-out 2 both; }
+@keyframes tip-breathe { 0%, 100% { transform: scale(.86); opacity: .55; } 50% { transform: scale(1.12); opacity: 1; } }
+/* A ghost fingertip shows the first drag before any words: it presses, pulls, lifts, three times. */
+.f-tip-ghost { position: fixed; z-index: 6; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; pointer-events: none; opacity: 0; background: radial-gradient(circle at 40% 35%, rgba(255, 255, 255, .95), rgba(255, 255, 255, .7) 60%, rgba(255, 255, 255, .45)); box-shadow: 0 3px 12px rgba(0, 0, 0, .28); animation: tip-ghost 2.6s cubic-bezier(.45, 0, .3, 1) .5s 3 both; }
+@keyframes tip-ghost { 0% { opacity: 0; transform: scale(1.25); } 14% { opacity: .95; transform: scale(1); } 66% { opacity: .95; transform: translate(var(--gx), var(--gy)); } 86%, 100% { opacity: 0; transform: translate(var(--gx), var(--gy)) scale(1.15); } }
+.f-tip.late { animation: tip-in .4s cubic-bezier(.2, .8, .2, 1) 3.2s both; }
+@media (prefers-reduced-motion: reduce) { .f-tip, .f-tip-ring, .f-tip.late { animation: none; } .f-tip-ghost { display: none; } }
+
 
 /* Look inside. */
 .f-inside { position: fixed; inset: 0; z-index: 3; background: var(--backdrop); }
@@ -172,7 +213,6 @@
 @media (max-width: 1100px) {
   .f-ask { width: 140px; }
   .f-ask:focus { width: 200px; }
-  .picseg { top: calc(max(16px, env(safe-area-inset-top)) + 104px); }
 }
 @media (max-width: 900px) {
   .f-inside-label, .f-new-label { display: none; }
@@ -190,7 +230,6 @@
   .f-top-right { right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); gap: 6px; }
   .f-make { min-height: max(var(--target), 36px); padding: 0 16px; }
   .f-rules { top: calc(max(10px, env(safe-area-inset-top)) + 54px); }
-  .picseg { top: calc(max(10px, env(safe-area-inset-top)) + 122px); }
   .f-dock { bottom: max(8px, env(safe-area-inset-bottom)); width: calc(100vw - 16px); }
   .f-panel { padding: 8px; gap: 6px; border-radius: 22px; }
   /* The variations scroll sideways; the edges fade so you can tell there is more. */
@@ -208,4 +247,104 @@
   .f-long { display: none; }
   .f-short { display: inline; }
   .f-inside-pick { display: block; }
+}
+
+/* The variations rest at 60 % until the first hold (or 20 s): one thing to look at first. */
+.f-vars { transition: opacity .4s ease; }
+.f-vars.quiet { opacity: .6; }
+/* Kept variations stay on as chips, so the next drag of the scene keeps them. */
+.f-chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+.f-chip { display: inline-flex; align-items: center; gap: 2px; min-height: 28px; padding: 0 4px 0 11px; border-radius: 999px; background: var(--well-strong); color: var(--label); font: 600 12px var(--font); }
+.f-chip button { width: 24px; min-width: 24px; height: 24px; min-height: 24px; padding: 0; border-radius: 50%; background: transparent; color: var(--label-2); font-size: 14px; }
+.f-chip button:hover:not(:disabled) { background: var(--well); color: var(--label); }
+@media (pointer: coarse) { .f-chip button { width: 32px; min-width: 32px; height: 32px; min-height: 32px; } }
+/* Before the person has changed anything, the checks carry no warning marks (the first frame should not say "wrong"). */
+.f-checks.calm .f-check i, .f-checks.calm .f-fix { display: none; }
+/* The gradient row says what it is. */
+.f-grad-row { display: flex; align-items: center; gap: 8px; }
+.f-grad-label { flex: none; font: 500 11px var(--font); color: var(--label-2); white-space: nowrap; }
+.f-grad-row .f-grad { flex: 1; width: auto; }
+/* A whisper shows its first sentence; the rest waits behind Why?. */
+.f-whisper .f-why { position: relative; margin-left: 6px; min-height: 0; padding: 0 2px; background: none; color: #9fd0ff; font: 600 13px var(--font); text-decoration: underline; text-underline-offset: 2px; pointer-events: auto; }
+/* A bigger hit area than the word: about 44 px tall for a finger. */
+.f-whisper .f-why::after { content: ''; position: absolute; inset: -12px -10px; }
+@media (pointer: coarse) { .f-whisper .f-why::after { inset: -15px -14px; } }
+.f-whisper.show { pointer-events: auto; }
+/* The first and last colours are never thinner than their round ends. */
+.f-strip > .f-seg:first-child, .f-strip > .f-seg:last-child { min-width: 32px; }
+
+/* Picture: the rule and the walk along the animals sit side by side under the nav; on narrow screens they stack. */
+.f-rules { top: calc(max(16px, env(safe-area-inset-top)) + 62px); left: calc(50% - 289px); transform: translateX(-100%); }
+.coatwalk { top: calc(max(16px, env(safe-area-inset-top)) + 62px); left: calc(50% + 4px); transform: translateX(-50%); }
+@media (max-width: 860px) {
+  .f-rules { top: calc(max(16px, env(safe-area-inset-top)) + 62px); left: 50%; transform: translateX(-50%); }
+  .coatwalk { top: calc(max(16px, env(safe-area-inset-top)) + 110px); left: 50%; }
+}
+@media (max-width: 560px) {
+  .f-rules { top: calc(max(10px, env(safe-area-inset-top)) + 54px); left: 50%; transform: translateX(-50%); }
+  .coatwalk { top: calc(max(10px, env(safe-area-inset-top)) + 100px); left: 50%; transform: translateX(-50%); }
+  /* No room for nine names: only the animal you are on says its name, under its swatch. */
+  .cw-chip b { display: none; }
+  .cw-chip.on b { display: block; max-width: none; overflow: visible; font-size: 10px; }
+  .cw-chip.on:first-child b { justify-self: start; }
+  .cw-chip.on:last-child b { justify-self: end; }
+}
+@media (max-height: 500px) {
+  .coatwalk { top: calc(max(8px, env(safe-area-inset-top)) + 54px); left: calc(50% - min(165px, 22vw)); width: min(420px, calc(100vw - min(330px, 44vw) - 40px)); height: 46px; }
+  .cw-chip b { display: none; }
+  .f-rules { left: max(10px, env(safe-area-inset-left)); transform: none; top: calc(max(8px, env(safe-area-inset-top)) + 104px); }
+}
+
+/* Look inside keeps a short word down to tablet width; only phones get the bare cube (in ⋯ anyway). */
+.f-inside-short { display: none; }
+@media (max-width: 900px) and (min-width: 561px) {
+  .f-inside-btn { width: auto; padding: 0 12px; }
+  .f-inside-short { display: inline; }
+}
+
+/* The door for your own colour on phones: a search button beside the source picker. */
+.f-ask-door { display: none; }
+@media (max-width: 560px) { .f-ask-door { display: inline-flex; width: max(var(--target), 36px); min-height: max(var(--target), 36px); padding: 0; border-radius: 50%; background: transparent; color: var(--label); } }
+
+/* Short screens (a phone on its side): the dock becomes a column on the right, so the scene and the sun stay in view;
+   the colour card sits at the top left and scrolls. */
+@media (max-height: 500px) {
+  .f-dock { left: auto; right: max(8px, env(safe-area-inset-right)); transform: none; width: min(330px, 44vw); bottom: max(8px, env(safe-area-inset-bottom)); }
+  .f-panel { padding: 8px; gap: 6px; border-radius: 22px; max-height: calc(100vh - 70px); overflow-y: auto; }
+  .f-vars { flex-wrap: wrap; justify-content: flex-start; overflow: visible; -webkit-mask-image: none; mask-image: none; padding: 0; }
+  .f-var { min-width: 0; padding: 4px 9px; min-height: 36px; }
+  .f-strip { height: 40px; }
+  .f-card { left: max(8px, env(safe-area-inset-left)) !important; top: max(8px, env(safe-area-inset-top)); bottom: auto !important; max-height: calc(100vh - 16px); overflow-y: auto; }
+  .f-whisper { max-width: min(330px, 44vw); }
+}
+@media (prefers-color-scheme: dark) {
+  /* Dark colours keep an edge on the dark panel. */
+  .f-seg { box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16); }
+}
+
+/* Picture buttons under the search box: for children who can't spell yet (and anyone who'd rather point). */
+.f-words { position: fixed; z-index: 9; left: max(16px, env(safe-area-inset-left)); top: calc(max(16px, env(safe-area-inset-top)) + 56px); display: flex; gap: 4px; padding: 6px; border-radius: 22px; background: var(--glass-dense); box-shadow: var(--glass-shadow); animation: tip-in .25s cubic-bezier(.2, .8, .2, 1); }
+.f-words.phone { left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 106px); justify-content: space-between; }
+.f-words button { display: grid; justify-items: center; align-content: center; gap: 3px; width: 64px; min-height: 64px; padding: 6px 2px; border-radius: 16px; background: transparent; color: var(--label); font: 600 11px/1.15 var(--font); }
+.f-words button:hover:not(:disabled), .f-words button:focus-visible { background: var(--well); }
+.f-words.phone button { width: auto; flex: 1; min-width: 0; }
+.f-words button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .f-words { animation: none; } }
+/* While the picture buttons are open they explain the search box themselves: its tooltip would cover them. */
+body:has(.f-words) .tooltip { display: none; }
+
+/* Touch screens: the rule picker is taller (44 px targets), so the animal walk sits a little lower to clear it. */
+@media (pointer: coarse) and (max-width: 860px) { .coatwalk { top: calc(max(16px, env(safe-area-inset-top)) + 122px); } }
+@media (pointer: coarse) and (max-width: 560px) { .coatwalk { top: calc(max(10px, env(safe-area-inset-top)) + 112px); } }
+/* Very narrow phones: the search door moves into ⋯ (it is the menu's first item), so ⋯ never covers Undo. */
+@media (max-width: 380px) { .f-ask-door { display: none; } }
+/* A phone on its side: the walk clears the top bar, the rule picker clears the walk, and the whisper sits to the left
+   of the dock instead of over Inside, Help and Make. */
+@media (max-height: 500px) {
+  .f-whisper { left: auto; right: calc(100% + 10px); bottom: 0; transform: translateY(6px); max-width: min(420px, calc(100vw - min(330px, 44vw) - 40px)); }
+  .f-whisper.show { transform: none; }
+}
+@media (max-height: 500px) and (pointer: coarse) {
+  .coatwalk { top: calc(max(8px, env(safe-area-inset-top)) + 68px); }
+  .f-rules { top: calc(max(8px, env(safe-area-inset-top)) + 126px); }
 }

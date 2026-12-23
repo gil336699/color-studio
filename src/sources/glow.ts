@@ -37,7 +37,7 @@ function baseXyz(): [number, number, number] {
 }
 
 const PLACES: [number, string][] = [
-  [1100, 'Red-hot embers'], [1500, 'Embers'], [1900, 'Candle flame: glowing soot'], [2700, 'Tungsten bulb'], [3200, 'Studio lamp'],
+  [1100, 'Red-hot embers'], [1500, 'Hot coals, with a draught'], [1900, 'Candle flame: glowing soot'], [2700, 'Tungsten bulb'], [3200, 'Studio lamp'],
   [4100, 'A cool-white lamp. Moonlight is close: sunlight made a little redder by the Moon'], [5800, 'The Sun\u2019s surface'], [7500, 'A white star, like Altair'], [11000, 'A blue-white star (the hottest stars pass 30,000 K)'],
 ]
 const placeOf = (T: number) => PLACES.reduce((b, p) => (Math.abs(Math.log(p[0] / T)) < Math.abs(Math.log(b[0] / T)) ? p : b))[1]
@@ -59,16 +59,27 @@ export function keepHue(lin: readonly number[]): [number, number, number] {
   if (m <= 0) return [0, 0, 0]
   const mc = m <= 0.8 ? m : 0.8 + 0.2 * (1 - Math.exp(-(m - 0.8) / 0.2))
   // Very bright light saturates channel by channel (red first), so orange goes to yellow, then white: not to pink.
-  const k = mc / m, w = 0.7 * smooth(1.2, 4, m), sat = (v: number) => 1 - Math.exp(-v * 1.2)
+  // Each channel also catches a little of the others' light (an eye's cones and a camera's channels overlap), so
+  // only light far brighter than the screen, as a candle's core, runs all the way to white.
+  const k = mc / m, w = 0.7 * smooth(1.2, 4, m), x = 0.08 * smooth(4, 16, m) * m, sat = (v: number) => 1 - Math.exp(-(v + x) * 1.2)
   return [r * k + (sat(r) - r * k) * w, g * k + (sat(g) - g * k) * w, b * k + (sat(b) - b * k) * w]
 }
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 const LOG_Y_REF = Math.log(toXyz(blackbody(1900))[1])
+/**
+ * The brightness a star's face is drawn at (as k in glow()): its brightest channel at about 0.95 in the middle, inside
+ * the screen's range, so the darker, redder edge (limb darkening) shows instead of being pressed into white. Twin of
+ * the shader's star().
+ */
+export function starFaceK(T: number): number {
+  const { xyz, y } = bbXyz(T)
+  return 0.95 / (Math.max(...xyzToLinear(xyz, 'srgb')) * brightAt(Math.log(y), LOG_Y_REF))
+}
 
 export class GlowSource implements Source {
   readonly id = 'glow'
   readonly name = 'Glow'
-  readonly hint = 'Drag up to heat it, down to cool it. Hold to see why.'
+  readonly hint = matchMedia('(pointer: coarse)').matches ? 'Drag up to heat it, down to cool it. Touch and hold to see why.' : 'Drag up to heat it, down to cool it. Press and hold to see why.'
   private frame!: Frame
   private canvas!: HTMLCanvasElement
   private gl: WebGL2RenderingContext | null = null
@@ -102,7 +113,8 @@ export class GlowSource implements Source {
     init()
     if (!this.prog) noGl(host, 'the glow')
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.prog = null; this.lut = null })
-    this.canvas.addEventListener('webglcontextrestored', init)
+    // After a restore, draw again even with less motion (where the loop only draws when the heat or size changes).
+    this.canvas.addEventListener('webglcontextrestored', () => { init(); this.drawnFor = '' })
     let down: [number, number] | null = null
     let turned = false
     host.addEventListener('pointerdown', (e) => { this.flushKeys(); host.setPointerCapture(e.pointerId); down = [e.clientY, uOfT(this.T)]; turned = false })
@@ -159,7 +171,7 @@ export class GlowSource implements Source {
   /** Draw now, in this task, so a picture can be copied before the browser clears the canvas. */
   drawNow() { this.draw() }
   resize() {
-    const dpr = Math.min(2, devicePixelRatio || 1)
+    const dpr = Math.min(1.5, devicePixelRatio || 1)
     this.canvas.width = Math.round(innerWidth * dpr)
     this.canvas.height = Math.round(innerHeight * dpr)
   }
@@ -232,12 +244,13 @@ export class GlowSource implements Source {
       return show([lin[0] * refl[0]! * br, lin[1] * refl[1]! * br, lin[2] * refl[2]! * br])
     }
     const dark = show([0.006, 0.005, 0.004])
+    const face = starFaceK(T)
     // The thing's own colours, with about the share of the picture each covers.
     const sets: Record<GlowThing, [Oklch, number][]> = {
       coals: [[glow(1, 1), 0.1], [glow(0.86, 0.4), 0.16], [glow(0.76, 0.16), 0.16], [lit([0.5, 0.5, 0.5], 0.9, 0.12), 0.1], [dark, 0.48]],
-      candle: [[glow(1, 0.95), 0.07], [glow(0.9, 0.8), 0.1], [glow(0.78, 0.55), 0.07], [lit([0.86, 0.8, 0.7], 0.95, 0.42), 0.22], [lit([0.86, 0.8, 0.7], 0.95, 0.12), 0.12], [dark, 0.42]],
+      candle: [[glow(1, 6), 0.04], [glow(0.92, 1.6), 0.08], [glow(0.74, 0.6), 0.08], [lit([0.86, 0.8, 0.7], 0.95, 0.42), 0.22], [lit([0.86, 0.8, 0.7], 0.95, 0.12), 0.12], [dark, 0.46]],
       filament: [[glow(1, 2.4), 0.04], [glow(0.97, 0.45), 0.12], [lit([0.8, 0.82, 0.85], 1, 0.12), 0.12], [lit([0.55, 0.55, 0.55], 1, 0.3), 0.1], [dark, 0.62]],
-      star: [[glow(1, 2), 0.12], [glow(0.95, 1.1), 0.12], [glow(0.88, 0.55), 0.08], [glow(1, 0.12), 0.12], [show([0.004, 0.005, 0.008]), 0.56]],
+      star: [[glow(1, face), 0.12], [glow(0.93, face * 0.72), 0.12], [glow(0.88, face * 0.5), 0.08], [glow(0.9, 0.05), 0.12], [show([0.004, 0.005, 0.008]), 0.56]],
     }
     const set = sets[thing]
     this.frame.setPalette({ colors: set.map((c) => c[0]), shares: set.map((c) => c[1]) }, !commit)
@@ -254,7 +267,7 @@ export class GlowSource implements Source {
     const set = (T: number, line: string) => { this.T = T; if (this.active) this.palette(true); return line }
     if (/candle|wax/.test(w)) return set(1900, 'Candle: glowing soot with the colour of a 1,900 K glow, and a blue base of glowing molecules.')
     if (/ember|coal|lava|forge/.test(w)) return set(1150, 'Embers at about 1,150 K glow orange-red. Hot things first glow a dull red at about 800 K.')
-    if (/fire|camp|hearth|fireplace/.test(w)) return set(1500, 'Wood fire: glowing soot around 1,500 K.')
+    if (/fire|camp|hearth|fireplace/.test(w)) return set(1500, 'A wood fire: its coals and flames glow around 1,500 K.')
     if (/bulb|tungsten|incandescent|warm white|lamp/.test(w)) return set(2700, 'A tungsten bulb: its filament glows at about 2,700 K.')
     if (/studio|halogen/.test(w)) return set(3200, 'A studio lamp at 3,200 K.')
     if (/daylight|sun\b|white/.test(w)) return set(5800, 'The Sun\u2019s surface: about 5,800 K. Glowing things this hot look white.')
@@ -295,7 +308,7 @@ const THING_WORDS: Record<GlowThing, string> = {
   star: 'A star\u2019s edge looks darker and redder than its middle (limb darkening): at the edge you see only its cooler outer layers.',
 }
 
-const FS = `#version 300 es
+export const FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
@@ -327,7 +340,7 @@ vec3 keepHue(vec3 c) {
   if (m <= 0.) return vec3(0);
   float mc = m <= .8 ? m : .8 + .2 * (1. - exp(-(m - .8) / .2));
   vec3 k = c * (mc / m);
-  return mix(k, 1. - exp(-c * 1.2), .7 * smoothstep(1.2, 4., m));
+  return mix(k, 1. - exp(-(c + .08 * smoothstep(4., 16., m) * m) * 1.2), .7 * smoothstep(1.2, 4., m));
 }
 float aa(float d) { return clamp(.5 - d / (1.5 * uPx), 0., 1.); }
 
@@ -335,7 +348,7 @@ float aa(float d) { return clamp(.5 - d / (1.5 * uPx), 0., 1.); }
 // the air, are dimmer and grey with ash. Each lump breathes slowly as air reaches it.
 vec3 coals(vec2 p) {
   float top = .6 + .04 * (noise(vec2(p.x * 5., 1.)) - .5) - .55 * p.x * p.x;
-  float inHeap = aa(p.y - top) * step(.2, p.y);
+  float inHeap = aa(p.y - top);
   vec2 q = p * vec2(9., 10.5) + vec2(0., noise(p * 3.) * .4);
   vec3 c = cells(q);
   float h = .5 + .5 * noise(vec2(c.z * 37., uTime * .22 + c.z * 9.));
@@ -343,13 +356,14 @@ vec3 coals(vec2 p) {
   float crack = 1. - smoothstep(.0, .12, gap);
   // A lump is rounded: its middle faces the cool air (darker), its sides face the hot cracks (brighter).
   float face = smoothstep(.0, .5, gap);
-  float depth = smoothstep(top, top - .25, p.y);
+  float depth = (1. - smoothstep(top - .25, top, p.y));
   float k = mix(.95 * (.7 + .3 * h), .1 + .22 * h * (.5 + .5 * depth), face);
   vec3 col = glow(uT * mix(1., .8, face), k * (.65 + .35 * depth));
   float ash = smoothstep(.55, .78, fbm(q * 5. + c.z * 7.)) * face * (1. - .6 * depth);
   col = mix(col, vec3(.045, .043, .04) + glow(uT * .9, .025), ash * .85);
-  float above = exp(-max(0., p.y - top) * 7.) * smoothstep(.85, .35, abs(p.x));
-  return col * inHeap + glow(uT, .06) * above * (1. - inHeap);
+  float above = exp(-max(0., p.y - top) * 7.) * (1. - smoothstep(.35, .85, abs(p.x)));
+  // The heap runs on below the frame, darker toward the bottom edge (no cut).
+  return col * inHeap * (.4 + .6 * smoothstep(0., .32, p.y)) + glow(uT, .06) * above * (1. - inHeap);
 }
 
 // A candle: wax lit by its flame and glowing through its own top, a wick, and the flame of glowing soot.
@@ -362,25 +376,39 @@ vec3 candle(vec2 p) {
   vec3 wax = vec3(.86, .8, .7);
   col += wax * glow(uT * .95, .34) * (.25 + .75 * round) * exp(-(rim - p.y) * 3.5) * inWax;
   col += glow(uT * .9, .3) * exp(-(rim - p.y) * 22.) * inWax;
-  // The melt pool and the wick.
-  float wick = aa(abs(p.x + .004 * (p.y - rim) * 20.) - .0035) * step(rim - .01, p.y) * aa(p.y - rim - .045);
-  col = mix(col, vec3(.01), wick);
   // The flame, flickering and swaying as a whole.
   float sway = (noise(vec2(uTime * .7, 2.)) - .5) * .02;
   float y = (p.y - rim - .025) / .34;
   float flick = (fbm(vec2(p.x * 6., p.y * 4. - uTime * 1.6)) - .5) * .05 * smoothstep(0., 1., y);
   float halfW = .085 * pow(max(0., 1. - y), .7) * sqrt(max(0., y + .06)) + .0001;
-  float dx = abs(p.x - sway * y * 2. + flick * (.5 + y)) / halfW;
-  float inside = (1. - smoothstep(.75, 1.05, dx + max(0., -y) * 3.)) * smoothstep(-.06, .03, y) * (1. - smoothstep(.92, 1.02, y));
+  // Distance from the flame's axis, rounded at the axis (a plain abs() left a bright crease down from the tip).
+  float ax = p.x - sway * y * 2. + flick * (.5 + y), ae = .2 * halfW;
+  float dx = (sqrt(ax * ax + ae * ae) - ae) / halfW;
+  // The flame's outline (1 at its edge, rounded at the bottom): a sharp edge, as a flame has, over about a pixel.
+  float rr = dx + max(0., -y) * 3., edge = min(.5, 1.5 * uPx / halfW);
+  float inside = (1. - smoothstep(1. - edge, 1., rr)) * smoothstep(-.06, .03, y) * (1. - smoothstep(.97, 1.01, y));
   // Hottest soot low and in the middle; cooler and dimmer outward and up. The dark cone just above the wick has
   // little soot yet, and the blue base (molecules, not heat) replaces the glow there instead of adding to it.
   float cool = clamp(dx * .5 + y * .45, 0., 1.);
   float soot = smoothstep(.03, .22, y);
-  // The core is bright enough to look yellow-white, as a flame does; its edges and tip stay orange.
-  vec3 flame = glow(uT * mix(1., .62, cool), mix(2.4, .45, cool)) * soot;
-  float base = smoothstep(.12, .0, abs(y - .04)) * smoothstep(.35, .9, dx) * (1. - smoothstep(.9, 1.1, dx)) * smoothstep(-.04, .02, y);
-  flame = mix(flame, uBase * .22, base * (1. - soot));
-  col = mix(col, flame, inside) + glow(uT, .12) * exp(-length(vec2(p.x, (p.y - rim - .14) * .8)) * 6.) * (1. - inside);
+  // The luminous core, low in the middle, is bright enough to look white-hot (pale yellow-white); the edges and tip
+  // stay orange.
+  float core = (1. - smoothstep(.12, .5, dx)) * smoothstep(.1, .22, y) * (1. - smoothstep(.32, .62, y));
+  vec3 flame = glow(uT * mix(1., .62, cool), mix(2.4, .45, cool) + 3.6 * core) * soot;
+  // The blue base: one thin cup of glowing molecules (CH, C₂) around the bottom of the flame, faint across the
+  // middle, brightest along its rim where you look through more of it.
+  float rimB = smoothstep(.72, .98, rr) * (1. - smoothstep(.03, .17, y)), cup = .22 * (1. - smoothstep(0., .1, y));
+  flame = mix(flame, uBase * .26, (cup + rimB * (1. - cup)) * (1. - soot));
+  // Light from the flame: a tight halo just outside its edge (scattered in the eye), and a wide soft glow.
+  float out_ = max(0., rr - 1.) * max(halfW, .02);
+  vec3 halo = glow(uT * .92, .22) * exp(-out_ / .008) * smoothstep(-.1, .1, y) * (1. - smoothstep(.9, 1.15, y));
+  col = mix(col, flame, inside) + (halo + glow(uT, .12) * exp(-length(vec2(p.x, (p.y - rim - .14) * .8)) * 6.)) * (1. - inside);
+  // The wick, dark in the flame's dark middle, its tip glowing orange-red.
+  // It bends a little as it burns.
+  float wy = max(0., p.y - rim), wick = aa(abs(p.x + wy * wy * 9.) - .0028) * step(rim - .01, p.y) * aa(p.y - rim - .045);
+  col = mix(col, vec3(.012), wick);
+  vec2 tip = p - vec2(-.042 * .042 * 9., rim + .042);
+  col += glow(uT * .72, 1.2) * exp(-dot(tip, tip) / (.0042 * .0042));
   return col;
 }
 
@@ -410,7 +438,7 @@ vec3 filament(vec2 p) {
   // Glass: a faint rim that catches the light, and a highlight on the upper left.
   col += glow(uT, .12) * exp(-abs(dBulb) * 260.) * .8 + glow(uT, .02) * inGlass;
   float ang = atan(p.y - c.y, p.x - c.x);
-  col += glow(uT, .5) * smoothstep(.04, 0., abs(dBulb + .025)) * smoothstep(.5, 0., abs(ang - 2.3)) * step(.45, p.y) * .6;
+  col += glow(uT, .5) * (1. - smoothstep(0., .04, abs(dBulb + .025))) * (1. - smoothstep(0., .5, abs(ang - 2.3))) * step(.45, p.y) * .6;
   // Screw base: metal bands lit a little by the bulb.
   float inBase = aa(abs(p.x) - .062) * step(.2, p.y) * aa(p.y - .3);
   col += vec3(.3 + .14 * sin(p.y * 230.)) * glow(uT, .18) * inBase * (.4 + .6 * sqrt(max(0., 1. - pow(p.x / .062, 2.))));
@@ -423,11 +451,18 @@ vec3 star(vec2 p) {
   float r = length(p - c);
   float mu = sqrt(max(0., 1. - (r / R) * (r / R)));
   float u = mix(.62, .4, smoothstep(5000., 11000., uT));
-  vec3 g = cells((p - c) * 34. + vec2(uTime * .03, 0.));
-  float gran = mix(1., .88 + .12 * smoothstep(.0, .08, g.y - g.x), 1. - smoothstep(6000., 8000., uT));
-  vec3 face = glow(uT * (.86 + .14 * mu), 2.2 * (1. - u * (1. - mu)) * gran);
+  // Granulation on cooler stars: bright cells with soft darker lanes, foreshortened away toward the edge.
+  vec3 g = cells((p - c) * 46. + vec2(uTime * .03, 0.));
+  float gran = mix(1., .95 + .05 * smoothstep(.0, .3, g.y - g.x), (1. - smoothstep(6000., 8000., uT)) * mu);
+  // The face just bright enough to fill the screen's range in the middle (its brightest channel at about 1), so its
+  // darker, redder edge still shows instead of being pressed into white.
+  vec3 g0 = glow(uT, 1.);
+  vec3 face = glow(uT * (.86 + .14 * mu), .95 / max(g0.r, max(g0.g, g0.b)) * (1. - u * (1. - mu)) * gran);
   vec3 col = face * aa(r - R);
-  col += glow(uT, .22) * exp(-max(0., r - R) * 16.) * (1. - aa(r - R));
+  // Its light scattered in the eye: a halo in the colour of its edge, falling about as 1/r² away from it, over the
+  // face as well (so the edge never looks darker than the glow beside it).
+  float h = R / max(r, R);
+  col += glow(uT * .9, .05) * h * h * h;
   // A few faint background stars.
   vec2 q = floor(p * 40.), o = hash22(q) * .8 + .1;
   float s = step(.985, hash(q + 7.)) * (1. - aa(r - R - .05)) * aa(length(fract(p * 40.) - o) * .025 - .0012);
@@ -447,6 +482,7 @@ void main() {
   if (wS > 0.) col += star(p) * wS;
   col = keepHue(col);
   col = mix(12.92 * col, 1.055 * pow(col, vec3(1. / 2.4)) - .055, step(.0031308, col));
-  float n = hash(gl_FragCoord.xy + uTime);
-  outColor = vec4(col + (n - .5) / 255., 1);
+  // Dither (triangular, two hashes) so the dark glows have no 8-bit bands.
+  float n = hash(gl_FragCoord.xy + uTime) + hash(gl_FragCoord.yx * 1.31 - uTime) - 1.;
+  outColor = vec4(col + n / 255., 1);
 }`

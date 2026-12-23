@@ -119,32 +119,20 @@ export class Flock {
     if (!n) return
     const { pos, vel, nbr } = this, P = this.p
     const K = NEIGHBOURS
-    const best = new Float32Array(K), idx = new Int16Array(K)
-    const acc = new Float32Array(n * 3)
+    if (this.acc.length < n * 3) this.acc = new Float32Array(n * 3)
+    const acc = this.acc
+    const nd2 = this.neighbours()
     for (let i = 0; i < n; i++) {
       const xi = pos[i * 3]!, yi = pos[i * 3 + 1]!, zi = pos[i * 3 + 2]!
-      best.fill(Infinity); idx.fill(-1)
-      for (let j = 0; j < n; j++) {
-        if (j === i) continue
-        const dx = pos[j * 3]! - xi
-        if (dx > 40 || dx < -40) continue
-        const dy = pos[j * 3 + 1]! - yi, dz = pos[j * 3 + 2]! - zi
-        const d2 = dx * dx + dy * dy + dz * dz
-        if (d2 >= best[K - 1]!) continue
-        let k = K - 1
-        while (k > 0 && best[k - 1]! > d2) { best[k] = best[k - 1]!; idx[k] = idx[k - 1]!; k-- }
-        best[k] = d2; idx[k] = j
-      }
       let cx = 0, cy = 0, cz = 0, vx = 0, vy = 0, vz = 0, sx = 0, sy = 0, sz = 0, m = 0
       for (let k = 0; k < K; k++) {
-        const j = idx[k]!
-        nbr[i * K + k] = j
+        const j = nbr[i * K + k]!
         if (j < 0) continue
         m++
         const jx = pos[j * 3]!, jy = pos[j * 3 + 1]!, jz = pos[j * 3 + 2]!
         cx += jx; cy += jy; cz += jz
         vx += vel[j * 3]!; vy += vel[j * 3 + 1]!; vz += vel[j * 3 + 2]!
-        const d = Math.sqrt(best[k]!) || 1e-3
+        const d = Math.sqrt(nd2[i * K + k]!) || 1e-3
         if (d < P.sep) { const f = ((P.sep - d) / P.sep) * 28 / d; sx += (xi - jx) * f; sy += (yi - jy) * f; sz += (zi - jz) * f }
       }
       let ax = sx, ay = sy, az = sz
@@ -192,6 +180,84 @@ export class Flock {
     }
     // The gulls have crossed: the sky is empty for a while.
     if (this.kind === 'passing' && out === n && this.time > 1) { this.alloc(0); this.wait = 14 + this.rand() * 26 }
+  }
+
+  // Reused buffers for the neighbour search, so a step allocates nothing.
+  private acc = new Float32Array(0)
+  private nd2 = new Float32Array(0)
+  private cellStart = new Int32Array(0)
+  private cellItem = new Int32Array(0)
+  private cellOf = new Int32Array(0)
+  private cellFill = new Int32Array(0)
+
+  /**
+   * Each bird's seven nearest neighbours, however far apart they are (topological, as starlings do), into `nbr`, with
+   * their squared distances. Birds are sorted into a grid of cells; each bird searches rings of cells outward and stops
+   * once no unvisited cell can hold anything nearer. Exact, and about n·K work instead of n².
+   */
+  private neighbours(): Float32Array {
+    const n = this.n, K = NEIGHBOURS, pos = this.pos, nbr = this.nbr
+    if (this.nd2.length < n * K) this.nd2 = new Float32Array(n * K)
+    const nd2 = this.nd2
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity
+    for (let i = 0; i < n; i++) {
+      const x = pos[i * 3]!, y = pos[i * 3 + 1]!, z = pos[i * 3 + 2]!
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z
+    }
+    // Cells about 10 m across, grown if the birds are spread so wide that the grid would be huge.
+    let C = 10, gx = 1, gy = 1, gz = 1
+    for (;;) {
+      gx = Math.floor((x1 - x0) / C) + 1; gy = Math.floor((y1 - y0) / C) + 1; gz = Math.floor((z1 - z0) / C) + 1
+      if (gx * gy * gz <= 8 * n + 4096) break
+      C *= 1.5
+    }
+    const cells = gx * gy * gz
+    if (this.cellStart.length < cells + 1) this.cellStart = new Int32Array(cells + 1)
+    if (this.cellItem.length < n) { this.cellItem = new Int32Array(n); this.cellOf = new Int32Array(n) }
+    const start = this.cellStart, item = this.cellItem, of = this.cellOf
+    start.fill(0, 0, cells + 1)
+    for (let i = 0; i < n; i++) {
+      const c = (Math.floor((pos[i * 3]! - x0) / C) * gy + Math.floor((pos[i * 3 + 1]! - y0) / C)) * gz + Math.floor((pos[i * 3 + 2]! - z0) / C)
+      of[i] = c; start[c + 1]!++
+    }
+    for (let c = 0; c < cells; c++) start[c + 1]! += start[c]!
+    if (this.cellFill.length < cells) this.cellFill = new Int32Array(cells)
+    const fill = this.cellFill
+    fill.set(start.subarray(0, cells))
+    for (let i = 0; i < n; i++) item[fill[of[i]!]!++] = i
+    const maxR = Math.max(gx, gy, gz)
+    for (let i = 0; i < n; i++) {
+      const xi = pos[i * 3]!, yi = pos[i * 3 + 1]!, zi = pos[i * 3 + 2]!
+      const ci = Math.floor((xi - x0) / C), cj = Math.floor((yi - y0) / C), ck = Math.floor((zi - z0) / C)
+      const o = i * K
+      for (let k = 0; k < K; k++) { nd2[o + k] = Infinity; nbr[o + k] = -1 }
+      for (let r = 0; r <= maxR; r++) {
+        for (let a = ci - r; a <= ci + r; a++) {
+          if (a < 0 || a >= gx) continue
+          for (let b = cj - r; b <= cj + r; b++) {
+            if (b < 0 || b >= gy) continue
+            const edgeAB = a === ci - r || a === ci + r || b === cj - r || b === cj + r
+            for (let c = ck - r; c <= ck + r; c += edgeAB ? 1 : 2 * r || 1) {
+              if (c < 0 || c >= gz) continue
+              const cell = (a * gy + b) * gz + c
+              for (let q = start[cell]!, qe = start[cell + 1]!; q < qe; q++) {
+                const j = item[q]!
+                if (j === i) continue
+                const dx = pos[j * 3]! - xi, dy = pos[j * 3 + 1]! - yi, dz = pos[j * 3 + 2]! - zi
+                const d2 = dx * dx + dy * dy + dz * dz
+                if (d2 >= nd2[o + K - 1]!) continue
+                let k = K - 1
+                while (k > 0 && nd2[o + k - 1]! > d2) { nd2[o + k] = nd2[o + k - 1]!; nbr[o + k] = nbr[o + k - 1]!; k-- }
+                nd2[o + k] = d2; nbr[o + k] = j
+              }
+            }
+          }
+        }
+        // Anything in ring r + 1 is at least r cells away: once the seventh is nearer than that, the search is done.
+        if (nd2[o + K - 1]! <= (r * C) * (r * C)) break
+      }
+    }
+    return nd2
   }
 
   /** How aligned the flock is: 1 when every bird flies the same way, near 0 when headings are random. */

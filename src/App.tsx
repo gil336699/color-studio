@@ -8,8 +8,12 @@ import {
   cMax, CVD_MATRICES, docShares, docSwatches, lightnessFor, makeSwatch, nameOf, parseHex, parsePalette, parseShare, renamed, rgbToOklch, scorePalette, shareHash, toDoc, toHex, valueOf,
   type CmykOf, type HarmonyModel, type Oklch, type PaletteDoc, type PrintModel, type Reason, type Station, type Swatch, type Vision,
 } from './engine'
-import { ExportDialog } from './components/ExportDialog'
+import { ExportDialog, type Format } from './components/ExportDialog'
+import { Tip, type TipSpec } from './components/Tip'
+import { freshMemory, markDone, nextTip, noteShown, readMemory, snoozes, SNOOZE_S, splitWhisper, TIPS_KEY, whisperMs, type TipId, type TipMemory } from './lib/tips'
 import { HelpDialog } from './components/Help'
+import { childWord, PICTURE_WORDS, type ChildWord } from './lib/child-words'
+import { READ_KEY, speak, stopSpeaking } from './lib/read-aloud'
 import { TooltipLayer } from './components/Overlay'
 import { undoTarget } from './lib/undo-name'
 import { Dock, type Check, type Offer } from './components/Dock'
@@ -20,6 +24,8 @@ import { Previews } from './views/Previews'
 import { Bench } from './views/Bench'
 import { screenP3, type Look } from './views/raster'
 import { cutNote, fitDoc } from './lib/open-doc'
+import { exactPlace, guessPlace, type Place } from './nature/place'
+import { fetchWeather, weatherAir, weatherLine, type Weather } from './nature/weather'
 import { describeColor, initialState, keepLocked, MAX_COLORS, reducer, sharesOf, titleOf, UNTITLED, type Fit, type Palette, type SceneRef, type StudioState } from './state'
 import { ModeStage } from './modes/ModeStage'
 import type { Insets, ModeHost, ModeState, ModeView as MountedMode } from './modes/types'
@@ -47,7 +53,7 @@ const newSeed = () => (crypto.getRandomValues(new Uint32Array(1))[0] ?? 1) % 1_0
 const now = () => Date.now()
 
 const GRADIENT_NOTE: Record<string, string> = {
-  sky: 'The sky’s own gradient, from the top of the view (about 47° up) down to just above the hills, below the sun.',
+  sky: 'The sky’s own gradient, from the top of the view (about 39° up) down to just above the hills, beside the sun.',
   leaf: 'One leaf of this tree through the seasons, summer to late autumn.',
   glow: 'The colour of a glowing body from 1,000 to 10,000 K: the black-body line.',
 }
@@ -63,24 +69,31 @@ const SYNONYMS: readonly (readonly [RegExp, VarId])[] = [
 const NEW_TIP: Record<string, string> = {
   sky: 'A new sky: another sun, haze and moment',
   leaf: 'Another tree, with its own pigments',
-  glow: 'Another glow from nature: an ember, a candle, a lamp, a star',
+  glow: 'Another glow: an ember, a candle, a lamp, the Sun, a star',
   picture: 'A new palette from the rule',
 }
 const SOURCE_TIP: Record<string, string> = {
   sky: 'Sky: sunlight through the air. Drag the sun.',
   leaf: 'Leaf: three pigments through the seasons. Drag across the branch.',
   glow: 'Glow: the colour of heat. Drag up or down.',
-  picture: 'Picture: your palette painted at its shares.',
+  picture: 'Picture: your colours grown into animal patterns.',
 }
+/** The first tips, by scene: what to drag, and what to hold to see why. */
+const DRAG_TIP: Record<string, string> = { sky: 'Drag the sun', leaf: 'Drag across the branch', glow: 'Drag up or down to heat it' }
+/** The gesture the ghost fingertip shows first, before any words: pull the sun down, sweep across the branch, push the heat up. */
+const GHOST: Record<string, readonly [number, number]> = { sky: [0, 64], leaf: [110, 0], glow: [0, -64] }
+const HOLD_WHAT: Record<string, string> = { sky: 'the sun to see why', leaf: 'a leaf to see why', glow: 'the light to see why', picture: 'the pattern to see why' }
+/** The gradient bar's name, by scene (a palette without a scene is blended light to dark). */
+const GRAD_LABEL: Record<string, string> = { sky: 'The sky’s gradient', leaf: 'One leaf through the year', glow: 'The heat line' }
 /** Which action an undo or redo takes back, replayed from the log (the log also holds the Undo and Redo lines). */
 /** Each check's tip in plain words: what it measures, what it found, and what tapping it shows. */
 function checkTip(id: Reason['id'], r: Reason, colors: readonly Swatch[]): string {
   const nm = (i: number | undefined) => (i === undefined ? '' : colors[i]?.name ?? `colour ${i + 1}`)
   const [a, b] = r.pair ?? []
   if (id === 'red-green') {
-    const who = /protanope/.test(r.sentence) ? 'red-weak (protan)' : 'green-weak (deutan)'
+    const who = /protanope/.test(r.sentence) ? 'protan (red-sensitive cones missing, the strongest form)' : 'deutan (green-sensitive cones missing, the strongest form)'
     const near = r.verdict === 'weak'
-    return `About 1 in 12 men and 1 in 250 women see some reds and greens alike: one of their three cone types is missing or shifted. To a ${who} eye, the closest two of your colours are ${nm(a)} and ${nm(b)}${near ? ', and they may look the same. Make one lighter or darker, not only a different hue' : ', and they still look different'}. Tap to see your palette that way.`
+    return `About 1 in 12 men of European ancestry (fewer elsewhere) and about 1 in 250 women see some reds and greens alike: one of their three cone types is missing or shifted. To a ${who} eye, the closest two of your colours are ${nm(a)} and ${nm(b)}${near ? ', and they may look the same. Make one lighter or darker, not only a different hue' : ', and they still look different'}. Tap to see your palette that way.`
   }
   if (id === 'value-steps') return `${r.sentence} Value is how light a colour is (0 black to 100 white): a picture reads in grey when its values differ. Tap to see everything in grey.`
   return `${r.label}: ${r.text}. ${r.sentence}`
@@ -116,7 +129,7 @@ function saved(): Saved | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY)
     if (!raw) return null
-    const j = JSON.parse(raw) as { doc: unknown; mode?: unknown; scene?: unknown; source?: unknown; rule?: unknown; path?: unknown; seen?: unknown }
+    const j = JSON.parse(raw) as { doc: unknown; mode?: unknown; scene?: unknown; fromScene?: unknown; source?: unknown; rule?: unknown; path?: unknown; seen?: unknown }
     const p = parsePalette(JSON.stringify(j.doc))
     if (!p.ok) return null
     const pal = paletteFromDoc(p.doc, false)
@@ -125,7 +138,10 @@ function saved(): Saved | null {
     const source = older ? PICTURE : Math.max(0, SOURCE_IDS.indexOf(j.source as (typeof SOURCE_IDS)[number]))
     const rule = RULES.find((r) => r.id === j.rule)?.id ?? 'natural'
     const path = Array.isArray(j.path) && j.path.length > 0 && j.path.length <= 4 && j.path.every((s) => Array.isArray(s) && s.length === 3 && s.every((v) => typeof v === 'number' && Number.isFinite(v))) ? (j.path as Station[]) : null
-    const state = { ...initialState({ ...pal, scene: isScene(j.scene) ? j.scene : null }, p.doc.gamut), mode: j.mode === 'cmyk' ? 'cmyk' as const : 'rgb' as const }
+    // Saves from 0.4 and before have no fromScene: a palette saved with its scene is taken as that scene's own.
+    const scene = isScene(j.scene) ? j.scene : null
+    const fromScene = typeof j.fromScene === 'boolean' ? j.fromScene : !!scene
+    const state = { ...initialState({ ...pal, scene, fromScene }, p.doc.gamut), mode: j.mode === 'cmyk' ? 'cmyk' as const : 'rgb' as const }
     return { state, source, rule, path, seen: j.seen === true, older }
   } catch { return null /* a broken save starts fresh */ }
 }
@@ -169,7 +185,6 @@ const sameKnobs = (a: Readonly<Record<string, number>>, b: Readonly<Record<strin
 }
 const toPal = (colors: readonly Swatch[], shares: readonly number[]): Pal => ({ colors: colors.map((c) => c.lch), shares })
 /** A short fingerprint of a palette (colours and shares, rounded), to tell a scene's own colours from an edited set. */
-const palSig = (p: Pal): string => p.colors.map((c, i) => `${c.l.toFixed(3)},${c.c.toFixed(3)},${Math.round(c.h)},${(p.shares[i] ?? 0).toFixed(3)}`).join('|')
 
 /** Which variation fixes a weak check, in the order most likely to help without breaking another check. */
 const FIXES: Partial<Record<Reason['id'], readonly VarId[]>> = {
@@ -198,18 +213,40 @@ export function App() {
   const reducedMotion = useMedia('(prefers-reduced-motion: reduce)')
   const [p3Screen] = useState(screenP3)
 
+  // ---- The first-use sequence (Gil's pick A): one tip at a time beside what it names, gone when it is done. A short
+  // list in storage remembers what each person has done, so a tip shows once.
+  const [tipMem, setTipMem] = useState<TipMemory>(() => { let raw: string | null = null; try { raw = localStorage.getItem(TIPS_KEY) } catch { /* storage blocked */ } return readMemory(raw, start.seen) })
+  const [returning, setReturning] = useState(() => tipMem.done.length > 0)
+  const [today] = useState(() => new Date().toLocaleDateString('en-CA'))
+  const tipDone = useCallback((id: TipId) => setTipMem((m) => markDone(m, id)), [])
+  useEffect(() => { try { localStorage.setItem(TIPS_KEY, JSON.stringify(tipMem)) } catch { /* storage full or blocked */ } }, [tipMem])
+
   const [sourceIndex, setSourceIndex] = useState(start.source)
   const [previewOffer, setPreview] = useState<Offer | null>(null)
   const preview = previewOffer?.pal ?? null
-  const [whisper, setWhisper] = useState<{ text: string; at: number } | null>(start.opened ? { text: start.opened, at: now() } : null)
+  const [whisper, setWhisper] = useState<{ text: string; at: number; why?: boolean } | null>(() => {
+    if (start.opened) return { text: start.opened, at: now() }
+    if (!returning) return null
+    const left = !tipMem.done.includes('sources') ? ' Not tried yet: Leaf and Glow.' : !tipMem.done.includes('picture') ? ' Not tried yet: Picture.' : ''
+    return { text: `Welcome back. Your palette is here.${left}`, at: now() }
+  })
   const [hold, setHold] = useState<{ why: Why; x: number; y: number } | null>(null)
+  const holdOff = useRef(0)
   const [card, setCard] = useState<{ i: number; left: number } | null>(null)
+  /** Now: where the time and place came from, and whether a place or the weather is loading. */
+  const [nowCard, setNowCard] = useState<{ place: Place; weather: Weather | null; busy: '' | 'place' | 'weather' } | null>(null)
+  const nowPlace = useRef<Place | null>(null)
+  const nowWeather = useRef<Weather | null>(null)
   const [inside, setInside] = useState<InsideId | null>(null)
   const [exporting, setExporting] = useState(false)
   const [help, setHelp] = useState(false)
   // Phones: the search, Look inside and Help live in a ⋯ menu; the search opens as a full-width field.
   const [more, setMore] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
+  const [askFocus, setAskFocus] = useState(false)
+  // Read to me: whispers and tips spoken by the browser's own voice (kept on this device).
+  const [readAloud, setReadAloud] = useState(() => { try { return localStorage.getItem(READ_KEY) === '1' } catch { return false } })
+  useEffect(() => { try { localStorage.setItem(READ_KEY, readAloud ? '1' : '0') } catch { /* storage blocked */ } if (!readAloud) stopSpeaking() }, [readAloud])
   const askPhone = useRef<HTMLInputElement>(null)
   const [toast, setToast] = useState<{ text: string; at: number } | null>(null)
   const [rule, setRule] = useState<RuleId>(start.rule)
@@ -221,7 +258,21 @@ export function App() {
   const mounted = useRef<MountedMode | null>(null)
 
   const say = useCallback((text: string) => setWhisper({ text, at: now() }), [])
-  useEffect(() => { if (!whisper) return; const t = setTimeout(() => setWhisper(null), 5200); return () => clearTimeout(t) }, [whisper])
+  // A whisper stays long enough to read (about 2 s plus 0.35 s a word), and while the pointer rests on it. Only its first
+  // sentence shows until "Why?" opens the rest.
+  const [whisperHeld, setWhisperHeld] = useState<string | null>(null)
+  // Read to me: say the whisper's first sentence (all of it once Why? opens it).
+  useEffect(() => {
+    if (!readAloud || !whisper) return
+    const [first, rest] = splitWhisper(whisper.text)
+    speak(whisper.why || !rest ? whisper.text : first)
+  }, [readAloud, whisper])
+  useEffect(() => {
+    if (!whisper || whisperHeld === whisper.text) return
+    const [first, rest] = splitWhisper(whisper.text)
+    const t = setTimeout(() => setWhisper(null), whisperMs(whisper.why || !rest ? whisper.text : first))
+    return () => clearTimeout(t)
+  }, [whisper, whisperHeld])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
   // One voice: messages use the whisper; only while a dialog covers it do they show as a toast above the dialog.
   const covered = useRef(false)
@@ -253,42 +304,106 @@ export function App() {
   const listeners = useRef(new Set<(p: Pal, preview: boolean) => void>())
   const emitted = useRef<SceneRef | null>(null)
   const mute = useRef(false)
-  /** The fingerprint of the last colours a scene handed over (null until one has, this visit). */
-  const sceneMade = useRef<string | null>(null)
   const dragNo = useRef(0)
   const [, setKnobTick] = useState(0)
-  const live = useRef({ pal: toPal(colors, shares), reduced: reducedMotion, fit: fitPrint, say, seen: () => setSeen(true) })
-  useLayoutEffect(() => { live.current = { pal: toPal(colors, shares), reduced: reducedMotion, fit: fitPrint, say, seen: () => setSeen(true) } })
+  // The tips' clock: when the first drag of this visit came, whether a finger is down on the scene, how many drags.
+  const firstDrag = useRef<number | null>(null)
+  const pressed = useRef(false)
+  const [drags, setDrags] = useState(0)
+  // Kept variations stay on as chips ("Warmer ×"): the next scene palette gets them too, until they are turned off.
+  const [chips, setChips] = useState<readonly VarId[]>([])
+  const sawDrag = useCallback(() => { setSeen(true); if (firstDrag.current === null) firstDrag.current = now(); tipDone('drag') }, [tipDone])
+  const dragged = useCallback(() => setDrags((d) => d + 1), [])
+  // Only the moments the tips wait for are kept: 20 s after the first drag, and 8 s without doing anything.
+  const [clock, setClock] = useState<{ sinceDrag: number | null; idle: number }>({ sinceDrag: null, idle: 0 })
+  const lastAct = useRef(now())
+  useEffect(() => {
+    const act = () => { lastAct.current = now() }
+    window.addEventListener('pointerdown', act, true)
+    window.addEventListener('keydown', act, true)
+    const t = window.setInterval(() => {
+      const n = now()
+      const sinceDrag = firstDrag.current === null ? null : n - firstDrag.current >= 20000 ? 20 : 0
+      const idle = n - lastAct.current >= 8000 ? 8 : 0
+      setClock((c) => (c.sinceDrag === sinceDrag && c.idle === idle ? c : { sinceDrag, idle }))
+    }, 1000)
+    return () => { clearInterval(t); window.removeEventListener('pointerdown', act, true); window.removeEventListener('keydown', act, true) }
+  }, [])
+  const [snoozed, setSnoozed] = useState<ReadonlySet<TipId>>(() => new Set())
+  const [shownTip, setShownTip] = useState<TipId | null>(null)
+  const live = useRef({ pal: toPal(colors, shares), fromScene: !!palette.fromScene, reduced: reducedMotion, fit: fitPrint, say, seen: sawDrag, dragged, gamut, chips, tip: tipDone })
+  useLayoutEffect(() => { live.current = { pal: toPal(colors, shares), fromScene: !!palette.fromScene, reduced: reducedMotion, fit: fitPrint, say, seen: sawDrag, dragged, gamut, chips, tip: tipDone } })
   const frame = useMemo<Frame>(() => ({
-    setPalette: (p, quiet) => {
+    setPalette: (raw, quiet) => {
       if (mute.current) return
+      const L = live.current
       const src = stage.current?.source
       const scene: SceneRef | null = src?.scene ? { source: src.id, knobs: src.scene() } : null
       emitted.current = scene
-      const fit = live.current.fit
-      dispatch({ type: 'set-palette', colors: p.colors, shares: p.shares, at: now(), text: src?.knob?.().text ?? src?.name ?? 'Scene', group: `scene-${src?.id ?? ''}-${dragNo.current}`, close: !quiet, keepLocked: true, scene, ...(fit ? { fit } : {}) })
-      sceneMade.current = palSig(p)
-      if (!quiet) { setPreview(null); dragNo.current++ }
-      // A drag is the first thing the quick start teaches; once done, it is not needed.
-      else live.current.seen()
+      const fit = L.fit
+      const p = L.chips.reduce((acc, id) => vary(acc, id, L.gamut), raw)
+      const names = L.chips.map((id) => VAR[id].name).join(' · ')
+      const text = src?.knob?.()?.text ?? src?.name ?? 'Scene'
+      dispatch({ type: 'set-palette', colors: p.colors, shares: p.shares, at: now(), text: names ? `${text} · ${names}` : text, group: `scene-${src?.id ?? ''}-${dragNo.current}`, close: !quiet, keepLocked: true, scene, ...(fit ? { fit } : {}) })
+      // A drag (or a tap) on the scene is the first thing the tips teach.
+      if (!quiet) { setPreview(null); dragNo.current++; if (pressed.current) { L.dragged(); L.seen() } }
+      else L.seen()
     },
     whisper: (t) => live.current.say(t),
     get palette() { return live.current.pal },
     listen: (fn) => { listeners.current.add(fn); return () => { listeners.current.delete(fn) } },
     get reduced() { return live.current.reduced },
     get holding() { return stage.current?.holding ?? false },
+    did: (what) => { if (what === 'walk' || what === 'shrink') live.current.tip(what) },
   }), [])
+
+  // Looking at another scene never costs your work: when the strip holds colours you changed (a kept variation, an
+  // edited colour or share), the next scene arrives without replacing them; touching it hands its colours over.
+  const go = useCallback((i: number, quiet = false) => {
+    const st = stage.current
+    if (!st) return
+    if (quiet || live.current.fromScene) { st.go(i, quiet); return }
+    mute.current = true
+    st.go(i, true)
+    mute.current = false
+    const src = st.source
+    if (src && st.index !== PICTURE) live.current.say(`${src.name}: ${splitWhisper(src.hint)[0].replace(/^(.+?[.!?])\s.*$/, '$1')} Your palette stays until you drag the scene.`)
+  }, [])
 
   // Mount the sources once. The saved scene is put back first, and the first arrival is muted, so a reload keeps the
   // palette exactly as it was (a variation of a sunset stays that variation).
   const startRef = useRef(start)
+  const prevGo = useRef<number | null>(null)
+  useEffect(() => {
+    // A finger or button down on the scene: the next scene palette is the person's own drag or tap.
+    const up = () => { window.setTimeout(() => { pressed.current = false }, 0) }
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    return () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up) }
+  }, [])
   useEffect(() => {
     const el = stageEl.current
     if (!el) return
     const st = new SourceStage(el, sources, frame, {
-      onGo: (i, quiet) => { setSourceIndex(i); setCard(null); setHold(null); if (!quiet) { const src = st.sources[i]; if (src) live.current.say(src.hint) } },
-      onHold: (why, x, y) => setHold(why ? { why, x, y } : null),
-      onDown: () => { dragNo.current++ },
+      onGo: (i, quiet) => {
+        setSourceIndex(i); setCard(null); setHold(null)
+        if (!st.sources[i]?.now) setNowCard(null)
+        if (!quiet) { const src = st.sources[i]; if (src) live.current.say(src.hint) }
+        // Seeing another light is what the "Leaf · Glow" and "Picture" tips teach (the first arrival is not a visit).
+        const id = st.sources[i]?.id
+        if (prevGo.current !== null && prevGo.current !== i) { if (id === 'leaf' || id === 'glow') tipDone('sources'); if (id === 'picture') tipDone('picture') }
+        prevGo.current = i
+      },
+      // On touch the hand covers the screen while it holds, so the bubble stays 2.5 s after lifting; the next touch closes it.
+      onHold: (why, x, y) => {
+        clearTimeout(holdOff.current)
+        if (why) { setHold({ why, x, y }); tipDone('hold') }
+        else if (matchMedia('(pointer: coarse)').matches) holdOff.current = window.setTimeout(() => setHold(null), 2500)
+        else setHold(null)
+      },
+      onDown: () => { dragNo.current++; pressed.current = true; if (holdOff.current) { clearTimeout(holdOff.current); holdOff.current = 0; setHold(null) } },
+      // A trackpad swipe goes through the same door as the tabs and arrow keys, so an edited palette stays.
+      onSwipe: (i) => go(i),
     })
     stage.current = st
     const b = startRef.current
@@ -304,7 +419,7 @@ export function App() {
     // A first visit opens on a computed sky, so the strip starts with its colours.
     if (!b.seen && !b.opened && b.source === 0 && !sc) { st.source?.show(false); st.source?.show(true); dispatch({ type: 'clear-history' }) }
     return () => { st.destroy(); stage.current = null }
-  }, [frame, sources])
+  }, [frame, sources, go, tipDone])
 
   // The palette on screen goes to every source that listens (the Picture paints it; a hovered variation too).
   const pal = useMemo(() => toPal(colors, shares), [colors, shares])
@@ -322,6 +437,9 @@ export function App() {
     const src = st.sources[at]
     if (!src?.scene || !src.restore) return
     // Undo back across a source switch: that source comes back on screen, quietly, with its knobs as they were.
+    // The Picture paints any palette, so on the Picture undo stays put: the coat takes the earlier colours back,
+    // and the other scene's knobs are put back out of sight for when you return to it.
+    if (at !== st.index && st.index === PICTURE) { mute.current = true; src.restore(sc.knobs); mute.current = false; return }
     if (at !== st.index) { src.restore(sc.knobs); mute.current = true; st.go(at, true); mute.current = false }
     if (!sameKnobs(src.scene(), sc.knobs)) src.restore(sc.knobs)
     // The knob was read while rendering, before this put it back: render once more so the slider value (keyboard,
@@ -332,18 +450,6 @@ export function App() {
 
   const source = sources[sourceIndex] ?? null
   const onPicture = sourceIndex === PICTURE
-  // Looking at another scene never costs your work: when the strip holds colours you changed (a kept variation, an
-  // edited colour or share), the next scene arrives without replacing them; touching it hands its colours over.
-  const go = useCallback((i: number, quiet = false) => {
-    const st = stage.current
-    if (!st) return
-    if (quiet || palSig(live.current.pal) === sceneMade.current) { st.go(i, quiet); return }
-    mute.current = true
-    st.go(i, true)
-    mute.current = false
-    const src = st.source
-    if (src && st.index !== PICTURE) live.current.say(`${src.name}: your palette stays. Drag or tap the scene to take its colours.`)
-  }, [])
 
   // ---- Variations and checks, from the palette (not a preview).
   // A variation's preview is exactly what Keep gives: locked colours stay where they are.
@@ -375,6 +481,7 @@ export function App() {
     if (c.id === 'value-steps') {
       const on = !s.squint
       dispatch({ type: 'squint', on })
+      if (on) tipDone('grey')
       say(on ? `Showing everything in grey, at the same values. ${why} Tap again for colour.` : 'Back to colour.')
       return
     }
@@ -387,12 +494,16 @@ export function App() {
       return
     }
     say(why)
-  }, [say, s.squint, s.vision, reasons])
+  }, [say, s.squint, s.vision, reasons, tipDone])
   const keep = useCallback((o: Offer) => {
+    // On a scene, a kept variation stays on as a chip, so the next drag keeps it (Picture and Look inside have no drag).
+    const chip = !!palette.fromScene && !onPicture && !inside && o.id in VAR
     dispatch({ type: 'set-palette', colors: o.pal.colors, shares: o.pal.shares, at: now(), text: o.name, keepLocked: true, close: true, ...(fitPrint ? { fit: fitPrint } : {}) })
     setPreview(null)
-    say(o.lesson)
-  }, [say, fitPrint])
+    tipDone('vary')
+    if (chip) { const id = o.id as VarId; setChips((c) => (c.includes(id) ? c : [...c, id].slice(-3))); say(`${o.lesson} ${o.name} stays on for the next drag.`) }
+    else say(o.lesson)
+  }, [say, fitPrint, palette.fromScene, onPicture, inside, tipDone])
 
   // ---- Space: a new scene from the source, or (on the Picture and inside) a new palette from the rule.
   const generate = useCallback((r: RuleId = rule, path: Station[] | null = moodPath) => {
@@ -401,14 +512,46 @@ export function App() {
     setPreview(null)
     say(made.text)
   }, [rule, moodPath, gamut, colors.length, say, fitPrint])
+  // New swaps the whole picture: at most about twice a second, so mashing Space never flashes the screen (WCAG 2.3.1).
+  const lastRenew = useRef(0)
   const renew = useCallback(() => {
+    const t = performance.now()
+    if (t - lastRenew.current < 450) return
+    lastRenew.current = t
     const src = stage.current?.source
     if (src?.renew && !inside) src.renew()
     else generate()
   }, [generate, inside])
 
+  // ---- Now: the scene for your time and place. The place is guessed from the clock's time zone (no permission);
+  // your exact place and today's weather come only when you ask, and nothing about them is saved.
+  const runNow = useCallback(async (want: 'guess' | 'exact' | 'weather' = 'guess') => {
+    const st = stage.current
+    if (!st) return
+    const busy = want === 'exact' ? 'place' : want === 'weather' ? 'weather' : ''
+    if (busy) setNowCard((c) => (c ? { ...c, busy } : c))
+    let error = ''
+    if (want === 'exact') {
+      try { nowPlace.current = await exactPlace(); nowWeather.current = null } catch (e) { error = (e as Error).message }
+    }
+    if (!nowPlace.current) { try { nowPlace.current = await guessPlace() } catch { /* no table: say so below */ } }
+    const place = nowPlace.current
+    if (!place) { setNowCard(null); say('Your place could not be guessed in this browser.'); return }
+    if (want === 'weather') {
+      try { nowWeather.current = await fetchWeather(place.lat, place.lon) } catch (e) { error = `Today's weather could not be loaded (${(e as Error).message}). The clear-day air is kept.` }
+    }
+    // A source without a time (Glow, Picture) hands over to the Sky; the switch and the new scene are one undo step.
+    if (!st.source?.now) { mute.current = true; st.go(0, true); mute.current = false }
+    const src = st.source
+    if (!src?.now) return
+    const w = src.id === 'sky' ? nowWeather.current : null
+    const line = src.now(new Date(), place, w ? weatherAir(w) : null)
+    say(`${line}${w ? ` ${weatherLine(w)}` : ''}${error ? ` ${error}` : ''}`)
+    setNowCard({ place, weather: w, busy: '' })
+  }, [say])
+
   // ---- Your colour: a typed hex becomes a locked colour that Space, the scenes and the variations keep.
-  const yourColour = useCallback((rgb: readonly [number, number, number]) => {
+  const yourColour = useCallback((rgb: readonly [number, number, number], line?: string) => {
     const lch = rgbToOklch([rgb[0], rgb[1], rgb[2]])
     const made = makeByRule(rule === 'mood' ? 'natural' : rule, newSeed(), gamut)
     const v = valueOf(lch)
@@ -420,17 +563,31 @@ export function App() {
     const hex = toHex([rgb[0], rgb[1], rgb[2]]).toUpperCase()
     dispatch({ type: 'load', palette: next, at: now(), text: `Your colour ${hex}` })
     go(PICTURE, true)
-    say(`Your colour ${hex} is locked. Space builds new palettes around it, and the scenes keep it too.`)
+    say(line ?? `Your colour ${hex} is locked. Space builds new palettes around it, and the scenes keep it too.`)
   }, [rule, gamut, fitPrint, palette.recipe, palette.name, go, say])
 
   // ---- "Say what you want": a colour code, a scene word, a rule or a variation.
   const ask = useRef<HTMLInputElement>(null)
+  /** Go to the scene that knows this word, and say the plain line instead of the scene's own. */
+  const landOn = useCallback((cw: ChildWord): boolean => {
+    if (cw.colour) { const rgb = parseHex(cw.colour); if (rgb) { yourColour(rgb, cw.line); return true } }
+    if (cw.rule) { setRule(cw.rule); go(PICTURE, true); generate(cw.rule); say(cw.line); return true }
+    const st = stage.current
+    if (st) for (let i = 0; i < st.sources.length; i++) {
+      if (st.sources[i]!.tune?.(cw.to)) { st.go(i, true); say(cw.line); return true }
+    }
+    return false
+  }, [say, yourColour, go, generate])
   const onAsk = useCallback((raw: string): boolean => {
     const w = raw.trim().toLowerCase()
     if (!w) return false
     const rgb = parseHex(w.startsWith('#') ? w : /^[0-9a-f]{3}([0-9a-f]{3})?$/.test(w) ? `#${w}` : '')
     if (rgb) { yourColour(rgb); return true }
+    if (/^(now|right now|today|here|outside|my sky|where i am)$/.test(w)) { void runNow(); return true }
     const st = stage.current
+    // A child's first words ("pink", "ocean", "rainbow") land on the nearest real thing, with a short line of their own.
+    const cw = childWord(w)
+    if (cw && landOn(cw)) return true
     if (st) for (let i = 0; i < st.sources.length; i++) {
       const line = st.sources[i]!.tune?.(w)
       if (line) { st.go(i, true); say(line); return true }
@@ -439,9 +596,14 @@ export function App() {
     if (r) { setRule(r.id); go(PICTURE, true); generate(r.id); return true }
     const v = (Object.keys(VAR) as VarId[]).find((k) => w === VAR[k].name.toLowerCase() || w === k || (k === 'contrast' && /contrast/.test(w))) ?? SYNONYMS.find(([re]) => re.test(w))?.[1]
     if (v) { keep({ id: v, name: VAR[v].name, lesson: VAR[v].lesson, pal: withLocks(vary(pal, v, gamut)) }); return true }
-    say('Not yet. Try a time of day (dawn, sunset, dusk), a season or a tree (autumn, ginkgo), a light (candle, daylight), a rule (chord, sunflower), a feeling (warm, muted, vivid, moody), or a hex code like #E4572E.')
+    say('Try a picture below, or a time of day (sunset, night), a season (autumn), a light (candle), a colour (pink, blue) or a code like #E4572E.')
     return false
-  }, [yourColour, say, go, generate, keep, pal, gamut, withLocks])
+  }, [yourColour, say, go, generate, keep, pal, gamut, withLocks, runNow, landOn])
+  const asked = useCallback((raw: string) => { const ok = onAsk(raw); if (ok) tipDone('type'); return ok }, [onAsk, tipDone])
+
+  // ---- Make opens on the format for where it was opened from (the gradient bar: the CSS gradient).
+  const [makeFrom, setMakeFrom] = useState<Format | null>(null)
+  const openMake = useCallback((from: Format | null = null) => { setMakeFrom(from); setExporting(true); tipDone('make') }, [tipDone])
 
   // ---- Files: open, paste, drop, save, share (as in 0.2). Opened colours show on the Picture.
   const fileInput = useRef<HTMLInputElement>(null)
@@ -474,6 +636,18 @@ export function App() {
     const url = `${location.origin}${location.pathname}#${shareHash(docNow())}`
     navigator.clipboard.writeText(url).then(() => status('Link copied: it opens this palette with its shares.'), () => status('The browser did not allow copying the link.'))
   }, [docNow, status])
+  // Make's first format: a postcard of the scene with its colours underneath.
+  /** An untitled palette is named by the scene's own words: "Leopard", "Sky, sun 7° up", "Leaf, autumn". */
+  const sceneTitle = (): string | null => {
+    const src = stage.current?.source
+    const said = src?.knob?.()?.text
+    return src && said ? sceneWords(src, said) : null
+  }
+  const makePostcard = useCallback(async () => {
+    const blob = await snapshot(stageEl.current, stage.current?.source)
+    const title = palette.name.trim() && palette.name !== UNTITLED ? titleOf(palette.name) : sceneTitle() ?? titleOf(palette.name)
+    return blob ? await postcardOf(blob, colors, shares, title) : null
+  }, [colors, shares, palette.name])
   const savePicture = useCallback(async () => {
     const src = stage.current?.source
     const name = `${fileStem(palette.name)}-${src?.id ?? 'picture'}.png`
@@ -524,15 +698,19 @@ export function App() {
       try {
         localStorage.setItem(SAVE_KEY, JSON.stringify({
           doc: toDoc(colors, { name: titleOf(palette.name), gamut, recipe: palette.recipe, locked: palette.locked, ...(palette.shares ? { shares: palette.shares } : {}) }),
-          mode, scene: palette.scene ?? null, source: SOURCE_IDS[sourceIndex], rule, path: moodPath, seen, version: 3,
+          mode, scene: palette.scene ?? null, fromScene: !!palette.fromScene, source: SOURCE_IDS[sourceIndex], rule, path: moodPath, seen, version: 3,
         }))
       } catch { /* storage full or blocked */ }
     }, 300)
     return () => clearTimeout(t)
   }, [colors, palette, gamut, mode, sourceIndex, rule, moodPath, seen])
 
+  const squintRef = useRef(s.squint)
+  useLayoutEffect(() => { squintRef.current = s.squint })
   // ---- Look inside: 0.2's views over the scene. The scene sleeps meanwhile and wakes without replacing the palette.
-  const openInside = useCallback((v: InsideId) => {
+  const openInside = useCallback((v0: InsideId) => {
+    // Seeing in grey asks about values: Look inside opens on Values then.
+    const v = v0 === 'explore' && squintRef.current ? 'bench' : v0
     setCard(null)
     setWhisper(null)
     setInside(v)
@@ -659,7 +837,7 @@ export function App() {
         else if (k === 'y') { e.preventDefault(); undo(true) }
         else if (k === 's') { e.preventDefault(); saveFile() }
         else if (k === 'o') { e.preventDefault(); fileInput.current?.click() }
-        else if (k === 'e') { e.preventDefault(); setExporting(true) }
+        else if (k === 'e') { e.preventDefault(); openMake() }
         return
       }
       if (e.altKey) return
@@ -668,6 +846,7 @@ export function App() {
         tabbed.current = false
         if (hold) { setHold(null); return }
         if (card) { closeCard(true); return }
+        if (nowCard) { setNowCard(null); return }
         // Inside, a view's own Esc (leave an experiment, unpin a colour) comes first; then Esc closes Look inside.
         if (inside) { if (mounted.current?.key?.(e)) e.preventDefault(); else closeInside() }
         return
@@ -717,7 +896,7 @@ export function App() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [help, exporting, card, hold, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, closeInside, closeCard, removeColour])
+  }, [help, exporting, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, closeInside, closeCard, removeColour, openMake])
 
   // ---- The colour card, opened from the strip.
   const openCard = useCallback((i: number) => {
@@ -727,7 +906,8 @@ export function App() {
     const left = seg ? Math.min(window.innerWidth - w - 12, Math.max(12, seg.left + seg.width / 2 - w / 2)) : 12
     setCard({ i, left })
     dispatch({ type: 'select', index: i })
-  }, [])
+    tipDone('card')
+  }, [tipDone])
   const cardSwatch = card ? colors[card.i] : undefined
 
   // The natural gradient of the scene, or the palette blended light to dark.
@@ -741,42 +921,93 @@ export function App() {
     if (!printModelNow || !print) return
     const moved = colors.filter((_, i) => !print.colors[i]?.fits && !palette.locked[i]).length
     if (!moved) { status('The colours the press cannot print are locked. Unlock them to fit them.'); return }
-    dispatch({ type: 'set-palette', colors: colors.map((c, i) => (print.colors[i]?.fits || palette.locked[i] ? c.lch : printModelNow.fit(c.lch))), shares, at: now(), text: `Fitted ${moved} colour${moved === 1 ? '' : 's'} to ${profile.short}`, keepLocked: true, close: true })
+    dispatch({ type: 'set-palette', colors: colors.map((c, i) => (print.colors[i]?.fits || palette.locked[i] ? c.lch : printModelNow.fit(c.lch))), shares, at: now(), text: `Fitted ${moved} colour${moved === 1 ? '' : 's'} to ${profile.short}`, keepLocked: true, close: true, edit: false })
   }, [printModelNow, print, colors, palette.locked, shares, profile.short, status])
   const outOfPress = print ? print.colors.filter((c) => !c.fits).length : 0
 
   const sourceName = source?.name ?? ''
-  const quickStart = !seen && !inside && sourceIndex === 0
   // The scene's knob for the keyboard and screen readers (the stage is a slider while a source has one).
   const knob = !inside && source?.knob ? source.knob() : null
+  const scenePhrase = source && knob ? sceneWords(source, knob.text) : null
   // A light scene in dark mode gets dense glass, so the text on it stays readable.
   const lightScene = !inside && !!source?.light?.(shown)
   const newTip = NEW_TIP[source?.id ?? ''] ?? 'New'
+  const narrow = useMedia('(max-width: 1100px)')
+
+  // ---- The one tip on screen now, and where it points.
+  const tipBusy = !!inside || !!card || !!hold || help || exporting || more || askOpen || !!nowCard || !!previewOffer
+  const tip = nextTip(tipMem, { source: source?.id ?? '', busy: tipBusy, returning, today, sinceDrag: clock.sinceDrag, idle: clock.idle, drags, snoozed, showing: shownTip })
+  // A new tip came on screen: a returning visit counts it against its one a day.
+  if (tip && tip !== shownTip) { setShownTip(tip); if (returning) setTipMem((m) => noteShown(m, true, today)) }
+  useEffect(() => {
+    if (!tip || !snoozes(tip)) return
+    const t = window.setTimeout(() => setSnoozed((x) => new Set(x).add(tip)), SNOOZE_S * 1000)
+    return () => clearTimeout(t)
+  }, [tip])
+  const press = coarse ? 'Touch and hold' : 'Press and hold'
+  const tap = coarse ? 'Tap' : 'Click'
+  const widest = shares.reduce((b, v, i, a) => (v > (a[b] ?? 0) ? i : b), 0)
+  const sid = source?.id ?? ''
+  const tipSpec: TipSpec | null = !tip ? null
+    : tip === 'drag' ? (knob ? { text: DRAG_TIP[sid] ?? 'Drag the scene', at: knob.at, side: 'above', ring: true, ghost: GHOST[sid] ?? [0, 56] } : null)
+    : tip === 'walk' ? (knob ? { text: 'Drag along the animals', at: knob.at, side: 'below', ghost: [96, 0] } : null)
+    : tip === 'shrink' ? { text: coarse ? 'Pinch the pattern to shrink it' : 'Scroll on the pattern to shrink it', at: [window.innerWidth / 2, window.innerHeight * 0.42], side: 'above', ring: true }
+    : tip === 'hold' ? (knob ? { text: `${press} ${HOLD_WHAT[sid] ?? 'the scene to see why'}`, at: knob.at, side: 'above' } : null)
+    : tip === 'vary' ? { text: coarse ? 'Hold to try · tap to keep' : 'Hover to try · click to keep', at: '.f-vars', side: 'above' }
+    : tip === 'grey' ? { text: `${tap} to see it in grey`, at: '[data-check="value-steps"]', side: 'above' }
+    : tip === 'sources' ? { text: 'More pictures: Leaf · Glow', at: '.f-sources, .f-source-pick', side: 'below' }
+    : tip === 'type' ? { text: 'Or type: pink, zebra, candle', at: '.f-ask, .f-ask-door', side: 'below' }
+    : tip === 'card' ? { text: `${tap} a colour for its card`, at: `.f-seg[data-i="${widest}"]`, side: 'above' }
+    : tip === 'seam' ? { text: 'Drag a line to give a colour more room', at: '.f-seam', side: 'above' }
+    : tip === 'picture' ? { text: 'Grow it as animal patterns: Picture', at: '.f-sources [role="tab"]:nth-child(4), .f-source-pick', side: 'below' }
+    : { text: 'Take it out: Make', at: '.f-make', side: 'below' }
+  const tipText = tipSpec?.text ?? ''
+  useEffect(() => {
+    if (!readAloud || !tipText) return
+    // The wordless first hint speaks when its words appear.
+    const t = window.setTimeout(() => speak(tipText), tip === 'drag' && !reducedMotion ? 3200 : 300)
+    return () => clearTimeout(t)
+  }, [readAloud, tipText, tip, reducedMotion])
+  // Before the first hold (or 20 s after the first drag), the variations wait at 60 %; before the first drag, the checks
+  // show no warnings.
+  const quietVariations = !returning && !tipMem.done.includes('hold') && !tipMem.done.includes('vary') && (clock.sinceDrag ?? 0) < 20 && !onPicture
+  const calmChecks = !tipMem.done.includes('drag') && !!palette.fromScene
   const onStageKey = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.target !== e.currentTarget) return
     const src = stage.current?.source
     if (!src) return
     if (e.key === ' ') { e.preventDefault(); e.stopPropagation(); renew(); return }
+    // Left and right change the scene everywhere (as the tabs and a trackpad swipe do); up and down turn its knob.
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); setHold(null); go((stage.current?.index ?? sourceIndex) + (e.key === 'ArrowRight' ? 1 : -1)); return }
     if (!src.step) return
-    const up = e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'PageUp'
-    const down = e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'PageDown'
-    if (up || down) { e.preventDefault(); e.stopPropagation(); setHold(null); src.step(up ? 1 : -1, e.shiftKey || e.key.startsWith('Page')); setSeen(true); return }
+    const up = e.key === 'ArrowUp' || e.key === 'PageUp'
+    const down = e.key === 'ArrowDown' || e.key === 'PageDown'
+    if (up || down) { e.preventDefault(); e.stopPropagation(); setHold(null); src.step(up ? 1 : -1, e.shiftKey || e.key.startsWith('Page')); sawDrag(); dragged(); return }
+    if (src.zoom && (e.key === '+' || e.key === '=' || e.key === '-' || e.key === '_' || e.key === '0') && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault(); e.stopPropagation()
+      src.zoom(e.key === '0' ? 0 : e.key === '-' || e.key === '_' ? -1 : 1)
+      return
+    }
     if (e.key === 'Enter' || e.key === 'h' || e.key === 'H') {
       e.preventDefault(); e.stopPropagation()
       const k = src.knob?.()
-      const w = k ? src.why(k.at[0], k.at[1]) : null
-      setHold((h) => (h || !w || !k ? null : { why: w, x: k.at[0], y: k.at[1] }))
+      // A source whose knob sits away from the picture (Picture's animal walk) says where its explanation opens.
+      const at = src.whyAt?.() ?? k?.at
+      const w = at ? src.why(at[0], at[1]) : null
+      if (w) tipDone('hold')
+      setHold((h) => (h || !w || !at ? null : { why: w, x: at[0], y: at[1] }))
     }
   }
 
   return (
-    <div className={`studio f-studio${s.squint ? ' squint' : ''}${s.vision !== 'normal' ? ` cvd-${s.vision}` : ''}${inside ? ' inside' : ''}${lightScene ? ' scene-light' : ''}`}>
+    <div className={`studio f-studio${s.squint ? ' squint' : ''}${s.vision !== 'normal' ? ` cvd-${s.vision}` : ''}${inside ? ' inside' : ''}${lightScene ? ' scene-light' : ''}${hold ? ' holding' : ''}`}>
       <SeeingFilters />
       {/* One element always: the sources live inside it. It is a slider while the source has a knob. */}
       <main className="f-stage" ref={stageEl} onKeyDown={onStageKey} onBlur={() => setHold(null)}
         {...(knob
-          ? { role: 'slider', tabIndex: 0, 'aria-label': `${sourceName}: ${knob.label}. Arrow keys turn it; Enter shows why.`, 'aria-valuemin': knob.min, 'aria-valuemax': knob.max, 'aria-valuenow': knob.value, 'aria-valuetext': knob.text }
+          ? { role: 'slider', tabIndex: 0, 'aria-label': `${sourceName}: ${knob.label}`, 'aria-describedby': 'stage-keys', 'aria-valuemin': knob.min, 'aria-valuemax': knob.max, 'aria-valuenow': knob.value, 'aria-valuetext': knob.spoken ?? knob.text }
           : { 'aria-label': `Scene: ${sourceName}` })} />
+      <span id="stage-keys" className="visually-hidden">Up and down arrows turn it. Left and right arrows change the scene. Enter shows why.</span>
 
       {!inside ? (
         <nav className="f-nav glass pill" aria-label="Sources">
@@ -797,9 +1028,19 @@ export function App() {
             <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3 6h3.2c1.7 0 2.6.6 3.6 2l2.4 4c.9 1.4 1.9 2 3.6 2H17M3 14h3.2c1.4 0 2.3-.4 3.1-1.3M12.7 7.3c.8-.9 1.7-1.3 3.1-1.3H17M14.5 3.5 17 6l-2.5 2.5M14.5 11.5 17 14l-2.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
             <span className="f-new-label">New</span>
           </button>
-          <input ref={ask} className="f-ask" type="search" placeholder="dusk, autumn, candle…" aria-label="Say what you want: a time of day, a season, a light, a rule or a colour code"
+          {source?.now ? (
+            <button type="button" className="f-new f-now" onClick={() => void runNow()} aria-label={`Now: ${source.id === 'sky' ? 'the sky for your time and place' : 'the season where you are'}`}
+              data-tip={source.id === 'sky' ? 'Now: the sun where it is for you, from your clock and time zone' : 'Now: the season where you are, from the date'}>
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M10 6.2V10l2.6 1.8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <span className="f-new-label">Now</span>
+            </button>
+          ) : null}
+          <button type="button" className="f-ask-door" aria-label="Say what you want, or type a colour code" onClick={() => setAskOpen(true)}>
+            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="m12.3 12.3 4.2 4.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+          </button>
+          <input ref={ask} className="f-ask" type="search" onFocus={() => setAskFocus(true)} onBlur={() => setAskFocus(false)} placeholder={narrow ? 'dusk, candle…' : 'dusk, candle, #E4572E…'} aria-label="Say what you want: a time of day, a season, a light, a rule or a colour code"
             data-tip={`Say what you want: dusk, autumn ginkgo, candle, chord, warmer, or a hex code.${coarse ? '' : ' Press / to type.'}`}
-            onKeyDown={(e) => { if (e.key === 'Enter') { if (onAsk(e.currentTarget.value)) { e.currentTarget.value = ''; e.currentTarget.blur() } } else if (e.key === 'Escape') e.currentTarget.blur() }} />
+            onKeyDown={(e) => { if (e.key === 'Enter') { if (asked(e.currentTarget.value)) { e.currentTarget.value = ''; e.currentTarget.blur() } } else if (e.key === 'Escape') e.currentTarget.blur() }} />
           {s.past.length ? (
             <button type="button" className="icon f-undo" aria-label="Undo" data-tip="Undo" data-key={coarse ? undefined : '⌘Z'} onClick={() => undo()}>
               <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M7.5 4.5 4 8l3.5 3.5M4.5 8h7a4.5 4.5 0 0 1 0 9H9" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -810,21 +1051,39 @@ export function App() {
         <InsideBar view={inside} onView={(v) => setInside(v)} onDone={closeInside} />
       )}
 
-      {quickStart ? (
-        <div className="f-quick glass" role="note" aria-label="Quick start">
-          <ol>
-            <li><b>Drag the sun.</b> The palette below follows it.</li>
-            <li><b>Hold anywhere</b> to see why the colours are what they are.</li>
-            <li>{coarse ? <><b>Pick Leaf, Glow or Picture</b> at the top for other light.</> : <><b>Press ← →</b>, or pick Leaf, Glow or Picture at the top, for other light.</>}</li>
-          </ol>
-          <button type="button" onClick={() => setSeen(true)}>Got it</button>
+      {nowCard && !inside ? (
+        <div className="f-now-card glass" role="group" aria-label="Now">
+          <p>
+            <b>{nowCard.place.from === 'exact' ? 'Your place' : nowCard.place.from === 'zone' ? `Near ${nowCard.place.label.replace(/^near /, '')}` : 'Your time zone'}</b>
+            {nowCard.place.from === 'zone' ? ', from your time zone' : nowCard.place.from === 'exact' ? ', to about 10 km' : ''}
+            {nowCard.weather ? <> · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather by Open-Meteo</a></> : null}
+          </p>
+          <div className="f-now-actions">
+            {nowCard.place.from !== 'exact' ? <button type="button" disabled={!!nowCard.busy} onClick={() => void runNow('exact')} data-tip="The browser asks first. Rounded to 0.1° and not saved.">{nowCard.busy === 'place' ? 'Finding…' : 'Use my exact place'}</button> : null}
+            {source?.id === 'sky' ? <button type="button" disabled={!!nowCard.busy} onClick={() => void runNow('weather')} data-tip="Asks Open-Meteo for today's haze and fog at your rounded place. Clouds are not drawn yet.">{nowCard.busy === 'weather' ? 'Loading…' : nowCard.weather ? 'Update the weather' : "Add today's weather"}</button> : null}
+            <button type="button" className="icon" aria-label="Close" onClick={() => setNowCard(null)}>×</button>
+          </div>
         </div>
       ) : null}
+
+      {tipSpec && tip ? <Tip key={tip} spec={tipSpec} onClose={() => tipDone(tip)} /> : null}
 
       {askOpen ? (
         <input ref={askPhone} className="f-ask-phone glass" type="search" placeholder="dusk, autumn, candle, #E4572E…" aria-label="Say what you want: a time of day, a season, a light, a rule or a colour code" autoFocus
           onBlur={() => setAskOpen(false)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { if (onAsk(e.currentTarget.value)) setAskOpen(false) } else if (e.key === 'Escape') setAskOpen(false) }} />
+          onKeyDown={(e) => { if (e.key === 'Enter') { if (asked(e.currentTarget.value)) setAskOpen(false) } else if (e.key === 'Escape') setAskOpen(false) }} />
+      ) : null}
+      {(askFocus || askOpen) && !inside ? (
+        // Picture buttons for children who can't spell yet: each is a word the scenes know. Pressing one keeps the field's focus.
+        <div className={askOpen ? 'f-words phone glass' : 'f-words glass'} role="group" aria-label="Or pick a picture">
+          {PICTURE_WORDS.map((p) => (
+            <button key={p.label} type="button" aria-label={p.label} data-tip={p.label} onPointerDown={(e) => e.preventDefault()}
+              onClick={() => { if (landOn(p.word)) tipDone('type'); ask.current?.blur(); setAskOpen(false) }}>
+              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">{WORD_ICONS[p.icon]}</svg>
+              <span>{p.label}</span>
+            </button>
+          ))}
+        </div>
       ) : null}
 
       <div className="f-top-right">
@@ -832,18 +1091,22 @@ export function App() {
           <button type="button" className="glass f-inside-btn" onClick={() => openInside('explore')} data-tip="Look inside: where your colours sit among all colours, and five more ways to see them" aria-label="Look inside">
             <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 2.5 17 6.3v7.4L10 17.5 3 13.7V6.3L10 2.5Zm0 0v7.6m0 0 7-3.8M10 10.1 3 6.3m7 3.8v7.4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
             <span className="f-inside-label">Look inside</span>
+            <span className="f-inside-short">Inside</span>
           </button>
         ) : null}
         <button type="button" className="icon glass f-help" aria-label="Help" data-tip="Help and shortcuts" data-key="?" onClick={() => setHelp(true)}>?</button>
         <button type="button" className="icon glass f-more" aria-label="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((m) => !m)}>
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="4.5" cy="10" r="1.6" fill="currentColor" /><circle cx="10" cy="10" r="1.6" fill="currentColor" /><circle cx="15.5" cy="10" r="1.6" fill="currentColor" /></svg>
         </button>
-        <button type="button" className="f-make" onClick={() => setExporting(true)} data-tip="Take your palette out: CSS and Tailwind, Figma tokens, Adobe and Procreate swatches, print inks, a picture, a link" data-key={coarse ? undefined : '⌘E'}>Make</button>
+        <button type="button" className="f-make" onClick={() => openMake()} data-tip="Take your palette out: CSS and Tailwind, Figma tokens, Adobe and Procreate swatches, print inks, a picture, a link" data-key={coarse ? undefined : '⌘E'}>Make</button>
       </div>
       {more ? (
         <div className="f-more-menu glass" role="menu" aria-label="More" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setMore(false) } }}>
           {!inside ? <button type="button" role="menuitem" autoFocus onClick={() => { setMore(false); setAskOpen(true) }}>Say what you want…</button> : null}
+          {!inside ? <button type="button" role="menuitem" className="f-more-now" onClick={() => { setMore(false); void runNow() }}>Now: your time and place</button> : null}
           {!inside ? <button type="button" role="menuitem" onClick={() => { setMore(false); openInside('explore') }}>Look inside</button> : null}
+          <button type="button" role="menuitemcheckbox" aria-checked={readAloud} onClick={() => { setMore(false); setReadAloud((r) => { if (!r) speak('I will read the short lines aloud.'); return !r }) }}>{readAloud ? 'Read to me: on' : 'Read to me'}</button>
+          <button type="button" role="menuitem" onClick={() => { setMore(false); fileInput.current?.click() }}>Open a palette…</button>
           <button type="button" role="menuitem" onClick={() => { setMore(false); setHelp(true) }}>Help</button>
         </div>
       ) : null}
@@ -880,10 +1143,14 @@ export function App() {
 
       <div ref={dockRef}>
         <Dock colors={shownColors} shares={shownShares} locked={preview ? [] : palette.locked} previewing={previewOffer?.id ?? null} open={card?.i ?? -1} selected={selected} look={look} gamut={gamut}
-          gradient={gradLine} gradientTip={gradTip} offers={offers} showVariations={!inside} checks={checks} whisper={card === null ? whisper?.text ?? null : null}
+          gradient={gradLine} gradientTip={gradTip} gradientLabel={natural && natural.length > 1 && source ? GRAD_LABEL[source.id] ?? 'The scene’s gradient' : 'Light to dark'}
+          offers={offers} showVariations={!inside} quietVariations={quietVariations} checks={checks} calmChecks={calmChecks} whisper={card === null ? whisper?.text ?? null : null}
+          chips={inside ? [] : chips.map((id) => ({ id, name: VAR[id].name }))}
+          onChipOff={(id) => { setChips((c) => c.filter((x) => x !== id)); const v = VAR[id as VarId]; if (v) say(`${v.name} is off. The next drag gives the scene’s own colours.`) }}
+          natural={!!palette.fromScene} onWhisperHold={(h) => setWhisperHeld(h ? whisper?.text ?? null : null)} onWhy={() => setWhisper((w) => (w ? { ...w, at: now(), why: true } : w))}
           showing={{ 'value-steps': s.squint, 'red-green': s.vision !== 'normal' }}
-          onPreview={setPreview} onKeep={keep} onOpen={openCard} onExplain={explain} onGradient={() => setExporting(true)}
-          onShares={(sh, text, group) => dispatch({ type: 'shares', shares: sh, ratio: null, at: now(), text, group })} />
+          onPreview={setPreview} onKeep={keep} onOpen={openCard} onExplain={explain} onGradient={() => openMake('grad-css')}
+          onShares={(sh, text, group) => { dispatch({ type: 'shares', shares: sh, ratio: null, at: now(), text, group }); tipDone('seam') }} />
       </div>
 
 
@@ -903,7 +1170,7 @@ export function App() {
       <input ref={fileInput} type="file" accept=".json,.gpl,.txt,.css,.scss,.hex,text/plain,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) openFile(f); e.target.value = '' }} />
 
       {exporting ? (
-        <ExportDialog title="Make" palette={{ name: palette.name, colors, gamut }} gradient={grad} recipe={palette.recipe} locked={palette.locked} shares={shares} {...(cmykOf ? { cmyk: cmykOf } : {})}
+        <ExportDialog title="Make" initial={makeFrom} postcard={makePostcard} suggested={scenePhrase ?? undefined} palette={{ name: palette.name, colors, gamut }} gradient={grad} recipe={palette.recipe} locked={palette.locked} shares={shares} {...(cmykOf ? { cmyk: cmykOf } : {})}
           natural={natural && natural.length > 1 && source ? { colors: natural, note: GRADIENT_NOTE[source.id] ?? '' } : null}
           onRename={(name) => dispatch({ type: 'rename', name, at: now() })} onClose={() => setExporting(false)} onStatus={status}
           top={
@@ -935,10 +1202,16 @@ export function App() {
             </div>
           } />
       ) : null}
-      {help ? <HelpDialog version={__APP_VERSION__} mode={inside && inside !== 'previews' && inside !== 'bench' ? modeInfo : null} onClose={() => setHelp(false)} /> : null}
+      {help ? <HelpDialog version={__APP_VERSION__} readAloud={readAloud} onReadAloud={(on) => { setReadAloud(on); if (on) speak('I will read the short lines aloud.') }} mode={inside && inside !== 'previews' && inside !== 'bench' ? modeInfo : null} onClose={() => setHelp(false)}
+        onTipsAgain={() => { setTipMem(freshMemory()); setReturning(false); setSnoozed(new Set()); setShownTip(null); firstDrag.current = null; setHelp(false) }} /> : null}
       <TooltipLayer />
     </div>
   )
+}
+
+/** A scene's knob words as a title: "Leopard" on the Picture, "Sky, sun 7° up" elsewhere. */
+function sceneWords(src: { id: string; name: string }, said: string): string {
+  return src.id === 'picture' ? said : `${src.name}, ${said.charAt(0).toLowerCase()}${said.slice(1)}`
 }
 
 /** The hold bubble: what is under the finger, as a small chart and a sentence. */
@@ -949,8 +1222,19 @@ function HoldBubble(props: { why: Why; x: number; y: number }) {
     const el = ref.current
     if (!el) return
     const w = el.offsetWidth, h = el.offsetHeight
-    const left = Math.min(window.innerWidth - w - 12, Math.max(12, props.x - w / 2))
-    const top = props.y - h - 28 >= 12 ? props.y - h - 28 : Math.min(window.innerHeight - h - 12, props.y + 28)
+    // On a short screen the dock is a column on the right: the bubble stays to its left.
+    const d = document.querySelector('.f-dock')?.getBoundingClientRect()
+    const right = d && matchMedia('(max-height: 500px)').matches ? d.left - 12 : window.innerWidth - 12
+    const left = Math.min(right - w, Math.max(12, props.x - w / 2))
+    // Above the finger, unless that covers the controls along the top (the Picture's animals sit there): then below it.
+    const covers = (t: number) => Array.from(document.querySelectorAll('.f-nav, .f-top-right, .f-rules, .coatwalk')).some((n) => {
+      const r = n.getBoundingClientRect()
+      return r.width > 0 && r.bottom > t && r.top < t + h && r.right > left && r.left < left + w
+    })
+    const above = props.y - h - 28, below = Math.min(window.innerHeight - h - 12, props.y + 28)
+    // A finger hides what is under it: on touch the bubble goes above even over the top controls (it is brief).
+    const touch = matchMedia('(pointer: coarse)').matches
+    const top = above >= 12 && (touch || !covers(above)) ? above : below >= props.y + 12 || above < 12 ? below : above
     setPos({ left, top })
   }, [props.x, props.y, props.why])
   return (
@@ -960,6 +1244,44 @@ function HoldBubble(props: { why: Why; x: number; y: number }) {
       <p>{props.why.text}</p>
     </div>
   )
+}
+
+/** Line icons for the picture buttons under the search box. */
+const WORD_ICONS: Record<string, React.ReactNode> = {
+  sunset: <g fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M3 17h18M7 17a5 5 0 0 1 10 0M12 7.5v2M6.3 10.3l1.4 1.4M17.7 10.3l-1.4 1.4M8 20.5h8" /></g>,
+  sun: <g fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" /></g>,
+  moon: <path d="M15 4a8 8 0 1 0 5 13.5A6.5 6.5 0 0 1 15 4Z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />,
+  leaf: <g fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M5 19C5 11 10 5.5 19.5 5 19 14 13.5 19 5 19Z" /><path d="M5 19l8-8" /></g>,
+  flame: <path d="M12 3c3.2 4 5.5 6.3 5.5 10.2a5.5 5.5 0 0 1-11 0c0-2.2 1-3.8 2.2-4.9 0 2 .9 3.2 2 3.2 0-3.2 0-5.3 1.3-8.5Z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />,
+  star: <path d="m12 3.5 2.5 5.3 5.8.7-4.3 4 1.1 5.7L12 16.4l-5.1 2.8L8 13.5l-4.3-4 5.8-.7L12 3.5Z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />,
+}
+
+/** A postcard: the scene on top, the palette at its shares underneath (with small gaps), and its name in the margin. */
+async function postcardOf(scene: Blob, colors: readonly Swatch[], shares: readonly number[], title: string): Promise<Blob | null> {
+  const img = await createImageBitmap(scene)
+  const W = 1600, pad = 48, gap = 6
+  // The picture keeps its shape; a tall phone screen is cropped to 4:5 round its middle.
+  const ratio = Math.min(img.height / img.width, 1.25)
+  const ph = Math.round((W - pad * 2) * ratio), sh = Math.round(W * 0.07)
+  const H = pad + ph + 18 + sh + 96
+  const c = document.createElement('canvas')
+  c.width = W; c.height = H
+  const g = c.getContext('2d')
+  if (!g) return null
+  g.fillStyle = '#fbfaf7'; g.fillRect(0, 0, W, H)
+  const srcH = img.width * ratio
+  g.drawImage(img, 0, (img.height - srcH) / 2, img.width, srcH, pad, pad, W - pad * 2, ph)
+  const total = colors.reduce((a, _, i) => a + (shares[i] ?? 1 / colors.length), 0) || 1
+  const inner = W - pad * 2 - gap * (colors.length - 1)
+  let x = pad
+  colors.forEach((col, i) => { const w = (inner * (shares[i] ?? 1 / colors.length)) / total; g.fillStyle = col.hex; g.fillRect(x, pad + ph + 18, w, sh); x += w + gap })
+  g.textBaseline = 'alphabetic'
+  g.fillStyle = '#1d1d1f'; g.font = '600 34px -apple-system, BlinkMacSystemFont, system-ui, sans-serif'
+  g.fillText(title, pad, H - 40)
+  g.fillStyle = '#8a8a8e'; g.font = '500 24px -apple-system, BlinkMacSystemFont, system-ui, sans-serif'; g.textAlign = 'right'
+  g.fillText('Color Studio', W - pad, H - 40)
+  img.close()
+  return await new Promise<Blob | null>((res) => c.toBlob((b) => res(b), 'image/png'))
 }
 
 /** The scene on screen as a PNG: a WebGL canvas is copied into a 2D canvas; an SVG scene is drawn at twice its size. */

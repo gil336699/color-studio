@@ -1,6 +1,6 @@
 // Export: every format with a live preview, Copy and Download. Files are named so they sync safely (letters, numbers,
 // dashes). In CMYK mode the Adobe swatches and the SVG card carry the inks of the chosen press condition.
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { MIX_SPACES, PROCREATE_MAX, toAco, toAse, toProcreate, toCss, toCssGradient, toDtcg, toGpl, toScss, toSvgCard, toSvgGradient, toTailwind3, toTailwind4, toText, toDoc, makeSwatch, type CmykOf, type ExportPalette, type Oklch, type Recipe } from '../engine'
 import { gradientStops, type GradientSettings } from '../lib/gradient-settings'
 import { Dialog } from './Overlay'
@@ -8,9 +8,10 @@ import { titleOf } from '../state'
 import { download, fileStem, svgToPng } from '../lib/download'
 import { arrowTo } from '../lib/keys'
 
-type Format = 'css' | 'scss' | 'tw4' | 'tw3' | 'dtcg' | 'json' | 'ase' | 'aco' | 'procreate' | 'gpl' | 'svg' | 'png' | 'txt' | 'grad-css' | 'grad-svg' | 'grad-png'
+export type Format = 'postcard' | 'css' | 'scss' | 'tw4' | 'tw3' | 'dtcg' | 'json' | 'ase' | 'aco' | 'procreate' | 'gpl' | 'svg' | 'png' | 'txt' | 'grad-css' | 'grad-svg' | 'grad-png'
 
 const FORMATS: { id: Format; label: string; ext: string; for: string }[] = [
+  { id: 'postcard', label: 'Postcard', ext: 'postcard.png', for: 'The picture you made, with its colours underneath: to share, print or put on the fridge.' },
   { id: 'css', label: 'CSS variables', ext: 'css', for: 'Web: hex for every browser, OKLCH where supported.' },
   { id: 'tw4', label: 'Tailwind 4', ext: 'tailwind.css', for: 'An @theme block of --color-* variables.' },
   { id: 'tw3', label: 'Tailwind 3', ext: 'js', for: 'A config snippet.' },
@@ -29,23 +30,60 @@ const FORMATS: { id: Format; label: string; ext: string; for: string }[] = [
   { id: 'txt', label: 'Text', ext: 'txt', for: 'Hex codes and names, one per line.' },
 ]
 
+/** What a palette is for, as the first question Make asks: each narrows the list to its formats. */
+const PURPOSES: { id: string; label: string; formats: readonly Format[] }[] = [
+  { id: 'paint', label: 'Paint and print', formats: ['postcard', 'png', 'svg', 'ase', 'procreate', 'grad-png', 'txt'] },
+  { id: 'design', label: 'Design apps', formats: ['dtcg', 'ase', 'procreate', 'aco', 'gpl', 'svg', 'grad-svg', 'grad-png'] },
+  { id: 'code', label: 'Code', formats: ['css', 'tw4', 'tw3', 'scss', 'grad-css', 'dtcg', 'json', 'txt'] },
+]
+const FORMAT_KEY = 'color-studio/make-format'
+const remembered = (): Format | null => {
+  try { const v = localStorage.getItem(FORMAT_KEY); return FORMATS.some((x) => x.id === v) ? (v as Format) : null } catch { return null }
+}
+
 export function ExportDialog(props: {
   palette: ExportPalette; gradient: GradientSettings; recipe: Recipe; locked: readonly boolean[]; shares?: readonly number[]; cmyk?: CmykOf
   /** A natural gradient (the sky from zenith to horizon, a leaf through the seasons) used instead of the palette's blend. */
   natural?: { colors: readonly Oklch[]; note: string } | null
   title?: string
+  /** Open on this format (the gradient bar opens the CSS gradient); otherwise the last one used. */
+  initial?: Format | null
   /** Controls above the formats (screen or print, links, the picture). */
   top?: ReactNode
+  /** The scene as a postcard (picture, colours underneath); without it there is no Postcard format. */
+  postcard?: () => Promise<Blob | null>
+  /** A name from the scene for an untitled palette ("Zebra"): the field's placeholder and the files' name. */
+  suggested?: string
   onRename: (name: string) => void; onClose: () => void; onStatus: (t: string) => void
 }) {
-  const [fmt, setFmt] = useState<Format>('css')
+  // A first visit opens on the postcard of what you made: the thing a child (or anyone) wants first.
+  const [fmt, setFmt] = useState<Format>(() => { const r = props.initial ?? remembered(); return r && (r !== 'postcard' || props.postcard) ? r : props.postcard ? 'postcard' : 'css' })
+  // The first time, Make asks what the palette is for; later it opens on the last format used.
+  const [purpose, setPurpose] = useState<string | null>(null)
+  const [asked] = useState(() => !props.initial && remembered() === null)
+  useEffect(() => { try { localStorage.setItem(FORMAT_KEY, fmt) } catch { /* storage blocked */ } }, [fmt])
+  // A purpose lists its formats in its own order, most used first.
+  const shownFormats = (purpose ? (PURPOSES.find((q) => q.id === purpose)?.formats ?? []).map((id) => FORMATS.find((x) => x.id === id)).filter((x): x is (typeof FORMATS)[number] => !!x) : FORMATS)
+    .filter((x) => x.id !== 'postcard' || !!props.postcard)
+  // The postcard is drawn once, from the scene as it was when Make opened.
+  const [card, setCard] = useState<{ url: string; blob: Blob } | null | 'failed'>(null)
+  const wantCard = fmt === 'postcard' && !!props.postcard && card === null
+  const makeCard = props.postcard
+  useEffect(() => {
+    if (!wantCard || !makeCard) return
+    let gone = false
+    makeCard().then((blob) => { if (!gone) setCard(blob ? { url: URL.createObjectURL(blob), blob } : 'failed') }, () => { if (!gone) setCard('failed') })
+    return () => { gone = true }
+  }, [wantCard, makeCard])
+  useEffect(() => () => { if (card && card !== 'failed') URL.revokeObjectURL(card.url) }, [card])
   // A scene has its own gradient (the sky top to horizon); the palette has its blend. The user picks which one to take.
   const [fromScene, setFromScene] = useState(true)
   const nat = fromScene ? props.natural ?? null : null
   const f = FORMATS.find((x) => x.id === fmt) ?? FORMATS[0]!
   // The field shows what is typed, even empty; files fall back to a name so they are never called ".css".
   const typed = props.palette.name
-  const p = useMemo(() => ({ ...props.palette, name: titleOf(typed) }), [props.palette, typed])
+  // Untitled, the files take the scene's own words ("Zebra"), as the postcard does.
+  const p = useMemo(() => ({ ...props.palette, name: !typed.trim() && props.suggested ? props.suggested : titleOf(typed) }), [props.palette, typed, props.suggested])
   const g = props.gradient
   const text = useMemo(() => {
     const gp: ExportPalette = { ...p, colors: nat ? nat.colors.map((c) => makeSwatch(c, p.gamut)) : gradientStops(p.colors, g.order) }
@@ -66,6 +104,10 @@ export function ExportDialog(props: {
   }, [fmt, p, g, props.recipe, props.locked, props.shares, props.cmyk, nat])
   const name = `${fileStem(p.name)}.${f.ext}`
   const save = async () => {
+    if (fmt === 'postcard') {
+      if (!card || card === 'failed') { props.onStatus('The postcard could not be made in this browser; try Save picture.'); return }
+      download(card.blob, name); props.onStatus(`Saved ${name}`); return
+    }
     if (fmt === 'procreate') download(new Blob([toProcreate(p) as BlobPart], { type: 'application/octet-stream' }), name)
     else if (fmt === 'ase') download(new Blob([toAse(p, props.cmyk) as BlobPart], { type: 'application/octet-stream' }), name)
     else if (fmt === 'aco') download(new Blob([toAco(p) as BlobPart], { type: 'application/octet-stream' }), name)
@@ -79,18 +121,30 @@ export function ExportDialog(props: {
   }
   const binary = fmt === 'ase' || fmt === 'aco' || fmt === 'procreate'
   return (
-    <Dialog title={props.title ?? 'Export'} wide onClose={props.onClose} actions={<>
-      <button type="button" onClick={copy} disabled={binary || fmt === 'png' || fmt === 'grad-png'} data-tip={binary || fmt === 'png' || fmt === 'grad-png' ? 'This format is a file, not text: use Download.' : 'Copy the text to the clipboard'}>Copy</button>
+    <Dialog title={props.title ?? 'Export'} wide onClose={props.onClose} focus=".formats [aria-checked='true']" actions={<>
+      <button type="button" onClick={copy} disabled={binary || fmt === 'png' || fmt === 'grad-png' || fmt === 'postcard'} data-tip={binary || fmt === 'png' || fmt === 'grad-png' || fmt === 'postcard' ? 'This format is a file, not text: use Download.' : 'Copy the text to the clipboard'}>Copy</button>
       <button type="button" className="primary" onClick={save} data-tip={`Save ${name}`}>Download</button>
     </>}>
+      <div className="make-strip" aria-hidden="true">
+        {props.palette.colors.map((c, i) => <i key={i} style={{ background: c.hex, flexGrow: Math.max(0.04, props.shares?.[i] ?? 1) }} title={c.name} />)}
+      </div>
       {props.top}
+      <div className={asked ? 'make-for asked' : 'make-for'}>
+        <span className="flabel" id="make-for-label">What is it for?</span>
+        <div className="seg" role="radiogroup" aria-labelledby="make-for-label">
+          {[{ id: null, label: 'All' }, ...PURPOSES].map((q) => (
+            <button key={q.id ?? 'all'} type="button" role="radio" aria-checked={purpose === q.id}
+              onClick={() => { setPurpose(q.id); const list = PURPOSES.find((x) => x.id === q.id)?.formats; if (list && !list.includes(fmt) && list[0]) setFmt(list[0]) }}>{q.label}</button>
+          ))}
+        </div>
+      </div>
       <label className="field export-name">
         <span className="flabel">Palette name</span>
-        <input type="text" value={typed} maxLength={80} placeholder="Untitled palette" onFocus={(e) => e.currentTarget.select()} onChange={(e) => props.onRename(e.target.value)} data-tip="Goes in every file and its file name" />
+        <input type="text" value={typed} maxLength={80} placeholder={props.suggested ?? 'Untitled palette'} onFocus={(e) => e.currentTarget.select()} onChange={(e) => props.onRename(e.target.value)} data-tip="Goes in every file and its file name" />
       </label>
       <div className="export">
-        <div className="formats" role="radiogroup" aria-label="Format" onKeyDown={(e) => arrowTo(e, (i) => { const x = FORMATS[i]; if (x) setFmt(x.id) })}>
-          {FORMATS.map((x) => (
+        <div className="formats" role="radiogroup" aria-label="Format" onKeyDown={(e) => arrowTo(e, (i) => { const x = shownFormats[i]; if (x) setFmt(x.id) })}>
+          {shownFormats.map((x) => (
             <button key={x.id} type="button" role="radio" aria-checked={fmt === x.id} tabIndex={fmt === x.id ? 0 : -1} className="choice" data-tip={`${x.for} (.${x.ext})`} onClick={() => setFmt(x.id)}>
               {x.label}<span>{x.for}</span>
             </button>
@@ -103,7 +157,8 @@ export function ExportDialog(props: {
               <button type="button" role="radio" aria-checked={!fromScene} onClick={() => setFromScene(false)} data-tip="Your palette's colours blended in order">From your palette</button>
             </div>
           ) : null}
-          {fmt === 'svg' || fmt === 'png' || fmt === 'grad-svg' || fmt === 'grad-png' ? <div className="card-preview" dangerouslySetInnerHTML={{ __html: text ?? '' }} />
+          {fmt === 'postcard' ? (card && card !== 'failed' ? <img className="postcard-preview" src={card.url} alt="The postcard: your picture with its colours underneath" /> : <p className="note">{card === 'failed' ? 'This browser could not copy the picture. Save picture in the bar above may still work.' : 'Making the postcard…'}</p>)
+            : fmt === 'svg' || fmt === 'png' || fmt === 'grad-svg' || fmt === 'grad-png' ? <div className="card-preview" dangerouslySetInnerHTML={{ __html: text ?? '' }} />
             : fmt === 'procreate' ? <p className="note">A Procreate palette named “{p.name || 'Color Studio'}” with {Math.min(p.colors.length, PROCREATE_MAX)} colours, as sRGB. Procreate keeps the colours but not their names.{p.colors.length > PROCREATE_MAX ? ` Only the first ${PROCREATE_MAX} fit.` : ''}</p>
             : binary ? <p className="note">{f.label} is a binary file with {p.colors.length} named colours{fmt === 'ase' && props.cmyk ? ', as CMYK inks for the chosen press' : ', as sRGB'}.</p>
               : <pre>{text}</pre>}

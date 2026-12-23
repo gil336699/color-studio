@@ -110,13 +110,15 @@ export function TooltipLayer() {
 }
 
 /** A modal dialog that traps focus and closes on Escape. */
-export function Dialog(props: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean }) {
+export function Dialog(props: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean; focus?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   // Kept in a ref so a parent's new inline onClose on every render does not re-run the focus effect, which would pull
   // focus out of a text field after each key.
   const onCloseRef = useRef(props.onClose)
   useLayoutEffect(() => { onCloseRef.current = props.onClose })
   const onClose = useCallback(() => onCloseRef.current(), [])
+  // What takes focus first (a selector); read once, when the dialog opens.
+  const [focusSel] = useState(props.focus ?? null)
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
@@ -124,7 +126,7 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
     const focusables = () => Array.from(el?.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') ?? []).filter((n) => !n.hasAttribute('disabled'))
     const first = focusables()
     // The main action takes focus, without scrolling a long dialog down to it; with no actions, Done at the top does.
-    const main = el?.querySelector<HTMLElement>('.actions button:last-child') ?? el?.querySelector<HTMLElement>('.dialog-done')
+    const main = (focusSel ? el?.querySelector<HTMLElement>(focusSel) : null) ?? el?.querySelector<HTMLElement>('.actions button:last-child') ?? el?.querySelector<HTMLElement>('.dialog-done')
     ;(main ?? first[first.length - 1] ?? el)?.focus({ preventScroll: true })
     if (el) el.scrollTop = 0
     const key = (e: KeyboardEvent) => {
@@ -149,7 +151,7 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
       el?.removeEventListener('keydown', key)
       prev?.focus?.()
     }
-  }, [onClose])
+  }, [onClose, focusSel])
 
   return (
     <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>

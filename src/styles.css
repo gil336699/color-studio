@@ -78,6 +78,7 @@
     --green-text: #4cd97b;
     --mark-good: #1f7a34;
     --red: #ff453a;
+    --mark-weak: #ff6961;
     --orange: #ffb340;
     --green: #30d158;
     --label: rgba(255, 255, 255, .92);
@@ -192,7 +193,7 @@ input[type="number"] { width: 88px; text-align: right; }
 .dialog { width: min(560px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 20px 22px; background: var(--glass-dense); }
 .dialog h2 { font: 700 20px/1.2 var(--font-display); margin-bottom: 10px; }
 /* The title row stays put while a long dialog scrolls, with Done always in reach (top right, as on iOS). */
-.dialog-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px; margin: -20px -22px 8px; padding: 16px 22px 8px; background: var(--glass-dense); }
+.dialog-head { position: sticky; top: -20px; z-index: 1; display: flex; align-items: center; gap: 12px; margin: -20px -22px 8px; padding: 16px 22px 8px; background: var(--glass-dense); }
 .dialog-head h2 { flex: 1; margin: 0; }
 .dialog-done { flex: none; font-weight: 600; color: var(--tint-text); background: transparent; }
 .dialog-done:hover:not(:disabled) { background: var(--well); }
@@ -202,6 +203,8 @@ input[type="number"] { width: 88px; text-align: right; }
 .dialog table.keys td:last-child { text-align: right; color: var(--label-2); }
 .dialog table.defs td { vertical-align: top; line-height: 1.45; color: var(--label-2); }
 .dialog table.defs td:first-child { width: 34%; padding-right: 12px; font-weight: 600; color: var(--label); }
+.dialog table.animals td:first-child i { font-weight: 400; color: var(--label-2); }
+.dialog table.animals .dim { color: var(--label-3, var(--label-2)); font-size: 12px; }
 .steps { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }
 
 
@@ -481,3 +484,14 @@ button.quiet:hover:not(:disabled) { background: var(--well); }
 .hexfield:focus-within { box-shadow: 0 0 0 2px var(--focus); }
 .menu-prefix { color: var(--label-2); margin-right: 4px; font-weight: 500; }
 @media (max-width: 560px) { .menu-prefix { display: none; } }
+
+/* Make: the palette at the top (each colour at its share, set apart by gaps), then what it is for. */
+.make-strip { display: flex; gap: 2px; height: 26px; margin: 10px 0 14px; border-radius: 9px; overflow: hidden; }
+.make-strip i { flex: 1 1 0; min-width: 5px; }
+.make-for { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 12px; }
+.make-for .seg { max-width: 100%; overflow-x: auto; }
+/* Download stays in reach under a long list of formats, on a short laptop screen as on a phone. */
+.dialog .actions { position: sticky; bottom: -20px; z-index: 1; margin: 12px -22px -20px; padding: 10px 22px max(14px, env(safe-area-inset-bottom)); background: var(--glass-dense); }
+
+.postcard-preview { display: block; max-width: 100%; max-height: 52vh; margin: 0 auto; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, .18); }
+.help-read { margin: 4px 0 2px; max-width: 320px; }
