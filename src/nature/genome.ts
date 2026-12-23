@@ -1,5 +1,6 @@
-// A generated animal: one small set of rules (a genome) that grows a coat. Nearly every pattern in nature's pictures
-// comes from a few knobs on one chemistry (reaction–diffusion), sometimes laid over plates (a Voronoi diagram):
+// A generated animal: one small set of rules (a genome) that grows a coat. Many patterns in our reference
+// pictures can be drawn with a few knobs on one chemistry (reaction–diffusion), sometimes laid over plates (a Voronoi
+// diagram). How the animals make them is mostly not known. The knobs:
 //   the chemistry's place on Pearson's map (spots, stripes, maze, holes, filled patches), the mark size, a stretch and
 //   its direction, plates (scutes, patches, wing cases) with a net between them or stripes that follow their rims,
 //   colour layers along each mark (rings and outlines), a colour shift across the body, and finer speckles on top.
@@ -83,6 +84,15 @@ export function toStop(g: Genome): Stop {
  */
 export const MIN_VALUE_STEP = 0.25
 export const MIN_LAYER_STEP = 0.1
+/**
+ * The other end of a colour shift. It runs from light to dark the same way as the first end: if one end were dark marks
+ * on light and the other light marks on dark, the two would cancel half way and the pattern would fade out there.
+ */
+function shifted(colours: readonly string[], draw: () => string[]): string[] {
+  const cols = readable(draw)
+  const rise = (c: readonly string[]) => hexOklab(c[c.length - 1]!)[0] - hexOklab(c[0]!)[0]
+  return rise(cols) * rise(colours) < 0 ? cols.reverse() : cols
+}
 function readable(draw: () => string[]): string[] {
   let best: string[] = [], bestScore = -1
   for (let i = 0; i < 24; i++) {
@@ -146,7 +156,7 @@ export function randomGenome(seed: number, palette: Palette): Genome {
   const shift = rng() < 0.25
   return {
     ...chem, ...(plated ? platesFor(rng, family) : NO_PLATES),
-    colours, shares, colours2: shift ? readable(() => palette(rng, n, family)) : null, shiftAngle: range(rng, [0, Math.PI * 2]),
+    colours, shares, colours2: shift ? shifted(colours, () => palette(rng, n, family)) : null, shiftAngle: range(rng, [0, Math.PI * 2]),
     fine: family === 'speckled' ? range(rng, [0.5, 0.9]) : 0,
     skin: [0.4, range(rng, [0.2, 0.9]), 0, 0],
   }
@@ -201,11 +211,11 @@ export function setGene(g: Genome, gene: Gene, value: number, palette: Palette):
     }
     case 'colours': {
       const colours = readable(() => palette(rng, n, g.family))
-      return { ...g, colours, colours2: g.colours2 ? readable(() => palette(rng, n, g.family)) : null }
+      return { ...g, colours, colours2: g.colours2 ? shifted(colours, () => palette(rng, n, g.family)) : null }
     }
     case 'shift':
       if (value < 0) return { ...g, colours2: null }
-      return g.colours2 ? g : { ...g, colours2: readable(() => palette(rng, n, g.family)), shiftAngle: range(rng, [0, Math.PI * 2]) }
+      return g.colours2 ? g : { ...g, colours2: shifted(g.colours, () => palette(rng, n, g.family)), shiftAngle: range(rng, [0, Math.PI * 2]) }
     case 'speckles':
       if (value < 0) return { ...g, fine: 0, family: g.family === 'speckled' ? 'spots' : g.family }
       return g.fine > 0 ? g : { ...g, fine: range(rng, [0.5, 0.9]) }
@@ -249,13 +259,17 @@ export function geneLabel(g: Genome, gene: Gene): string {
 
 /** What each gene does, in words a child can follow (shown when you change it). */
 export const GENE_WHY: Record<Gene, string> = {
-  pattern: 'Pattern: the same two chemicals, at other speeds, make spots, stripes, a maze or pale dots.',
+  pattern: 'Pattern: in our model, the same two chemicals, at other speeds, make spots, stripes, a maze or pale dots.',
   size: 'Size: when the chemicals spread more slowly, the marks come out smaller.',
   plates: 'Plates: some skins grow in plates first, like a turtle’s shell, and the pattern grows inside each one.',
-  colours: 'Colours: from nature’s paint box: dark melanin, yellow and red pigments, and blue from tiny structures.',
+  colours: 'Colours: from nature’s paint box: dark melanin, yellow and red pigments, and blue, mostly from tiny structures.',
   shift: 'Colour shift: the same pattern, with its colours changing across the body.',
   speckles: 'Speckles: a second, finer pattern on top of the first.',
 }
+
+/** What a gene does to this animal: on patches and shell plates, size is the size of the plates. */
+export const geneWhy = (g: Genome, gene: Gene): string =>
+  gene === 'size' && g.plates && PLATED.includes(g.family) ? 'Size: smaller plates make smaller patches.' : GENE_WHY[gene]
 
 /** A plain colour word for a hex colour ("black", "cream", "orange"). */
 export function colourWord(hex: string): string {

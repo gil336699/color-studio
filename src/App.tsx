@@ -951,7 +951,7 @@ export function App() {
   const tipSpec: TipSpec | null = !tip ? null
     : tip === 'drag' ? (knob ? { text: DRAG_TIP[sid] ?? 'Drag the scene', at: knob.at, side: 'above', ring: true, ghost: GHOST[sid] ?? [0, 56] } : null)
     : tip === 'walk' ? (knob ? { text: 'Drag along the animals', at: knob.at, side: 'below', ghost: [96, 0] } : null)
-    : tip === 'gene' ? { text: `${tap} a gene to change just that one`, at: '.coatgenes .cg-gene', side: 'below' }
+    : tip === 'gene' ? { text: `${tap} a gene to change it`, at: '.coatgenes .cg-gene', side: 'below' }
     : tip === 'shrink' ? { text: coarse ? 'Pinch the pattern to shrink it' : 'Scroll on the pattern to shrink it', at: [window.innerWidth / 2, window.innerHeight * 0.42], side: 'above', ring: true }
     : tip === 'hold' ? (knob ? { text: `${press} ${HOLD_WHAT[sid] ?? 'the scene to see why'}`, at: knob.at, side: 'above' } : null)
     : tip === 'vary' ? { text: coarse ? 'Hold to try · tap to keep' : 'Hover to try · click to keep', at: '.f-vars', side: 'above' }

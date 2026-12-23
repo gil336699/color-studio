@@ -3,7 +3,8 @@
 // pale dots on a dark coat about 20 %. Gray–Scott spots cover about a third of a coat, mazes about half, "holes"
 // (pale dots) more, so one slider is the animal, the chemistry and the colour recipe at once.
 // Recipes and facts are from research notes 27 and 28 (animal coats by reaction–diffusion; nature's pattern genome),
-// checked on this grid. Colours of the note-28 animals are measured from reference photos (uncalibrated).
+// checked on this grid. Colours of the note-28 animals start from reference photos (uncalibrated);
+// most were adjusted by eye.
 import { oklchToOklab, type Oklab, type Oklch } from '../engine'
 import type { Family, Genes } from './genome'
 
@@ -84,7 +85,7 @@ export const PATH: readonly Animal[] = [
     f: 0.03, k: 0.062, scale: 1.25, aniso: 0, skin: [0.4, 0.7, 0, 0],
     colours: ['#e8902e', '#2a9d9a', '#0f4f5c'], shares: [0.62, 0.18, 0.2], cuts: [0.103, 0.233], pattern: 'shiny patches',
     kid: 'Its shiny blue-green is not paint. Thin layers in its shell bounce the colour back, like a soap bubble.',
-    adult: 'Jewel bugs’ shiny patches are stacks of thin layers in the cuticle; this bug’s orange is a pigment, erythropterin (Fabricant 2013). In the real bug the patches sit in fixed places; here they grow.',
+    adult: 'Jewel bugs’ shiny patches are stacks of thin layers in the cuticle; this bug’s orange is a pigment, erythropterin (Fabricant 2013). In the real bug the patches vary from huge to none, and how they are placed is not known; here they grow.',
     words: /^(jewel ?bugs?|harlequin ?bugs?|shield ?bugs?|stink ?bugs?|bugs?)$/,
   },
   {
@@ -92,7 +93,7 @@ export const PATH: readonly Animal[] = [
     f: 0.03, k: 0.062, scale: 1, aniso: 0, skin: [0.4, 0.4, 0, 0],
     colours: ['#e3ac5d', '#421e11', '#9f5b2a'], shares: [0.6, 0.1, 0.3], cuts: [0.093, 0.146], pattern: 'outlined blobs',
     kid: 'A crab’s orange comes from the same kind of colouring as a carrot’s, and the crab gets it from its food.',
-    adult: 'Crab colours come mostly from carotenoids such as astaxanthin, often bound to proteins that change their colour (Cianci 2002). The dark outline is the same chemistry, cut at another level.',
+    adult: 'Crab and lobster colours come mostly from carotenoids such as astaxanthin, often bound to proteins that change their colour (in lobster, Cianci 2002). How this crab’s outlines form is not known; here they are the same chemistry, cut at another level.',
     words: /^(crabs?|clown ?crabs?|gaudy ?clown ?crab|outlines?|outlined)$/,
   },
   {
@@ -115,8 +116,8 @@ export const PATH: readonly Animal[] = [
     id: 'mandarin', family: 'maze', name: 'Mandarinfish', short: 'Mandarin', latin: 'Synchiropus splendidus',
     f: 0.029, k: 0.057, scale: 0.7, aniso: 0, skin: [0.4, 0.8, 0, 0],
     colours: ['#1f5fc8', '#14204a', '#ef8a22'], shares: [0.47, 0.13, 0.4], cuts: [0.143, 0.208], pattern: 'swirls',
-    kid: 'Most blue animals use shiny crystals. This little fish has real blue colour inside its skin cells.',
-    adult: 'The mandarinfish is one of very few animals known to make blue with a pigment, in cells called cyanophores; the pigment itself is still unknown (Goda and Fujii 1995).',
+    kid: 'Most blue fish use tiny shiny crystals. This little fish has real blue colour inside its skin cells.',
+    adult: 'The mandarinfish and a close relative are the only backboned animals known to have blue pigment cells, called cyanophores; the pigment itself is still unknown (Goda and Fujii 1995; Bagnara 2007). How its swirls form is not known.',
     words: /^(mandarin ?fish|mandarinfish|mandarin|dragonets?|mandarin ?dragonet|swirls?|swirly)$/,
   },
   {
@@ -124,16 +125,16 @@ export const PATH: readonly Animal[] = [
     f: 0.029, k: 0.057, scale: 0.65, aniso: 1.6, skin: [0.4, 0.6, 0, 0],
     genes: { plates: { size: 34, relax: 3, spread: 0 }, follow: 0.95, net: 1.6, tint: 0.12 },
     colours: ['#7c8038', '#363913', '#bbbc5c'], shares: [0.45, 0.25, 0.3], cuts: [0.122, 0.328], pattern: 'shell lines',
-    kid: 'A turtle’s shell is made of plates. Each plate starts as a tiny bump on the baby turtle, and they grow until they meet.',
-    adult: 'Reaction–diffusion places the centre of each scute in the embryo, and the seams form where neighbouring scutes meet, much like a Voronoi diagram (Moustakas-Verho 2014). What draws the yellow lines inside each scute is not yet known.',
+    kid: 'A turtle’s shell is covered in plates. In the egg, each plate starts as a tiny thick spot, and they grow until they meet.',
+    adult: 'A reaction–diffusion model fits how the scutes form: their centres space out, then spread until they meet at seams (Moustakas-Verho 2014). That looks much like a Voronoi diagram, which is how we draw it. What draws the yellow lines is not known.',
     words: /^(turtles?|sliders?|red.?eared ?slider|tortoises?|shells?|scutes?)$/,
   },
   {
     id: 'chromodorid', family: 'maze', name: 'Chromodorid sea slug', short: 'Sea slug', latin: 'Chromodorididae',
     f: 0.029, k: 0.057, scale: 0.95, aniso: 0.6, skin: [0.4, 0.8, 0, 0],
     colours: ['#ebe8d8', '#de822b', '#183049'], shares: [0.43, 0.17, 0.4], cuts: [0.141, 0.239], pattern: 'wavy lines',
-    kid: 'Its blue is not paint: tiny crystal plates in its skin bounce blue light. Its orange often comes from its food.',
-    adult: 'In chromodorid nudibranchs the blue is structural, from guanine plates. In the first chromodorid raised in a lab, colour appeared about 36 days after hatching (Hayashi and Nakano 2024).',
+    kid: 'Its blue is not paint: tiny crystal plates in its skin bounce blue light. Some sea slugs take orange colour from their food.',
+    adult: 'In the chromodorids studied so far, the blue is structural, from guanine plates (Humphrey 2026). In the first one raised in a lab, colour appeared about 36 days after hatching (Hayashi and Nakano 2024).',
     words: /^(chromodorids?|chromodoris|blue ?sea ?slugs?|nudibranchs)$/,
   },
   {
@@ -142,7 +143,7 @@ export const PATH: readonly Animal[] = [
     genes: { angle: 1.3, plates: { size: 70, relax: 3, spread: 0 }, follow: 0.7 },
     colours: ['#2bb35a', '#9f3315', '#e3361a'], shares: [0.41, 0.14, 0.45], cuts: [0.125, 0.205], pattern: 'contour stripes',
     kid: 'Its shine is not paint. Thin layers in its shell bounce back green light, like a soap bubble.',
-    adult: 'Leaf beetles’ metallic colours come from a stack of thin layers that forms as the shell hardens (Onelli 2017). Their stripes sit in fixed places on the wing cases; here they follow the plate edges.',
+    adult: 'Leaf beetles’ metallic colours come from a stack of thin layers that forms as the shell hardens (Onelli 2017). How their stripes form is not known; here they follow the plate edges.',
     words: /^(beetles?|leaf ?beetles?|contour ?stripes?)$/,
   },
   {
@@ -158,8 +159,8 @@ export const PATH: readonly Animal[] = [
     f: 0.022, k: 0.051, scale: 1.3, aniso: 2, skin: [0.4, 0.8, 0, 0],
     genes: { angle: Math.PI / 2, colours2: ['#efd76a', '#c76a1f', '#e9892c'], shiftAngle: -Math.PI / 2 },
     colours: ['#8fc3da', '#a3261b', '#e84d38'], shares: [0.37, 0.13, 0.5], cuts: [0.098, 0.167], pattern: 'stripes',
-    kid: 'Every red-banded leafhopper wears the same stripes in the same places, like a uniform.',
-    adult: 'These stripes are a fixed pattern, laid down the same way in every leafhopper of this kind, not reaction–diffusion; whether its blue is a pigment or a structure is not known. Here stretched chemistry draws them.',
+    kid: 'Red-banded leafhoppers all wear stripes in about the same places, like a uniform. Some are blue and red, some green and red.',
+    adult: 'The stripes sit in about the same places on every one, which points to a fixed body plan rather than reaction–diffusion, but nobody has tested it. Whether its blue is a pigment or a structure is not known. Here stretched chemistry draws them.',
     words: /^(leafhoppers?|leaf ?hoppers?|red.?banded ?leafhopper|candy ?stripes?)$/,
   },
   {
@@ -167,8 +168,8 @@ export const PATH: readonly Animal[] = [
     f: 0.029, k: 0.057, scale: 0.9, aniso: 1.2, skin: [0.4, 0.9, 0, 0],
     genes: { angle: Math.PI / 2 + 0.2, colours2: ['#dfe5e3', '#9aa8a5', '#5c6966'], shiftAngle: Math.PI / 2 },
     colours: ['#6fa59a', '#2f4d47', '#141c1b'], shares: [0.36, 0.14, 0.5], cuts: [0.099, 0.175], pattern: 'wavy bars',
-    kid: 'A mackerel is dark on top and silver underneath, so it is hard to see from above and from below.',
-    adult: 'Countershading: the dark, barred back matches deep water seen from above, and the silver belly matches bright water seen from below (Penacchio 2015). The silver comes from guanine crystals, a structural colour.',
+    kid: 'A mackerel is dark on top and silver underneath. From above, its dark back is hard to see against the deep water.',
+    adult: 'Countershading: the dark, barred back matches deep water seen from above. The silver sides act as mirrors; a pale belly helps less, because light from above is too bright to match (Johnsen and Sosik 2003). The silver is guanine crystals, a structural colour (Denton 1970).',
     words: /^(mackerels?|silver ?fish|wavy ?bars?|bars)$/,
   },
   {
@@ -186,7 +187,7 @@ export const PATH: readonly Animal[] = [
     genes: { plates: { size: 14.6, relax: 3, spread: 0.3 }, net: 1.4 },
     colours: ['#eceee2', '#4a4a3c', '#0d0c0a'], shares: [0.32, 0.1, 0.58], cuts: [0.030, 0.087], pattern: 'a honeycomb',
     kid: 'It looks like a giraffe that went for a swim: dark blotches in a pale net.',
-    adult: 'The giraffe’s rule with the colours swapped: here the plates are dark and the gaps between them pale.',
+    adult: 'The giraffe’s rule again: dark plates with pale gaps between them. Nobody has tested what makes the real eel’s net. Eels in murky water tend to be blacker (FishBase).',
     words: /^(morays?|moray ?eels?|eels?|honeycomb ?moray|honeycomb)$/,
   },
   {
@@ -195,7 +196,7 @@ export const PATH: readonly Animal[] = [
     genes: { plates: { size: 21, relax: 2, spread: 0.7 }, net: 2.2, tint: 0.12 },
     colours: ['#f1cc9b', '#cc8f56', '#8f4919'], shares: [0.29, 0.13, 0.58], cuts: [0.015, 0.128], pattern: 'patches',
     kid: 'Every giraffe has its own patch pattern, and keeps it all its life, like a name tag.',
-    adult: 'In wild Masai giraffes, patch shape seems to pass from mother to calf, and calves with bigger, rounder patches survived their first months better (Lee 2018). In one giraffe, each dark patch matched the area fed by one artery (Taylor 2023). Here each patch grows on a plate, and the net is the gap between plates.',
+    adult: 'In wild Masai giraffes, patch shape seems to pass from mother to calf, and calves with bigger, less stretched patches survived their first months better (Lee 2018). In one giraffe, each dark patch matched the area fed by one artery (Taylor 2023). What lays out the patches is not known; here each grows on a plate, and the net is the gap between plates.',
     words: /^(giraffe|giraffes|patch(es)?|net|nets)$/,
   },
   {
@@ -203,8 +204,8 @@ export const PATH: readonly Animal[] = [
     f: 0.039, k: 0.058, scale: 1.5, aniso: 0, skin: [0.4, 0.5, 0, 0],
     genes: { colours2: ['#e3c24a', '#3a2f24', '#0b0909'], shiftAngle: -Math.PI / 2 },
     colours: ['#f1f0ea', '#3c3a36', '#0b0909'], shares: [0.24, 0.08, 0.68], cuts: [0.186, 0.217], pattern: 'big pale spots',
-    kid: 'Big white spots on its belly, small yellow ones on its back: one fish, two patterns.',
-    adult: 'Its belly and back carry different patterns, so something along the body must change the recipe; no study has looked at how. Here the colour shifts from belly to back.',
+    kid: 'Big white spots on its belly, small black ones on its yellow back: one fish, two patterns.',
+    adult: 'Belly and back carry different patterns, so something along the body must change the recipe. A 2026 review uses this fish as its example, but nobody has tested it (Weller 2026). Here only the colour shifts; the real back has black spots on yellow.',
     words: /^(trigger ?fish|triggerfish|clown ?triggerfish|big ?spots)$/,
   },
   {

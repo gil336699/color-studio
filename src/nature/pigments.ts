@@ -31,7 +31,7 @@ export const PIGMENTS = {
 } as const
 type Name = keyof typeof PIGMENTS
 // Warning colours are one long-wave hue (yellow, orange, red) in most defended animals; blue and green poison frogs
-// are the exceptions.
+// are among the exceptions.
 const WARN: readonly [Name, number][] = [['yellow', 0.34], ['orange', 0.24], ['red', 0.24], ['blue', 0.12], ['green', 0.06]]
 const weighted = (rng: Rng, xs: readonly [Name, number][]): Name => {
   let x = rng()
@@ -46,7 +46,7 @@ const of = (rng: Rng, n: Name) => pigmentColour(rng, PIGMENTS[n])
 
 export type Strategy = 'warning' | 'ladder' | 'blue-warm' | 'camouflage'
 
-/** n colours (2 or 3), ground first, combined one of the four ways real animals combine them. */
+/** n colours (2 or 3), ground first, combined in one of the four ways seen in our 35 measured animals. */
 export function paintBox(rng: Rng, n: number, strategy: Strategy): string[] {
   switch (strategy) {
     case 'warning': {
@@ -65,7 +65,7 @@ export function paintBox(rng: Rng, n: number, strategy: Strategy): string[] {
       return n < 3 ? [light, rng() < 0.5 ? midC : dark] : [light, midC, dark]
     }
     case 'blue-warm': {
-      // Measured: 141–170° apart in 7 of 9 animals, and the blue is the darker of the two (a deep blue, a bright warm).
+      // Measured: 141–170° apart in 7 of 9 animals, and the blue is the darker of the two in 8 of 9 (a deep blue, a bright warm).
       const deep = { ...PIGMENTS[rng() < 0.75 ? 'blue' : 'violet'], l: [0.38, 0.46] as R }
       const bright = { ...PIGMENTS[rng() < 0.6 ? 'yellow' : 'orange'] }
       const blue = pigmentColour(rng, deep), warm = pigmentColour(rng, { ...bright, l: [Math.max(0.72, bright.l[0]), bright.l[1]] })

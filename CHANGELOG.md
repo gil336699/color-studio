@@ -2,17 +2,17 @@
 
 ## 0.6.0 2026-12-23
 
-Picture is now **Skin**. It holds twenty animals instead of nine, the giraffe grows on plates, and a die invents new animals from the rules nature uses.
+Picture is now **Skin**. It holds twenty animals instead of nine, the giraffe grows on plates, and a die invents new animals from the rules we use to draw the others.
 
 - **Picture is now called Skin.** Saved palettes and shared links still open on it, and typing "picture" or "coat" still finds it.
-- **Eleven new animals**, with colours measured from reference photos: a jewel bug (shiny patches), the gaudy clown crab (outlined blobs), the mandarinfish (swirls), a red-eared slider (lines on its shell plates), a chromodorid sea slug (wavy lines), a leaf beetle (stripes that follow plate edges), the red-banded leafhopper (stripes that turn yellow toward the head), the Atlantic mackerel (wavy bars over a silver belly), the discus (wavy lines), the clown triggerfish (white spots that turn yellow toward its back) and the honeycomb moray (dark blotches in a pale net). Each says one thing a child can follow and a sourced fact behind Why?, and says so where nature uses something other than reaction–diffusion (fixed stripes, shiny layers, a body map).
-- **The giraffe grows on plates.** Its patches are Voronoi cells, seeded with Voronoi Studio's engine and relaxed until they even out, with a pale net between them, instead of spots that almost touch. The turtle, the beetle and the discus use plates too: their stripes turn to follow each plate's edge.
-- **⚄ Invent an animal.** The die throws a new animal: a pattern, a size, maybe plates, a colour shift or speckles, and colours from nature's paint box (dark melanins, carotenoid yellows to reds, structural blues, white). The colours are combined in the four ways measured animals combine them: a warning colour with near-black, a warm ladder that gets yellower as it gets lighter, a deep blue with a bright warm partner, or low-chroma camouflage. It always has a clear step from light to dark.
-- **Tap a gene.** Under the animal's name sit its six genes: pattern (Spots, Rings, Stripes, Maze, Bands, Pale dots, Patches, Shell plates, Blotches), size, plates, colours, shift and speckles. Tapping one changes only that gene, and the whisper says what it does in nature. Each change is one undo step.
-- **A tip for the genes.** After your first walk along the animals, a tip points at the genes ("Tap a gene to change just that one").
+- **Eleven new animals**, with colours based on reference photos: a jewel bug (shiny patches), the gaudy clown crab (outlined blobs), the mandarinfish (swirls), a red-eared slider (lines on its shell plates), a chromodorid sea slug (wavy lines), a leaf beetle (stripes that follow plate edges), the red-banded leafhopper (stripes that turn yellow toward the head), the Atlantic mackerel (wavy bars over a silver belly), the discus (wavy lines), the clown triggerfish (white spots that turn yellow toward its back) and the honeycomb moray (dark blotches in a pale net). Each says one thing a child can follow, with what is known (and what nobody has tested yet) behind Why?.
+- **The giraffe grows on plates.** Its patches are Voronoi cells, seeded with Voronoi Studio's engine and relaxed a little, with a pale net between them, instead of spots that almost touch. The turtle, the beetle and the discus use plates too: their stripes turn to follow each plate's edge.
+- **⚄ Invent an animal.** The die throws a new animal: a pattern, a size, maybe plates, a colour shift or speckles, and colours from nature's paint box (dark melanins, carotenoid yellows to reds, structural blues, white). The colours are combined in four ways we saw in 35 measured animals: a warning colour with near-black, a warm ladder that gets yellower as it gets lighter, a deep blue with a bright warm partner, or low-chroma camouflage. It always has a clear step from light to dark, across a colour shift too.
+- **Tap a gene.** Under the animal's name sit its six genes: pattern (Spots, Rings, Stripes, Maze, Bands, Pale dots, Patches, Shell plates, Blotches), size, plates, colours, shift and speckles. Tapping one changes it and keeps the rest where it can, and the whisper says what it does. Each change is one undo step.
+- **A tip for the genes.** After your first walk along the animals, a tip points at the genes ("Tap a gene to change it").
 - **Full names work.** Typing "blue poison frog", "red-eared slider" or "honeycomb moray" goes straight to that animal.
 - **Tips stay off the genes.** The name that shows when you point at an animal now sits below the genes row.
-- **Plates are built off the main thread.** A big screen can hold about 800 plates; they are built in a Web Worker and kept, so the coat never stalls.
+- **Plates are built off the main thread.** A big screen can hold up to about 3,000 plates; they are built in a Web Worker and kept, so the coat never stalls.
 
 ## 0.5.0 2026-12-23
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FAMILIES, applyEdits, colourWord, geneLabel, nameOf, paletteScore, plateCount, randomGenome, setGene, toStop, MIN_VALUE_STEP } from './genome'
+import { FAMILIES, applyEdits, colourWord, geneLabel, geneWhy, nameOf, paletteScore, plateCount, randomGenome, setGene, toStop, MIN_VALUE_STEP } from './genome'
 import { hexOklab } from './coat-path'
 
 // A plain test palette: n greys from dark to light, or (when `flat`) n near-identical greys, so the readable rule
@@ -36,6 +36,22 @@ describe('randomGenome', () => {
       const lab = g.colours.map(hexOklab)
       expect(Math.abs(lab[0]![0] - lab[lab.length - 1]![0])).toBeGreaterThanOrEqual(MIN_VALUE_STEP)
     }
+  })
+  it('keeps its light-to-dark step all the way across a colour shift', () => {
+    // Greys that run either way, so the two ends of a shift can be drawn against each other.
+    const either = (rng: () => number, n: number) => { const c = greys(rng, n); return rng() < 0.5 ? c : c.reverse() }
+    const step = (a: string, b: string) => hexOklab(b)[0] - hexOklab(a)[0]
+    let shifts = 0
+    for (let s = 1; s <= 400; s++) {
+      for (const g of [randomGenome(s, either), setGene(randomGenome(s, either), 'shift', s, either), setGene(randomGenome(s, either), 'colours', s, either)]) {
+        if (!g.colours2) continue
+        shifts++
+        const k = g.colours.length - 1
+        const half = (step(g.colours[0]!, g.colours[k]!) + step(g.colours2[0]!, g.colours2[k]!)) / 2
+        expect(Math.abs(half), `seed ${s}`).toBeGreaterThanOrEqual(MIN_VALUE_STEP)
+      }
+    }
+    expect(shifts).toBeGreaterThan(300)
   })
   it('uses chemistry that grows its family (stripes stretch, spots do not)', () => {
     for (let s = 1; s <= 200; s++) {
@@ -123,6 +139,12 @@ describe('words', () => {
     expect(nameOf(g)).toBe('Black spots on yellow')
     expect(colourWord('#f6f3ec')).toBe('white')
     expect(colourWord('#1d4fd8')).toBe('blue')
+  })
+  it('says what size does to plates when the coat is made of plates', () => {
+    const g = randomGenome(1, greys)
+    const plates = { size: 1, relax: 1, seed: 1 } as unknown as NonNullable<typeof g.plates>
+    expect(geneWhy({ ...g, family: 'patches', plates }, 'size')).toMatch(/plates/)
+    expect(geneWhy({ ...g, family: 'spots', plates: null }, 'size')).not.toMatch(/plates/)
   })
   it('labels the size gene from small to big', () => {
     const g = { ...randomGenome(1, greys), family: 'spots' as const, plates: null }

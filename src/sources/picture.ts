@@ -14,7 +14,7 @@ import { oklabToLinear, oklabToOklch, oklchToOklab, valueOf, type Oklab, type Ok
 import { css } from '../modes/shared/kit'
 import type { Frame, Knob, Pal, Scene, Source, Why } from '../frame'
 import { Coat, type GenomeLook, type Look } from '../nature/coat-gl'
-import { GENES, GENE_WHY, applyEdits, nameOf, geneLabel, geneOn, genomeOf, isToggle, plateCount, randomGenome, toStop, type Edits, type Gene, type Genome } from '../nature/genome'
+import { GENES, GENE_WHY, applyEdits, geneWhy, nameOf, geneLabel, geneOn, genomeOf, isToggle, plateCount, randomGenome, toStop, type Edits, type Gene, type Genome } from '../nature/genome'
 import { pigmentKit } from '../nature/pigments'
 import { plateWeight, platesShowing, shiftDelta, walkGenes } from '../nature/walk-genes'
 import { PlateStore } from '../nature/plate-store'
@@ -301,13 +301,13 @@ export class PictureSource implements Source {
     this.enterInv(from.base, from.dice, { ...from.edits, [gene]: value }, withColours, gene === 'pattern')
     // Your colours stay on the new pattern. (No undo step here: handing your palette back would apply a kept
     // variation to it twice. The scene is saved with the next palette.)
-    this.frame.whisper(`${nameOf(this.inv!.g)}. ${GENE_WHY[gene]}`)
+    this.frame.whisper(`${nameOf(this.inv!.g)}. ${geneWhy(this.inv!.g, gene)}`)
     this.frame.did?.('gene')
   }
   private invent() {
     if (this.fallback || !this.coat) return
     this.enterInv(-1, newSeed(), {}, true, true)
-    this.frame.whisper(`${nameOf(this.inv!.g)}: an animal invented from the same rules as the real ones.`)
+    this.frame.whisper(`${nameOf(this.inv!.g)}: an animal invented from the same rules as our twenty.`)
     this.frame.did?.('invent')
   }
   private enterInv(base: number, dice: number, edits: Edits, withColours: boolean, regrow = false) {
@@ -781,9 +781,9 @@ export class PictureSource implements Source {
     const w = word.trim().toLowerCase().replace(/[!?.]+$/, '')
     if (!this.fallback && /^(invent|invent an animal|new animal|surprise me|dice|random animal|make an animal)$/.test(w)) {
       // From another scene the frame asks before it brings Skin up: invent on arrival.
-      if (!this.active) { this.pendingInvent = true; return 'An animal invented from the same rules as the real ones.' }
+      if (!this.active) { this.pendingInvent = true; return 'An animal invented from the same rules as our twenty.' }
       this.invent()
-      return `${nameOf(this.inv!.g)}: an animal invented from the same rules as the real ones.`
+      return `${nameOf(this.inv!.g)}: an animal invented from the same rules as our twenty.`
     }
     // The scene's own name (and its old one).
     if (/^(skin|skins|picture|coat|coats|animal patterns?)$/.test(w)) return this.hint
