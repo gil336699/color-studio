@@ -48,6 +48,12 @@ describe('tips: one gesture at a time', () => {
     expect(nextTip(m, ctx({ idle: 2 }))).toBe('card')
     expect(nextTip(m, ctx({ idle: 9 }))).toBe('type')
   })
+  it('offers a drawing to try once the palette has been grown on Skin, before Make', () => {
+    const m = doneWith('drag', 'hold', 'vary', 'grey', 'sources', 'card', 'seam')
+    expect(nextTip(m, ctx())).toBe('picture')
+    expect(nextTip(markDone(m, 'picture'), ctx())).toBe('yours')
+    expect(nextTip(markDone(markDone(m, 'picture'), 'yours'), ctx())).toBe('make')
+  })
   it('never shows a tip while something covers the screen', () => {
     expect(nextTip(freshMemory(), ctx({ busy: true }))).toBe(null)
   })

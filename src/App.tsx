@@ -6,11 +6,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
   cMax, CVD_MATRICES, docShares, docSwatches, lightnessFor, makeSwatch, nameOf, parseHex, parsePalette, parseShare, renamed, rgbToOklch, scorePalette, shareHash, toDoc, toHex, valueOf,
-  type CmykOf, type HarmonyModel, type Oklch, type PaletteDoc, type PrintModel, type Reason, type Station, type Swatch, type Vision,
+  type CmykOf, type HarmonyModel, type Oklch, type PaletteDoc, type PrintModel, type Reason, type Station, type Swatch, type Vision, fitted, oklabToOklch,
 } from './engine'
 import { ExportDialog, type Format } from './components/ExportDialog'
 import { Tip, type TipSpec } from './components/Tip'
 import { insetsFor, safeArea } from './lib/insets'
+import { YourPicture } from './components/YourPicture'
 import { freshMemory, markDone, nextTip, noteShown, readMemory, snoozes, SNOOZE_S, splitWhisper, TIPS_KEY, whisperMs, type TipId, type TipMemory } from './lib/tips'
 import { HelpDialog } from './components/Help'
 import { childWord, PICTURE_WORDS, type ChildWord } from './lib/child-words'
@@ -245,6 +246,8 @@ export function App() {
   const [help, setHelp] = useState(false)
   // Phones: the search, Look inside and Help live in a ⋯ menu; the search opens as a full-width field.
   const [more, setMore] = useState(false)
+  // Your picture: open, and the file dropped, pasted or picked (null: the sample print).
+  const [yours, setYours] = useState<{ file: File | null } | null>(null)
   const [askOpen, setAskOpen] = useState(false)
   const [askFocus, setAskFocus] = useState(false)
   // Read to me: whispers and tips spoken by the browser's own voice (kept on this device).
@@ -631,6 +634,7 @@ export function App() {
 
   // ---- Make opens on the format for where it was opened from (the gradient bar: the CSS gradient).
   const [makeFrom, setMakeFrom] = useState<Format | null>(null)
+  const closeYours = useCallback(() => setYours(null), [])
   const openMake = useCallback((from: Format | null = null) => { setMakeFrom(from); setExporting(true); tipDone('make') }, [tipDone])
 
   // ---- Files: open, paste, drop, save, share (as in 0.2). Opened colours show on the Picture.
@@ -652,11 +656,18 @@ export function App() {
     go(PICTURE, true)
     say(`Opened ${from}: ${n} colours${cutNote(f.cut)}. Undo brings back the last palette.${p.note ? ` ${p.note}` : ''}`)
   }, [status, go, say, openLink])
+  const showYours = useCallback((file: File | null) => {
+    if (file && file.size > 60_000_000) { status('That picture is too large (over 60 MB).'); return }
+    setInside(null); setModeInfo(null); setNowCard(null); setCard(null)
+    setYours({ file })
+    tipDone('yours')
+    say(file ? `${file.name}, in your palette’s colours. It stays on this device.` : 'Your palette, on a real picture. Change the colours and it follows. Press and hold it to see it as it was.')
+  }, [say, status, tipDone])
   const openFile = useCallback((f: File) => {
+    if (f.type.startsWith('image/')) { showYours(f); return }
     if (f.size > 2_000_000) { status('That file is too large for a palette (over 2 MB).'); return }
-    if (f.type.startsWith('image/')) { status('This is an image. Color Studio opens palette files, CSS, GIMP palettes and text with hex codes.'); return }
     f.text().then((t) => loadText(t, f.name)).catch(() => status('The file could not be read.'))
-  }, [loadText, status])
+  }, [loadText, status, showYours])
   const docNow = useCallback(() => toDoc(colors, { name: titleOf(palette.name), gamut, recipe: palette.recipe, locked: palette.locked, shares }), [colors, palette, gamut, shares])
   const saveFile = useCallback(() => {
     const name = `${fileStem(palette.name)}.json`
@@ -707,6 +718,8 @@ export function App() {
     const paste = (e: ClipboardEvent) => {
       const t = e.target instanceof Element ? e.target : null
       if (t && (t.closest('input, textarea, select, [contenteditable]'))) return
+      const shot = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'))
+      if (shot) { e.preventDefault(); openFile(shot); return }
       const text = e.clipboardData?.getData('text') ?? ''
       if (text.trim()) { e.preventDefault(); loadText(text, 'pasted text') }
     }
@@ -947,6 +960,7 @@ export function App() {
     return far.length ? renamed([...colors, ...far.map((c) => makeSwatch(c, gamut))], colors).slice(colors.length) : []
   }, [exporting, inside, onPicture, sources, colors, gamut])
   const shownColors = useMemo(() => (preview ? preview.colors.map((c) => makeSwatch(c, gamut, nameOf(c))) : colors), [preview, colors, gamut])
+  const shownLch = useMemo(() => shownColors.map((c) => c.lch), [shownColors])
   const shownShares = preview ? preview.shares : shares
   const gradLine = natural && natural.length > 1 ? natural : [...colors].sort((a, b) => valueOf(b.lch) - valueOf(a.lch)).map((c) => c.lch)
   const gradTip = natural && natural.length > 1 && source ? GRADIENT_NOTE[source.id] ?? '' : 'Your colours blended from light to dark in OKLab.'
@@ -969,7 +983,7 @@ export function App() {
   const narrow = useMedia('(max-width: 1100px)')
 
   // ---- The one tip on screen now, and where it points.
-  const tipBusy = !!inside || !!card || !!hold || help || exporting || more || askOpen || !!nowCard || !!previewOffer
+  const tipBusy = !!inside || !!card || !!hold || help || exporting || more || askOpen || !!nowCard || !!previewOffer || !!yours
   const tip = nextTip(tipMem, { source: source?.id ?? '', busy: tipBusy, returning, today, sinceDrag: clock.sinceDrag, idle: clock.idle, drags, snoozed, showing: shownTip })
   // A new tip came on screen: a returning visit counts it against its one a day.
   if (tip && tip !== shownTip) { setShownTip(tip); if (returning) setTipMem((m) => noteShown(m, true, today)) }
@@ -995,6 +1009,7 @@ export function App() {
     : tip === 'card' ? { text: `${tap} a colour for its card`, at: `.f-seg[data-i="${widest}"]`, side: 'above' }
     : tip === 'seam' ? { text: 'Drag a line to give a colour more room', at: '.f-seam', side: 'above' }
     : tip === 'picture' ? { text: 'Grow it as animal patterns: Skin', at: '.f-sources [role="tab"]:nth-child(4), .f-source-pick', side: 'below' }
+    : tip === 'yours' ? { text: 'Try them on a drawing', at: '.f-yours-btn, .f-more', side: 'below' }
     : { text: 'Take it out: Make', at: '.f-make', side: 'below' }
   const tipText = tipSpec?.text ?? ''
   useEffect(() => {
@@ -1139,6 +1154,12 @@ export function App() {
             <span className="f-inside-short">Inside</span>
           </button>
         ) : null}
+        {!inside ? (
+          <button type="button" className={yours ? 'glass f-inside-btn f-yours-btn on' : 'glass f-inside-btn f-yours-btn'} aria-pressed={!!yours} onClick={() => (yours ? setYours(null) : showYours(null))} data-tip="See your palette on your own drawing or photo. It stays on this device." aria-label="Your picture">
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><rect x="2.8" y="4" width="14.4" height="12" rx="2.4" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="m3.4 14 4-4.2 3 3 2.4-2.2 3.8 3.6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" /><circle cx="13" cy="7.6" r="1.2" fill="currentColor" /></svg>
+            <span className="f-inside-label">Your picture</span>
+          </button>
+        ) : null}
         <button type="button" className="icon glass f-help" aria-label="Help" data-tip="Help and shortcuts" data-key="?" onClick={() => setHelp(true)}>?</button>
         <button type="button" className="icon glass f-more" aria-label="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((m) => !m)}>
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="4.5" cy="10" r="1.6" fill="currentColor" /><circle cx="10" cy="10" r="1.6" fill="currentColor" /><circle cx="15.5" cy="10" r="1.6" fill="currentColor" /></svg>
@@ -1149,6 +1170,7 @@ export function App() {
         <div className="f-more-menu glass" role="menu" aria-label="More" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setMore(false) } }}>
           {!inside ? <button type="button" role="menuitem" autoFocus onClick={() => { setMore(false); setAskOpen(true) }}>Say what you want…</button> : null}
           {!inside ? <button type="button" role="menuitem" className="f-more-now" onClick={() => { setMore(false); void runNow() }}>Now: your time and place</button> : null}
+          {!inside ? <button type="button" role="menuitem" onClick={() => { setMore(false); showYours(null) }}>Your picture…</button> : null}
           {!inside ? <button type="button" role="menuitem" onClick={() => { setMore(false); openInside('explore') }}>Look inside</button> : null}
           <button type="button" role="menuitemcheckbox" aria-checked={readAloud} onClick={() => { setMore(false); setReadAloud((r) => { if (!r) speak('I will read the short lines aloud.'); return !r }) }}>{readAloud ? 'Read to me: on' : 'Read to me'}</button>
           <button type="button" role="menuitem" onClick={() => { setMore(false); fileInput.current?.click() }}>Open a palette…</button>
@@ -1186,6 +1208,12 @@ export function App() {
             <ModeStage mode={inside} state={modeState} host={host} onView={(v, info) => { mounted.current = v; setModeInfo(info ? { label: info.label, keys: info.keys } : null) }} />
           )}
         </div>
+      ) : null}
+
+      {yours && !inside ? (
+        <YourPicture colors={shownLch} file={yours.file} touch={coarse} onFile={(f) => showYours(f)} onSay={say} onClose={closeYours}
+          onSaved={(b, name) => { download(b, name); status(`Saved ${name}`) }}
+          onTake={(cols, sh, from) => { host.setPalette(cols.map((c) => fitted(oklabToOklch(c), gamut).lch), sh, `Colours from ${from}`); say(`The main colours of ${from}, each with the room it takes. Now the picture looks as it was: it is wearing its own colours.`) }} />
       ) : null}
 
       <div ref={dockRef}>

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0 2026-12-23
+
+**Your picture**: see your palette on a real drawing, and change it by moving the sun.
+
+- **Your picture.** A card shows a drawing or photo in your palette's colours, and follows every change: drag the sun, turn the season, walk along the animals. It starts on Hokusai's Great Wave; open, drop or paste one of your own. It stays on your device.
+- **Keep light and dark** changes only hue and vividness. The picture still reads, because value does most of that work.
+- **Take its colours** makes a palette from the picture, each colour at the room it takes.
+- **Press and hold** the picture to see it as it was, and save the new version as a PNG.
+- **A tip** points to it once you have grown a palette on Skin.
+
 ## 0.6.0 2026-12-23
 
 Picture is now **Skin**. It holds twenty animals instead of nine, the giraffe grows on plates, and a die invents new animals from the rules we use to draw the others.

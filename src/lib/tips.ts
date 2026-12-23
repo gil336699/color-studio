@@ -2,10 +2,10 @@
 // thing it names, gone when the person does the thing. A short list in storage remembers what each person has done,
 // so a tip shows once per feature, and a returning visit gets at most one new tip a day. Pure, so it is tested.
 
-export type TipId = 'drag' | 'walk' | 'gene' | 'shrink' | 'hold' | 'vary' | 'grey' | 'sources' | 'type' | 'card' | 'seam' | 'picture' | 'make'
+export type TipId = 'drag' | 'walk' | 'gene' | 'shrink' | 'hold' | 'vary' | 'grey' | 'sources' | 'type' | 'card' | 'seam' | 'picture' | 'yours' | 'make'
 
 /** The order tips come in. A later tip waits until the earlier ones are done (or set aside for this visit). */
-export const TIP_ORDER: readonly TipId[] = ['drag', 'walk', 'gene', 'shrink', 'hold', 'vary', 'grey', 'sources', 'type', 'card', 'seam', 'picture', 'make']
+export const TIP_ORDER: readonly TipId[] = ['drag', 'walk', 'gene', 'shrink', 'hold', 'vary', 'grey', 'sources', 'type', 'card', 'seam', 'picture', 'yours', 'make']
 
 export const TIPS_KEY = 'color-studio/tips/v1'
 
@@ -59,6 +59,8 @@ function ready(id: TipId, done: ReadonlySet<TipId>, c: TipContext): boolean {
     case 'card': return done.has('sources')
     case 'seam': return done.has('card')
     case 'picture': return done.has('vary') && done.has('sources') && c.source !== 'picture'
+    // Once the palette has been grown on Skin, try it on a drawing.
+    case 'yours': return done.has('picture')
     case 'make': return done.has('picture') || done.has('seam')
   }
 }
