@@ -72,5 +72,6 @@ export default defineConfig({
   // Voronoi Studio's random numbers are needed on the first page, so they sit with the engine: anywhere else they would pull
   // the whole Voronoi chunk (23 kB) into the first load.
   build: { chunkSizeWarningLimit: 600, rollupOptions: { output: { manualChunks: (id) => (id.includes('/node_modules/three/') ? 'three' : id.includes('/vendor/color-engine/') || id.includes('/voronoi/random') ? 'engine' : /\/vendor\/voronoi-studio\/|\/node_modules\/(clipper2-ts|d3-delaunay|delaunator|robust-predicates)\//.test(id) ? 'voronoi' : undefined) } } },
-  test: { environment: 'node', exclude: ['node_modules/**', 'dist/**', 'local/**', 'vendor/**'] },
+  // GitHub's test machine is about four times slower than a laptop, and the growing patterns run for seconds.
+  test: { testTimeout: 30_000, environment: 'node', exclude: ['node_modules/**', 'dist/**', 'local/**', 'vendor/**'] },
 })
