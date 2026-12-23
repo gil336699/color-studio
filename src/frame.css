@@ -145,14 +145,14 @@ canvas.coat { position: absolute; inset: 0; width: 100%; height: 100%; touch-act
 .f-check-row { display: inline-flex; align-items: center; gap: 2px; }
 .f-check { display: inline-flex; align-items: center; gap: 6px; min-height: max(var(--target), 30px); padding: 0 12px 0 8px; border-radius: 999px; background: transparent; font: 500 12px var(--font); color: var(--label); }
 .f-check:hover:not(:disabled) { background: var(--well); }
-.f-check.on { background: var(--label); color: var(--paper); }
+.f-check.on { background: var(--label); color: var(--on-label); }
 .f-check i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font: 700 10px/1 var(--font); font-style: normal; color: #fff; background: var(--mark-good); }
 .f-check-row.weak .f-check i { background: var(--mark-fair); border-radius: 4px; }
 .f-check-row.close .f-check i { background: color-mix(in srgb, var(--label) 38%, transparent); font-size: 16px; }
 .f-short { display: none; }
 .f-card-id .nw { white-space: nowrap; }
 .f-fix { min-height: max(var(--target), 28px); min-width: max(var(--target), 28px); padding: 0 12px; font: 600 12px var(--font); background: var(--well-strong); color: var(--label); }
-.f-fix:hover:not(:disabled) { background: var(--label); color: var(--paper); }
+.f-fix:hover:not(:disabled) { background: var(--label); color: var(--on-label); }
 
 /* Light scenes in dark mode (Leaf's paper, Picture on light paper): thin dark glass over white turns a muddy grey and
    its text fails contrast, so the glass there is dense. */
@@ -183,7 +183,7 @@ canvas.coat { position: absolute; inset: 0; width: 100%; height: 100%; touch-act
 .f-card-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .f-card-row button { min-height: max(var(--target), 32px); font-size: 13px; }
 .f-card-row .f-hex input { width: 84px; }
-.f-card-row button.on { background: var(--label); color: var(--paper); }
+.f-card-row button.on { background: var(--label); color: var(--on-label); }
 .f-card-row .f-remove { margin-left: auto; color: var(--mark-weak); background: transparent; }
 .f-card-row .f-remove:hover:not(:disabled) { background: var(--well); }
 .f-hex input { width: 92px; min-height: max(var(--target), 32px); font: 13px var(--mono); text-transform: uppercase; }

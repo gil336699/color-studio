@@ -75,15 +75,31 @@ export class Flock {
     this.phase = new Float32Array(n)
   }
 
+  /**
+   * The murmuration appears already in flight: a bent, tapering cloud, thick near its head, with every bird heading
+   * along it. Birds are thickest in the middle and thin out at the edge, so it never shows a straight side.
+   */
   private spawnCloud() {
     const r = this.rand, n = this.p.n
     this.alloc(n)
-    const head = r() * Math.PI * 2
+    // Normally spread offsets have no edge, so the cloud has no corners.
+    const normal = () => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r())
+    const dir = r() < 0.5 ? 1 : -1, bend = (0.35 + r() * 0.35) * (r() < 0.5 ? 1 : -1), phase = r() * Math.PI
+    const L = this.radius[0] * 0.8, H = this.radius[1] * 0.62
+    // The cloud's middle line at t (0 tail, 1 head), relative to the roost.
+    const line = (t: number): V3 => [dir * (t - 0.5) * 2 * L, H * bend * Math.sin(phase + t * 3.4), L * 0.45 * Math.sin(phase * 1.7 + t * 2.6)]
     for (let i = 0; i < n; i++) {
-      const u = r() * 2 - 1, v = r() * 2 - 1, w = r() * 2 - 1
-      this.pos.set([this.home[0] + u * this.radius[0] * 0.6, this.home[1] + v * this.radius[1] * 0.6, this.home[2] + w * this.radius[2] * 0.6], i * 3)
-      const a = head + (r() - 0.5) * 0.8
-      this.vel.set([Math.cos(a) * this.p.speed, (r() - 0.5) * 2, Math.sin(a) * this.p.speed], i * 3)
+      // More birds toward the thick end; the tail trails off to a few.
+      const t = Math.min(1, Math.max(0, 0.62 + normal() * 0.21))
+      const thick = 0.12 + 0.88 * Math.sin(Math.PI * Math.min(1, t * 1.02) ** 1.5)
+      const c = line(t), d = line(Math.min(1, t + 0.02)), e = line(Math.min(1, t + 0.02) - 0.04)
+      this.pos.set([
+        this.home[0] + c[0] + normal() * 9 * thick,
+        this.home[1] + c[1] + normal() * H * 0.36 * thick,
+        this.home[2] + c[2] + normal() * L * 0.3 * thick,
+      ], i * 3)
+      const vx = d[0] - e[0], vy = (d[1] - e[1]) * 0.5, vz = d[2] - e[2], v = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1
+      this.vel.set([(vx / v) * this.p.speed + (r() - 0.5) * 2, (vy / v) * this.p.speed + (r() - 0.5), (vz / v) * this.p.speed + (r() - 0.5) * 2], i * 3)
       this.phase[i] = r()
     }
   }

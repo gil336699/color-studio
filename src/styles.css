@@ -18,6 +18,8 @@
   --tint: #007aff;
   --tint-hover: #0a6de0;
   --on-tint: #fff;
+  /* Text on a control filled with --label (a pressed check). It flips with the mode; --paper does not. */
+  --on-label: #fff;
   /* Text-safe versions of the tint (4.5:1 or more): fills behind white text, tint-coloured text, and the focus ring. */
   --tint-fill: #0066d6;
   --tint-fill-hover: #0058b9;
@@ -82,6 +84,7 @@
     --orange: #ffb340;
     --green: #30d158;
     --label: rgba(255, 255, 255, .92);
+    --on-label: #1d1d1f;
     --label-2: rgba(235, 235, 245, .8);
     --label-3: rgba(235, 235, 245, .45);
     --separator: rgba(255, 255, 255, .1);

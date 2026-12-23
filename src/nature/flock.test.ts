@@ -31,9 +31,20 @@ describe('flock', () => {
     const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647 }
     for (let i = 0; i < f.n; i++) { const a = rnd() * Math.PI * 2, e = (rnd() - 0.5) * 2; f.vel.set([Math.cos(a) * 12, e * 6, Math.sin(a) * 12], i * 3) }
     expect(f.order()).toBeLessThan(0.2)
+    // Within 4 s each bird flies the way its neighbours do. The pull toward neighbours lines the flock up too, but
+    // slowly: without the alignment rule this is about 0.5.
+    for (let t = 0; t < 120; t++) f.step(1 / 30)
+    let match = 0, pairs = 0
+    for (let i = 0; i < f.n; i++) for (let k = 0; k < NEIGHBOURS; k++) {
+      const j = f.nbr[i * NEIGHBOURS + k]!
+      if (j < 0) continue
+      const v = (b: number): V3 => [f.vel[b * 3]!, f.vel[b * 3 + 1]!, f.vel[b * 3 + 2]!], p = v(i), q = v(j)
+      match += (p[0] * q[0] + p[1] * q[1] + p[2] * q[2]) / (Math.hypot(...p) * Math.hypot(...q)); pairs++
+    }
+    expect(match / pairs).toBeGreaterThan(0.85)
     for (let t = 0; t < 240; t++) f.step(1 / 30)
     expect(f.order()).toBeGreaterThan(0.6)
-    for (let t = 0; t < 600; t++) f.step(1 / 30)
+    for (let t = 0; t < 480; t++) f.step(1 / 30)
     const c = centroid(f)
     const r = Math.hypot(...c)
     expect(r).toBeGreaterThan(300)
@@ -41,6 +52,23 @@ describe('flock', () => {
     let far = 0
     for (let i = 0; i < f.n; i++) far = Math.max(far, Math.hypot(f.pos[i * 3]! - c[0], f.pos[i * 3 + 1]! - c[1], f.pos[i * 3 + 2]! - c[2]))
     expect(far).toBeLessThan(260)
+  })
+
+  it('appears as a cloud that thins out toward its edge, not a box of birds', () => {
+    // How far each bird's seventh neighbour is: much farther at the edge of a cloud than in its middle, about the same
+    // everywhere in an evenly filled box.
+    const thinning = (f: Flock) => {
+      const far: number[] = []
+      for (let i = 0; i < f.n; i++) {
+        const d: number[] = []
+        for (let j = 0; j < f.n; j++) if (j !== i) d.push(Math.hypot(f.pos[i * 3]! - f.pos[j * 3]!, f.pos[i * 3 + 1]! - f.pos[j * 3 + 1]!, f.pos[i * 3 + 2]! - f.pos[j * 3 + 2]!))
+        far.push(d.sort((a, b) => a - b)[6]!)
+      }
+      far.sort((a, b) => a - b)
+      return far[Math.floor(f.n * 0.9)]! / far[Math.floor(f.n * 0.1)]!
+    }
+    const got = [1, 2, 3, 4, 5, 6].map((seed) => { const f = new Flock(seed); f.set('murmuration', 0); return thinning(f) })
+    expect(Math.min(...got)).toBeGreaterThan(1.8)
   })
 
   it('each bird follows exactly its seven nearest neighbours', () => {

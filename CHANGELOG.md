@@ -12,6 +12,8 @@ Picture is now **Skin**. It holds twenty animals instead of nine, the giraffe gr
 - **A tip for the genes.** After your first walk along the animals, a tip points at the genes ("Tap a gene to change it").
 - **Full names work.** Typing "blue poison frog", "red-eared slider" or "honeycomb moray" goes straight to that animal.
 - **Tips stay off the genes.** The name that shows when you point at an animal now sits below the genes row.
+- **The starlings arrive as a murmuration.** The flock used to appear as a box of birds and took about 15 seconds to look alive. Now it starts as a bent, tapering cloud, already flying.
+- **Pressed buttons are readable in dark mode.** A pressed check, Lock or Fix showed white text on white.
 - **Plates are built off the main thread.** A big screen can hold up to about 3,000 plates; they are built in a Web Worker and kept, so the coat never stalls.
 
 ## 0.5.0 2026-12-23
