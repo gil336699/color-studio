@@ -71,6 +71,16 @@ describe('flock', () => {
     expect(Math.min(...got)).toBeGreaterThan(1.8)
   })
 
+  it('roosts inside the picture on a phone held upright, on either side of the sun', () => {
+    for (const halfView of [15, 18, 43]) for (const sunAz of [-14, -5, 0, 5, 14]) {
+      const f = new Flock(2)
+      f.set('murmuration', sunAz, halfView)
+      let inside = 0
+      for (let i = 0; i < f.n; i++) if (Math.abs(Math.atan2(f.pos[i * 3]!, f.pos[i * 3 + 2]!) * 180 / Math.PI) < halfView) inside++
+      expect(inside / f.n, `view ±${halfView}°, sun ${sunAz}°`).toBeGreaterThan(0.9)
+    }
+  })
+
   it('each bird follows exactly its seven nearest neighbours', () => {
     const f = new Flock(5)
     f.set('murmuration', 0)

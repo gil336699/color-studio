@@ -43,14 +43,19 @@ export class Flock {
   private p: Params = KINDS.murmuration
   /** Seconds until the next passing group, when none is in view. */
   private wait = 4
+  private halfView = 45
 
   constructor(seed = 1) { this.rand = mulberry(seed) }
 
   /** Which flock the light calls for: starlings gather at dusk and dawn, gulls pass by day, none fly at night. */
   static kindFor(sunEl: number): FlockKind { return sunEl > 7 ? 'passing' : sunEl > -5 ? 'murmuration' : 'none' }
 
-  /** Set the flock for this sun; birds already flying keep flying when the kind does not change. */
-  set(kind: FlockKind, sunAz: number) {
+  /**
+   * Set the flock for this sun; birds already flying keep flying when the kind does not change. `halfView` is how far
+   * the picture reaches to each side, in degrees: about 43 on a wide screen, 15 on a phone held upright.
+   */
+  set(kind: FlockKind, sunAz: number, halfView = 45) {
+    this.halfView = halfView
     if (kind === this.kind && this.n > 0) { if (kind === 'murmuration') this.roostNear(sunAz); return }
     this.kind = kind
     if (kind === 'none') { this.alloc(0); return }
@@ -61,9 +66,10 @@ export class Flock {
     else { this.alloc(0); this.wait = 2 + this.rand() * 4 }
   }
 
-  /** The murmuration swirls to one side of the sun, in the bright sky but not in its glare. */
+  /** The murmuration swirls to one side of the sun, in the bright sky but not in its glare, and inside the picture. */
   private roostNear(sunAz: number) {
-    const az = Math.max(-36, Math.min(36, sunAz + (sunAz > 0 ? -26 : 26)))
+    const side = Math.min(26, this.halfView * 0.72), edge = Math.max(3, Math.min(36, this.halfView - 8))
+    const az = Math.max(-edge, Math.min(edge, sunAz + (sunAz > 0 ? -side : side)))
     this.home = fromAzEl(az, 10, 560)
   }
 

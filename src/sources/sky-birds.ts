@@ -70,7 +70,7 @@ export class Birds {
     if (key === this.lightKey) return
     this.lightKey = key
     this.colourFor = ''
-    this.flock.set(Flock.kindFor(l.sunEl), l.sunAz)
+    this.flock.set(Flock.kindFor(l.sunEl), l.sunAz, (Math.atan((TV * innerWidth) / innerHeight) * 180) / Math.PI)
   }
 
   /** The pointer as a predator, for a moment: birds near it on screen dart away. */
