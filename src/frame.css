@@ -161,7 +161,7 @@ canvas.coat { position: absolute; inset: 0; width: 100%; height: 100%; touch-act
 .f-check-row { display: inline-flex; align-items: center; gap: 2px; }
 .f-check { display: inline-flex; align-items: center; gap: 6px; min-height: max(var(--target), 30px); padding: 0 12px 0 8px; border-radius: 999px; background: transparent; font: 500 12px var(--font); color: var(--label); }
 .f-check:hover:not(:disabled) { background: var(--well); }
-.f-check.on { background: var(--label); color: var(--on-label); }
+.f-check.on, .f-check.on:hover:not(:disabled) { background: var(--label); color: var(--on-label); }
 .f-check i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font: 700 10px/1 var(--font); font-style: normal; color: #fff; background: var(--mark-good); }
 .f-check-row.weak .f-check i { background: var(--mark-fair); border-radius: 4px; }
 .f-check-row.close .f-check i { background: color-mix(in srgb, var(--label) 38%, transparent); font-size: 16px; }
@@ -305,7 +305,8 @@ canvas.coat { position: absolute; inset: 0; width: 100%; height: 100%; touch-act
 /* A bigger hit area than the word: about 44 px tall for a finger. */
 .f-whisper .f-why::after { content: ''; position: absolute; inset: -12px -10px; }
 @media (pointer: coarse) { .f-whisper .f-why::after { inset: -15px -14px; } }
-.f-whisper.show { pointer-events: auto; }
+/* A mouse resting on it keeps it up. A finger goes through to the scene, so a drag that starts there still drags. */
+@media (hover: hover) { .f-whisper.show { pointer-events: auto; } }
 /* The first and last colours are never thinner than their round ends. */
 .f-strip > .f-seg:first-child, .f-strip > .f-seg:last-child { min-width: 32px; }
 

@@ -28,7 +28,7 @@ Every push to `main` is built and published to GitHub Pages by `.github/workflow
 ## Layout
 
 - **The scene fills the window.** Four sources, one law of nature each, picked by name at the top, with ← → or a two-finger swipe on a trackpad:
-  - **Sky** (home): drag the sun. Sunlight is followed through the air at 16 wavelengths. Starlings swirl at dusk, gulls pass by day: move the pointer near them and they flee, hold on them to see why.
+  - **Sky** (home): drag the sun. Sunlight is followed through the air at 16 wavelengths. Starlings swirl at dusk, gulls pass by day: move the pointer near them, or drag a finger through them, and they flee; hold on them to see why.
   - **Leaf**: drag across the branch to turn the season. Three pigments make the colours.
   - **Glow**: drag up to heat it, from coals to a candle, a lamp filament and a star. Planck's law, and a candle's blue base.
   - **Skin**: your palette grown as a living animal pattern, each colour at its share. Twenty animals, from the sea bunny's tiny dots through a jewel bug, a clown crab, the zebra, a mandarinfish, a turtle's shell, a leaf beetle, a mackerel and a honeycomb moray to the giraffe's patches. Drag along the animals to change the pattern and its shares together. **⚄ Invent** throws a new animal; its genes (pattern, size, plates, colours, shift, speckles) sit under its name, and tapping one changes it and keeps the rest where it can; scroll or pinch to shrink the marks until they mix in your eye, turn white, then turn one colour, as in a feather. Here Space grows a palette from the rule you pick.

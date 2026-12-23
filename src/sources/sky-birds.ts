@@ -73,6 +73,9 @@ export class Birds {
     this.flock.set(Flock.kindFor(l.sunEl), l.sunAz, (Math.atan((TV * innerWidth) / innerHeight) * 180) / Math.PI)
   }
 
+  /** Which flock is out: starlings at dusk, gulls by day, or none. */
+  get kind() { return this.flock.kind }
+
   /** The pointer as a predator, for a moment: birds near it on screen dart away. */
   scare(x: number, y: number, ms = 700) { this.threat = { x, y, until: performance.now() + ms } }
 

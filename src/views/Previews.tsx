@@ -174,13 +174,14 @@ function Print({ colors, look, gamut, print }: Props) {
 export function Previews(props: Props) {
   return (
     <div className="previews" aria-label="The palette in use">
-      <GradientTile colors={props.colors} look={props.look} gamut={props.gamut} settings={props.gradient} fixedOrder={props.fixedOrder} onSettings={props.onGradient} />
-      <HarmonyTile colors={props.colors} look={props.look} gamut={props.gamut} model={props.harmony} onModel={props.onHarmony} />
-      <FeelingTile colors={props.colors} look={props.look} gamut={props.gamut} wall={props.wall} onBegin={props.onBegin} onMove={props.onMove} onEnd={props.onEnd} />
+      {/* Pictures first, then the tiles that measure. */}
       <Tile title="Painting" note="Lightest in the sky, darkest in front; value carries depth."><Painting {...props} /></Tile>
       <Tile title="Interface" note="Background, surface, text, button, accent by value and chroma."><Interface {...props} /></Tile>
       <Tile title="Chart" note="Bars and lines in palette order."><Chart {...props} /></Tile>
       <Tile title="Pattern" note="89 seeds on the golden-angle spiral."><Pattern {...props} /></Tile>
+      <GradientTile colors={props.colors} look={props.look} gamut={props.gamut} settings={props.gradient} fixedOrder={props.fixedOrder} onSettings={props.onGradient} />
+      <HarmonyTile colors={props.colors} look={props.look} gamut={props.gamut} model={props.harmony} onModel={props.onHarmony} />
+      <FeelingTile colors={props.colors} look={props.look} gamut={props.gamut} wall={props.wall} onBegin={props.onBegin} onMove={props.onMove} onEnd={props.onEnd} />
       <Tile title="Contrast grid" note={props.colors.length > 7 ? 'The first 7 colours as text on each other; L = large text only.' : 'Every colour as text on every other; L = large text only.'}><Grid {...props} /></Tile>
       <Tile title="Print" note={props.print ? `Inks for ${props.print.profile}.` : 'Make → For print shows inks.'}><Print {...props} /></Tile>
     </div>

@@ -65,6 +65,13 @@
   .mode-grow .g-presets { flex-wrap: nowrap; flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; }
   .mode-grow .g-actions { flex-wrap: nowrap; }
 }
+/* Phones: only the patterns stay on the picture; More brings back the caption (whole), the presets and the tools. */
+.mode-grow .g-more { display: none; }
+@media (max-width: 760px) {
+  .mode-grow .g-more { display: inline-flex; align-items: center; justify-content: center; }
+  .mode-grow .g-dock:not(.open) > :is(.g-caption, .g-tools) { display: none; }
+  .mode-grow .g-dock.open .g-caption { display: block; }
+}
 @media (max-height: 520px) {
   .mode-grow .g-caption { display: none; }
 }

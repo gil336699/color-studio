@@ -35,7 +35,7 @@ const SUN_MIN = -6
 export class SkySource implements Source {
   readonly id = 'sky'
   readonly name = 'Sky'
-  readonly hint = matchMedia('(pointer: coarse)').matches ? 'Drag the sun. Touch and hold anywhere to see why. Or say a time of day (in ⋯).' : 'Drag the sun. Scroll to add or clear haze. Press and hold anywhere to see why.'
+  readonly hint = matchMedia('(pointer: coarse)').matches ? 'Drag the sun. Touch and hold anywhere to see why. Or type a time of day.' : 'Drag the sun. Scroll to add or clear haze. Press and hold anywhere to see why.'
   private frame!: Frame
   private canvas!: HTMLCanvasElement
   private gl: WebGL2RenderingContext | null = null
@@ -87,7 +87,7 @@ export class SkySource implements Source {
     this.canvas.addEventListener('webglcontextrestored', init)
     this.birds = new Birds(host, (x, y) => this.rayAt(x, y))
     let dragging = false
-    // A tap on the flock scares it instead of moving the sun there.
+    // A press on the flock scares it instead of moving the sun there, and a drag from it chases the birds.
     let scaring = false
     const follow = (e: PointerEvent) => {
       const [az, el] = this.dirAt(e.clientX, e.clientY)
@@ -98,7 +98,8 @@ export class SkySource implements Source {
     host.addEventListener('pointerdown', (e) => {
       this.flushKeys()
       host.setPointerCapture(e.pointerId); dragging = true; this.downAt = [e.clientX, e.clientY]; this.moved = false
-      scaring = !!this.birds?.hit(e.clientX, e.clientY)
+      const [sx, sy] = this.knob().at
+      scaring = Math.hypot(e.clientX - sx, e.clientY - sy) > 30 && !!this.birds?.hit(e.clientX, e.clientY)
       if (scaring) this.birds?.scare(e.clientX, e.clientY, 1200)
     })
     host.addEventListener('pointermove', (e) => {
@@ -107,6 +108,7 @@ export class SkySource implements Source {
       if (!dragging) return
       if (!this.moved && Math.hypot(e.clientX - this.downAt[0], e.clientY - this.downAt[1]) < 6) return
       this.moved = true
+      if (scaring) return
       follow(e)
     })
     host.addEventListener('pointerup', (e) => {
@@ -114,7 +116,7 @@ export class SkySource implements Source {
       dragging = false
       // A hold explained what is under the finger: letting go must not move the sun there.
       if (this.frame.holding) return
-      if (!this.moved && scaring) return
+      if (scaring) { if (this.moved) this.frame.whisper(`${this.birds?.kind === 'murmuration' ? 'The flock flees you, as it would a falcon' : 'The birds flee you'}. Drag the open sky to move the sun.`); return }
       if (!this.moved) follow(e)
       this.palette(true); this.say()
     })
@@ -122,7 +124,7 @@ export class SkySource implements Source {
     const cancel = () => {
       if (!dragging) return
       dragging = false
-      if (this.moved && !this.frame.holding) { this.palette(true); this.say() }
+      if (this.moved && !scaring && !this.frame.holding) { this.palette(true); this.say() }
     }
     host.addEventListener('pointercancel', cancel)
     host.addEventListener('lostpointercapture', cancel)

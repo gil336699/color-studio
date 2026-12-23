@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.1 2026-12-23
+
+Six fixes found while filming the app for a demo reel.
+
+- **Chase the birds.** A finger that lands on the starlings drives them, as a falcon would, and the flock opens around it. Before, the drag jumped the sun there instead. Drag the open sky to move the sun.
+- **A pressed check is readable.** While the pointer rested on Reads in grey, or after a tap on a phone, the pressed button showed white text on light grey.
+- **Drags go through the caption.** On a phone, a finger that landed on the line of text above the palette could not move the sun, the season or the heat.
+- **In use opens on pictures.** The painting, the interface, the chart and the pattern come first, then the tiles that measure.
+- **Grow leaves room for the picture on phones.** Only the six patterns stay on it; More brings back what the pattern teaches, its presets and its tools.
+- **No blue flash on a tap.** Phones that tint a tapped button drew a square over the round ones.
+
 ## 0.7.0 2026-12-23
 
 **Your picture**: see your palette on a real drawing, and change it by moving the sun.
