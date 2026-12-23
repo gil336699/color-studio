@@ -88,10 +88,10 @@
 /* Its neighbours step back a little, so the name reads clean. */
 .cw-chip:has(+ .on) i, .cw-chip.on + .cw-chip i { transform: translateY(-7px) scale(.86); }
 .coatwalk.inv .cw-ring { opacity: 0; }
-/* See in grey, or as a colour-blind eye does: the animals and the gene's colours follow the scene. */
-.studio.squint :is(.cw-chip i, .cg-gene i) { filter: url(#see-grey); }
-.studio.cvd-deutan :is(.cw-chip i, .cg-gene i) { filter: url(#see-deutan); }
-.studio.cvd-protan :is(.cw-chip i, .cg-gene i) { filter: url(#see-protan); }
+/* See in grey, or as a colour-blind eye does: the animals, the gene's colours, the variations and the gradient follow the scene. */
+.studio.squint :is(.cw-chip i, .cg-gene i, .f-mini, .f-grad) { filter: url(#see-grey); }
+.studio.cvd-deutan :is(.cw-chip i, .cg-gene i, .f-mini, .f-grad) { filter: url(#see-deutan); }
+.studio.cvd-protan :is(.cw-chip i, .cg-gene i, .f-mini, .f-grad) { filter: url(#see-protan); }
 /* Genes: the rules behind the coat on show, one chip each, and the die. */
 .coatgenes { position: absolute; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: min(570px, calc(100vw - 20px)); pointer-events: none; }
 /* Wide screens give the walk more room (it stays clear of the palette-rule picker on its left). */

@@ -321,6 +321,7 @@ export function App() {
   // The tips' clock: when the first drag of this visit came, whether a finger is down on the scene, how many drags.
   const firstDrag = useRef<number | null>(null)
   const pressed = useRef(false)
+  const pressedAt = useRef(0)
   const [drags, setDrags] = useState(0)
   // Kept variations stay on as chips ("Warmer ×"): the next scene palette gets them too, until they are turned off.
   const [chips, setChips] = useState<readonly VarId[]>([])
@@ -359,7 +360,11 @@ export function App() {
       dispatch({ type: 'set-palette', colors: p.colors, shares: p.shares, at: now(), text: names ? `${text} · ${names}` : text, group: `scene-${src?.id ?? ''}-${dragNo.current}`, close: !quiet, keepLocked: true, scene, ...(step ? { step: true } : {}), ...(fit ? { fit } : {}) })
       // A drag (or a tap) on the scene is the first thing the tips teach.
       if (!quiet) { setPreview(null); dragNo.current++; if (pressed.current) { L.dragged(); L.seen() } }
-      else L.seen()
+      else {
+        L.seen()
+        // The drag moves on from what the caption said (a candle's line over a blue star): the old one goes, and letting go says the new one.
+        if (pressed.current) setWhisper((w) => (w && w.at < pressedAt.current ? null : w))
+      }
     },
     stepScene: (before) => {
       const src = stage.current?.source
@@ -421,7 +426,7 @@ export function App() {
         else if (matchMedia('(pointer: coarse)').matches) holdOff.current = window.setTimeout(() => setHold(null), 2500)
         else setHold(null)
       },
-      onDown: () => { dragNo.current++; pressed.current = true; if (holdOff.current) { clearTimeout(holdOff.current); holdOff.current = 0; setHold(null) } },
+      onDown: () => { dragNo.current++; pressed.current = true; pressedAt.current = now(); if (holdOff.current) { clearTimeout(holdOff.current); holdOff.current = 0; setHold(null) } },
       // A trackpad swipe goes through the same door as the tabs and arrow keys, so an edited palette stays.
       onSwipe: (i) => go(i),
     }, uiEl.current ?? undefined)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.2 2026-12-23
+
+Three more fixes found while filming.
+
+- **In use's interface card is always readable.** Its text could land on a surface too dark to read it on (black on indigo), while the line under it gave the contrast on a different colour. The card now takes the next lightest colour only if the text reads on it at 4.5 : 1, and the number is measured where the text sits. Colours you named (Surface, Text) are still used as you named them.
+- **Captions keep up with a drag.** After a typed word, its line stayed up while you dragged on: "a candle flame" over a blue star. It now goes when the drag moves the scene, and the new line comes when you let go.
+- **Reads in grey is all grey.** The gradient and the small variation strips stayed coloured while the caption said everything was in grey. They now follow the check, and the colour-blind views too.
+
 ## 0.7.1 2026-12-23
 
 Six fixes found while filming the app for a demo reel.

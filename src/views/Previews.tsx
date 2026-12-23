@@ -8,6 +8,7 @@ import type { GradientSettings } from '../lib/gradient-settings'
 import { GradientTile } from './GradientTile'
 import { FeelingTile, HarmonyTile } from './MeaningTiles'
 import type { Wall } from '../lib/wall'
+import { AA, uiRoles } from '../lib/ui-roles'
 
 interface Props {
   colors: readonly Swatch[]; look: Look; gamut: Gamut; print: PrintCheck | null; onPick: (i: number) => void
@@ -47,21 +48,17 @@ function Painting({ colors, look, gamut }: Props) {
 
 /** A card: background, surface, text, a main button and an accent badge, by role when the palette has roles, else by value and chroma. */
 function Interface({ colors, look, gamut }: Props) {
-  const v = byValue(colors)
-  const role = (r: string) => colors.find((s) => s.role === r)
-  const bg = role('Background') ?? v[0]?.s, surface = role('Surface') ?? v[1]?.s ?? bg, text = role('Text') ?? v[v.length - 1]?.s
-  const loud = [...colors].filter((s) => s !== bg && s !== text && s !== surface).sort((a, b) => b.lch.c - a.lch.c)
-  const main = role('Main') ?? loud[0] ?? text, accent = role('Accent') ?? loud.find((s) => s !== main) ?? main
-  if (!bg || !text || !main || !accent || !surface) return null
+  const roles = uiRoles(colors)
+  if (!roles) return null
+  const { bg, surface, text, main, accent, ratio } = roles
   const on = (s: Swatch) => (textOn(rgbOf(s, { vision: 'normal', squint: false })).rgb[0] > 0.5 ? '#fff' : '#000')
-  const ratio = contrastRatio(rgb(text), rgb(bg))
   const k = (s: Swatch) => cssOf(s, look, gamut)
   return (
     <div className="ui-mock" style={{ background: k(bg), color: k(text) }}>
       <div className="ui-card" style={{ background: k(surface) }}>
         <span className="ui-badge" style={{ background: k(accent), color: on(accent) }}>New</span>
         <div className="ui-h">Field notes</div>
-        <div className="ui-p">Body text in {text.name} on {bg.name}: {ratio.toFixed(1)} : 1{ratio >= 4.5 ? ', passes AA' : ', below the 4.5 : 1 body text needs'}.</div>
+        <div className="ui-p">Body text in {text.name} on {surface.name}: {ratio.toFixed(1)} : 1{ratio >= AA ? ', passes AA' : ', below the 4.5 : 1 body text needs'}.</div>
         <div className="ui-row">
           <span className="ui-btn" style={{ background: k(main), color: on(main) }}>Save</span>
           <span className="ui-btn ghost" style={{ borderColor: k(main), color: k(text) }}>Cancel</span>
