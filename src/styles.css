@@ -196,8 +196,9 @@ input[type="number"] { width: 88px; text-align: right; }
 /* Tooltips, dialogs, quick start. */
 .tooltip { position: fixed; z-index: 50; max-width: 280px; padding: 8px 11px; border-radius: 10px; background: rgba(30, 30, 32, .94); color: #fff; font-size: 12px; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
 .tooltip kbd { font: 600 11px var(--font-text); color: #8ec5ff; margin-left: 6px; }
-.scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim); display: grid; place-items: center; padding: 20px; }
-.dialog { width: min(560px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 20px 22px; background: var(--glass-dense); }
+.scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim); display: grid; place-items: center;
+  --top: max(20px, env(safe-area-inset-top)); --bottom: max(20px, env(safe-area-inset-bottom)); padding: var(--top) max(20px, env(safe-area-inset-right)) var(--bottom) max(20px, env(safe-area-inset-left)); }
+.dialog { width: min(560px, 100%); max-height: calc(100vh - var(--top, 20px) - var(--bottom, 20px)); overflow: auto; padding: 20px 22px; background: var(--glass-dense); }
 .dialog h2 { font: 700 20px/1.2 var(--font-display); margin-bottom: 10px; }
 /* The title row stays put while a long dialog scrolls, with Done always in reach (top right, as on iOS). */
 .dialog-head { position: sticky; top: -20px; z-index: 1; display: flex; align-items: center; gap: 12px; margin: -20px -22px 8px; padding: 16px 22px 8px; background: var(--glass-dense); }
@@ -498,7 +499,8 @@ button.quiet:hover:not(:disabled) { background: var(--well); }
 .make-for { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 12px; }
 .make-for .seg { max-width: 100%; overflow-x: auto; }
 /* Download stays in reach under a long list of formats, on a short laptop screen as on a phone. */
-.dialog .actions { position: sticky; bottom: -20px; z-index: 1; margin: 12px -22px -20px; padding: 10px 22px max(14px, env(safe-area-inset-bottom)); background: var(--glass-dense); }
+.dialog .actions { position: sticky; bottom: -20px; z-index: 1; margin: 12px -22px -20px; padding: 10px 22px 14px; background: var(--glass-dense); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+@media (max-width: 480px) { .dialog .make-for .seg button { padding-inline: clamp(6px, 2.5vw, 12px); font-size: clamp(12px, 3.3vw, 13px); } }
 
 .postcard-preview { display: block; max-width: 100%; max-height: 52vh; margin: 0 auto; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, .18); }
 .help-read { margin: 4px 0 2px; max-width: 320px; }

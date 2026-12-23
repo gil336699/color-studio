@@ -194,8 +194,18 @@ export function mountSplit(hooks: SplitHooks, env: SplitEnv, start: { seed: Oklc
     setDepth(depth + step)
     depthSeg.querySelector<HTMLButtonElement>(`button[data-d="${depth}"]`)?.focus()
   })
+  // On phones the circle comes first: the lines fold away until asked for.
+  const linesBtn = el('button', 'chip lines-btn', 'Lines')
+  linesBtn.type = 'button'
+  linesBtn.dataset.tip = 'The rule behind each ring: how much room each side gets, and how far apart the two sides go.'
+  linesBtn.setAttribute('aria-expanded', 'false')
+  linesBtn.addEventListener('click', () => {
+    const open = panel.classList.toggle('lines-open')
+    linesBtn.classList.toggle('on', open)
+    linesBtn.setAttribute('aria-expanded', String(open))
+  })
   const head = el('div', 'split-head', '<span class="kicker">Leaves</span>')
-  head.append(depthSeg)
+  head.append(linesBtn, depthSeg)
 
   const rowsBox = el('div', 'split-rows')
   interface Row { el: HTMLDivElement; room: HTMLDivElement; yin: HTMLSpanElement; yang: HTMLSpanElement; knob: HTMLSpanElement; num: HTMLSpanElement; spread: HTMLInputElement; sval: HTMLSpanElement }

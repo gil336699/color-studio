@@ -12,7 +12,11 @@ export interface ModeWall {
 }
 
 /** Room the app's floating panels take at each edge of the window, in CSS pixels. Modes keep their own controls clear. */
-export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
+export interface Insets {
+  readonly top: number; readonly right: number; readonly bottom: number; readonly left: number
+  /** How much the dock takes from the right when it sits beside the view (a phone held sideways), not under it; else 0. */
+  readonly side?: number
+}
 
 export interface ModeState {
   readonly colors: readonly Swatch[]

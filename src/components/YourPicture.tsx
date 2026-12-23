@@ -1,10 +1,10 @@
 // Your picture, in the palette's colours, live. A glass card over the scene: drag the sun and your drawing changes with
 // it. It starts on a public domain print, so there is something to play with before you find a file of your own. The
 // picture stays on this device: it is read here, never sent, and forgotten when the card closes.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { rgbToOklab, type Oklab, type Oklch } from '../engine'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Oklab, Oklch } from '../engine'
 import { sharedPainter, type PicturePainter } from '../picture/gl'
-import { mainColoursOf, targetsFor } from '../picture/recolour'
+import { drawSize, FINE, mainColoursOf, matchTo, samplePixels, takeColours } from '../picture/recolour'
 import sample from '../assets/great-wave.jpg'
 
 interface Loaded { readonly name: string; readonly mine: boolean; readonly w: number; readonly h: number; readonly px: readonly Oklab[] }
@@ -17,30 +17,25 @@ async function read(src: File | string): Promise<{ pic: HTMLImageElement; w: num
     const pic = new Image()
     pic.src = url
     await pic.decode()
-    // An SVG without a size reports 0 × 0 in some browsers.
-    return { pic, w: pic.naturalWidth || 1200, h: pic.naturalHeight || 900 }
+    return { pic, ...drawSize(pic.naturalWidth, pic.naturalHeight, typeof src !== 'string' && (src.type === 'image/svg+xml' || /\.svg$/i.test(src.name))) }
   } finally { if (typeof src !== 'string') URL.revokeObjectURL(url) }
 }
 
-/** The picture's pixels in OKLab at thumbnail size, enough to find its main colours. Clear pixels have none. */
-function pixelsOf(pic: CanvasImageSource, w: number, h: number): Oklab[] {
-  const s = 110 / Math.max(w, h)
-  const c = document.createElement('canvas')
-  c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s))
-  const g = c.getContext('2d', { willReadFrequently: true })
-  if (!g) return []
-  g.drawImage(pic, 0, 0, c.width, c.height)
-  const d = g.getImageData(0, 0, c.width, c.height).data
-  const out: Oklab[] = []
-  for (let i = 0; i + 3 < d.length; i += 4) if ((d[i + 3] ?? 0) >= 128) out.push(rgbToOklab([(d[i] ?? 0) / 255, (d[i + 1] ?? 0) / 255, (d[i + 2] ?? 0) / 255]))
-  return out
-}
+/** Phone photos and scans come in formats most browsers cannot draw. */
+const unreadable = (f: File): string => (/heic|heif|tiff/i.test(f.type) || /\.(heic|heif|tiff?)$/i.test(f.name)
+  ? 'This browser cannot open HEIC or TIFF pictures. Save it as JPG or PNG and try again.'
+  : 'That file could not be read as a picture. JPG, PNG, WebP, GIF and SVG work.')
 
 export function YourPicture(props: {
   colors: readonly Oklch[]
   /** A file dropped or pasted on the app, or null to start with the sample. */
   file: File | null
   touch: boolean
+  /** On a phone held upright: the height left for the picture between the top bar and what sits above the dock, in px. */
+  room: number
+  /** Keep light and dark: held by the app, so it survives a look inside. */
+  keep: boolean
+  onKeep: (on: boolean) => void
   onFile: (f: File) => void
   /** Light to dark, like every palette here. */
   onTake: (colours: Oklab[], shares: number[], name: string) => void
@@ -48,12 +43,13 @@ export function YourPicture(props: {
   onSay: (text: string) => void
   onClose: () => void
 }) {
-  const { colors, file, onSay, onClose } = props
+  const { colors, file, keep, onSay, onClose } = props
+  const card = useRef<HTMLElement>(null)
   const frame = useRef<HTMLDivElement>(null)
   const painter = useRef<PicturePainter | null>(null)
   const [pic, setPic] = useState<Loaded | null>(null)
-  const [keep, setKeep] = useState(false)
   const [original, setOriginal] = useState(false)
+  const [again, setAgain] = useState(0)
   const pick = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -61,30 +57,53 @@ export function YourPicture(props: {
     read(file ?? sample).then(({ pic: img, w, h }) => {
       if (!live) return
       const p = sharedPainter()
-      p.load(img, w, h)
+      p.onLost = () => setAgain((n) => n + 1)
       if (p.canvas.parentElement !== frame.current) frame.current?.prepend(p.canvas)
+      const data = p.load(img, w, h)
       painter.current = p
-      setPic({ name: file ? file.name : SAMPLE_NAME, mine: !!file, w: p.canvas.width, h: p.canvas.height, px: pixelsOf(img, w, h) })
-    }).catch(() => { if (live) { onSay(file ? 'That file could not be read as a picture.' : 'The picture could not be shown in this browser.'); if (!painter.current) onClose() } })
+      setPic({ name: file ? file.name : SAMPLE_NAME, mine: !!file, w: p.size.w, h: p.size.h, px: samplePixels(data, p.size.w, p.size.h) })
+    }).catch(() => { if (live) { onSay(file ? unreadable(file) : 'The picture could not be shown in this browser.'); if (!painter.current) onClose() } })
     return () => { live = false }
-  }, [file, onSay, onClose])
+  }, [file, again, onSay, onClose])
+  // Closing the card lets go of the picture.
+  useEffect(() => () => { if (painter.current) { painter.current.onLost = null; painter.current.forget() } }, [])
+  // Drawn at the size it shows, whatever the window does.
+  useEffect(() => {
+    const at = frame.current
+    if (!at) return
+    const ro = new ResizeObserver(() => painter.current?.fit())
+    ro.observe(at)
+    return () => ro.disconnect()
+  }, [])
 
-  // As many main colours as the palette has: worked out when the picture or the count changes, not on every drag.
+  // The keyboard goes into the card when it opens, and back to the button that opens it when it closes.
+  useEffect(() => {
+    const el = card.current
+    el?.focus({ preventScroll: true })
+    return () => {
+      const at = document.activeElement
+      if (at && at !== document.body && at !== el) return
+      requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>('.f-yours-btn, .f-more')].find((b) => b.offsetParent)?.focus({ preventScroll: true }))
+    }
+  }, [])
+
+  // The main colours are worked out when the picture or the palette's count changes, not on every drag.
   const n = colors.length
-  const main = useMemo(() => (pic ? mainColoursOf(pic.px, n) : null), [pic, n])
-  const targets = useMemo(() => (main ? targetsFor(main.centres, colors) : []), [main, colors])
-  useEffect(() => { if (main?.centres.length) painter.current?.draw({ main, targets, keep, original }) }, [main, targets, keep, original])
+  const own = useMemo(() => (pic ? mainColoursOf(pic.px, n) : null), [pic, n])
+  const fine = useMemo(() => (pic ? mainColoursOf(pic.px, FINE) : null), [pic])
+  const match = useMemo(() => (own && fine ? matchTo(own, fine, colors) : null), [own, fine, colors])
+  useEffect(() => { if (match?.main.centres.length) painter.current?.draw({ match, keep, original }) }, [match, keep, original])
 
-  const save = useCallback(() => {
-    painter.current?.canvas.toBlob((b) => { if (b && pic) props.onSaved(b, `${pic.mine ? pic.name.replace(/\.[^.]*$/, '') : 'great-wave'}-recoloured.png`) }, 'image/png')
-  }, [pic, props])
-  const take = () => { if (pic) { const m = mainColoursOf(pic.px, 6); props.onTake([...m.centres].reverse(), [...m.shares].reverse(), pic.mine ? 'your picture' : 'the Great Wave') } }
+  const save = () => { painter.current?.save((b) => { if (b && pic) props.onSaved(b, `${pic.mine ? pic.name.replace(/\.[^.]*$/, '') : 'great-wave'}-recoloured.png`) }) }
+  const take = () => { if (pic) { const m = takeColours(pic.px); props.onTake([...m.centres].reverse(), [...m.shares].reverse(), pic.mine ? 'your picture' : 'the Great Wave') } }
 
   return (
-    <section className="f-yours glass" aria-label="Your picture in these colours" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
+    <section ref={card} tabIndex={-1} className="f-yours glass" aria-label="Your picture in these colours" style={{ ['--pic-room' as string]: `${Math.max(110, props.room)}px`, ['--pic-ratio' as string]: pic ? (pic.w / pic.h).toFixed(4) : '1.5' }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       <div className="f-yours-pic">
-        <div ref={frame} className="f-yours-canvas" role="img" aria-label={`${pic?.name ?? 'Your picture'}, ${original ? 'as it was' : 'in your palette’s colours'}`}
+        <div ref={frame} className="f-yours-canvas" role="button" tabIndex={0} aria-pressed={original} aria-label={`${pic?.name ?? 'Your picture'}, ${original ? 'as it was' : 'in your palette’s colours. Hold to see it as it was'}`}
           onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setOriginal(true) }} onPointerUp={() => setOriginal(false)} onPointerCancel={() => setOriginal(false)}
+          onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); setOriginal(true) } }}
+          onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') setOriginal(false) }} onBlur={() => setOriginal(false)}
           onContextMenu={(e) => e.preventDefault()} data-tip={props.touch ? undefined : 'Press and hold to see it as it was'} />
         {original ? <span className="f-yours-tag">As it was</span> : null}
         <button type="button" className="icon f-yours-x save" aria-label="Save this version as a picture" data-tip="Save this version as a PNG" onClick={save}>
@@ -93,9 +112,9 @@ export function YourPicture(props: {
         <button type="button" className="icon f-yours-x" aria-label="Close your picture" onClick={onClose}>×</button>
       </div>
       <div className="f-yours-row">
-        <button type="button" className="f-yours-pick" onClick={() => pick.current?.click()} data-tip="Your own drawing or photo. It stays on this device.">{pic?.mine ? 'Another' : 'Use mine'}</button>
+        <button type="button" className="f-yours-pick" onClick={() => pick.current?.click()} data-tip="Your own drawing or photo. It stays on this device.">{pic?.mine ? 'Open another' : 'Use mine'}</button>
         <button type="button" className={keep ? 'on' : ''} aria-pressed={keep} onClick={() => {
-          setKeep(!keep)
+          props.onKeep(!keep)
           onSay(keep ? 'Dark parts take your darkest colour, light parts your lightest.' : 'Every spot keeps its own light and dark; only hue and vividness change. The picture still reads, because value does most of that work.')
         }} data-tip="Keep the picture’s own values: only hue and chroma change">Keep light and dark</button>
         <button type="button" onClick={take} data-tip="Make a palette from this picture’s main colours, with the room each takes">Take its colours</button>

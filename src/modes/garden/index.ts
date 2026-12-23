@@ -87,7 +87,7 @@ const palOf = (st: ModeState): Pal => ({
   shares: st.shares.length === st.colors.length ? normalShares(st.shares) : equalShares(st.colors.length),
 })
 const leadOf = (p: Pal): Oklch => p.cols[mostVivid(p.cols)] ?? { l: 0.62, c: 0.12, h: 40 }
-const sameInsets = (a: Insets, b: Insets) => a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left
+const sameInsets = (a: Insets, b: Insets) => a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left && a.side === b.side
 const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1)
 
 type Pending =
@@ -424,6 +424,8 @@ export const mount: MountMode = (stage, host, state0) => {
     if (!alive) return
     const ins = st.insets
     root.classList.toggle('phone', root.clientWidth < 700)
+    // A phone held sideways: the dock is a column on the right, so Split's circle goes between the lines and the dock.
+    root.classList.toggle('sideways', !!ins.side && root.clientWidth >= 700)
     // A short stage (a phone with the sheet open) has no room for the tags; the flowers keep it.
     root.classList.toggle('cramped', root.clientHeight - ins.top - ins.bottom < 340)
     root.style.setProperty('--in-t', `${ins.top}px`)
@@ -438,11 +440,17 @@ export const mount: MountMode = (stage, host, state0) => {
   function placeSplit() {
     const W = root.clientWidth, H = root.clientHeight, ins = st.insets
     const rr = root.getBoundingClientRect()
-    const phone = W < 700
+    const phone = W < 700, side = phone ? 0 : ins.side ?? 0
     const topB = top.getBoundingClientRect().bottom - rr.top + 10
     const pr = split.panel.getBoundingClientRect()
     const pRight = pr.right - rr.left, pTop = pr.top - rr.top
     const left = ins.left, right = Math.max(left + 120, W - ins.right), w = right - left
+    if (side) {
+      // Beside the dock: the whole height is free there, and the ancestors above may be, too.
+      const l = pRight + 12, r = W - side, h = H - 10 - topB
+      split.place((l + r) / 2, topB + h / 2, Math.max(60, Math.min((r - l) / 2, h / 2)))
+      return
+    }
     const botT = (phone ? pTop : H - ins.bottom) - 10
     const availH = Math.max(160, botT - topB)
     let cx = left + w / 2, R: number

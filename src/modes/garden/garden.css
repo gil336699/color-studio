@@ -124,8 +124,9 @@
 .mode-garden .split-row input[type="range"] { width: 100%; height: 24px; }
 .mode-garden .split-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
 .mode-garden .split-chips { display: flex; gap: 6px; }
-.mode-garden .split-chips .chip { min-height: 26px; padding: 0 10px; font-size: 12px; font-weight: 500; }
-.mode-garden .split-chips .chip.on, .mode-garden .split-chips .chip.on:hover { background: var(--selected); box-shadow: var(--selected-shadow); font-weight: 600; }
+.mode-garden :is(.split-chips, .split-head) .chip { min-height: 26px; padding: 0 10px; font-size: 12px; font-weight: 500; }
+.mode-garden .garden-root:not(.phone, .sideways) .lines-btn { display: none; }
+.mode-garden :is(.split-chips, .split-head) .chip.on, .mode-garden :is(.split-chips, .split-head) .chip.on:hover { background: var(--selected); box-shadow: var(--selected-shadow); font-weight: 600; }
 .mode-garden .split-foot .use { min-height: max(30px, var(--target)); font-size: 12.5px; }
 
 /* ---- Phones: the lines panel sits at the bottom, above the app's panels ---- */
@@ -136,9 +137,21 @@
 .mode-garden .garden-root.cramped .tag { display: none; }
 .mode-garden .garden-root.phone[data-mode="split"] .mirror { display: none; }
 .mode-garden .garden-root.phone .split-panel { top: auto; left: var(--in-l); right: var(--in-r); bottom: var(--in-b); padding: 10px 12px; gap: 6px; }
-.mode-garden .garden-root.phone .split-row, .mode-garden .garden-root.phone .split-cols { grid-template-columns: 58px minmax(0, 1fr) 38px minmax(0, 1fr); }
+.mode-garden .garden-root.phone .split-row, .mode-garden .garden-root.phone .split-cols { grid-template-columns: 58px minmax(0, 1fr) 46px minmax(0, 1fr); }
+.mode-garden .garden-root.phone .split-head .kicker { display: none; }
+.mode-garden .garden-root.phone .split-panel:not(.lines-open) > :is(.split-rows, .split-cols) { display: none; }
 .mode-garden .garden-root.phone .split-row .sval, .mode-garden .garden-root.phone .split-cols span:last-child { display: none; }
 .mode-garden .garden-root.phone .split-head .g-seg button { padding: 0 7px; }
+
+/* ---- A phone held sideways: a narrow lines panel on the left, the circle between it and the dock ---- */
+.mode-garden .garden-root.sideways .split-panel { width: 262px; padding: 10px 12px; gap: 6px; max-height: calc(100vh - var(--top-b, 80px) - 8px); overflow-y: auto; }
+.mode-garden .garden-root.sideways .split-row, .mode-garden .garden-root.sideways .split-cols { grid-template-columns: 58px minmax(0, 1fr) 46px minmax(0, 1fr); gap: 6px; }
+.mode-garden .garden-root.sideways .split-head .kicker { display: none; }
+.mode-garden .garden-root.sideways .split-panel:not(.lines-open) > :is(.split-rows, .split-cols) { display: none; }
+.mode-garden .garden-root.sideways .split-row .sval, .mode-garden .garden-root.sideways .split-cols span:last-child { display: none; }
+.mode-garden .garden-root.sideways .split-head .g-seg button { padding: 0 6px; }
+.mode-garden .garden-root.sideways .split-foot .use { flex: 1 1 100%; }
+.mode-garden .garden-root.sideways[data-mode="split"] .mirror { display: none; }
 
 /* No motion when the app asks for none. */
 .mode-garden .garden-root.still *, .mode-garden .garden-root.still *::before, .mode-garden .garden-root.still *::after { animation: none !important; transition: none !important; }

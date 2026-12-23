@@ -71,7 +71,7 @@ export default defineConfig({
   // three.js gets its own chunk (about 140 kB gzipped), shared by the views that draw in 3D and loaded only when one is shown.
   // Voronoi Studio's random numbers are needed on the first page, so they sit with the engine: anywhere else they would pull
   // the whole Voronoi chunk (23 kB) into the first load.
-  build: { chunkSizeWarningLimit: 600, rollupOptions: { output: { manualChunks: (id) => (id.includes('/node_modules/three/') ? 'three' : id.includes('/vendor/color-engine/') || id.includes('/voronoi/random') ? 'engine' : /\/vendor\/voronoi-studio\/|\/node_modules\/(clipper2-ts|d3-delaunay|delaunator|robust-predicates)\//.test(id) ? 'voronoi' : undefined) } } },
+  build: { chunkSizeWarningLimit: 600, rollupOptions: { output: { manualChunks: (id) => (id.includes('/node_modules/three/') ? 'three' : /\/node_modules\/(react|react-dom|scheduler)\//.test(id) ? 'react' : id.includes('/vendor/color-engine/') || id.includes('/voronoi/random') ? 'engine' : /\/vendor\/voronoi-studio\/|\/node_modules\/(clipper2-ts|d3-delaunay|delaunator|robust-predicates)\//.test(id) ? 'voronoi' : undefined) } } },
   // GitHub's test machine is about four times slower than a laptop, and the growing patterns run for seconds.
   test: { testTimeout: 30_000, environment: 'node', exclude: ['node_modules/**', 'dist/**', 'local/**', 'vendor/**'] },
 })

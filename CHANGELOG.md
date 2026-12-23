@@ -9,6 +9,12 @@
 - **Take its colours** makes a palette from the picture, each colour at the room it takes.
 - **Press and hold** the picture to see it as it was, and save the new version as a PNG.
 - **A tip** points to it once you have grown a palette on Skin.
+- **On Skin,** the card sits under the animals, so you can walk along them and watch the picture put on each one's colours.
+- **On phones, Solid stays in view.** The colour solid sits in the space above its knives' panel; before, the panel covered its lower half.
+- **On phones, Split shows its circle.** The lines fold away behind a Lines button, so the circle gets the room.
+- **On a phone held sideways, Split has its own space.** The circle sits between its panel and the dock; before, the dock covered half of it.
+- **Full screen on a phone with a notch,** dialogs and the "why" card stay clear of the notch and the home bar.
+- **Press-and-hold tips go away when you drag.** A swipe along the animals used to leave the first animal's tip hanging there.
 
 ## 0.6.0 2026-12-23
 

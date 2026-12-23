@@ -883,18 +883,23 @@ export const mount: MountMode = (root, host, state0) => {
     root.style.setProperty('--x-left', `${ins.left}px`)
     root.style.setProperty('--x-gap', S.dark ? 'rgb(51, 51, 51)' : 'rgb(230, 230, 230)')
   }
+  /** How far back the camera stands, in stage heights, for the solid to fill the free height. */
+  const FIT = 3.4
   function resize() {
     const w = root.clientWidth || innerWidth, h = root.clientHeight || innerHeight
     renderer.setSize(w, h)
     camera.aspect = w / h
     // A narrow screen needs the camera farther back so the solid's width still fits.
-    const want = Math.max(6.2, 4.7 / Math.min(1, w / h))
+    const ins = S.insets
+    // On a phone the knives' panel sits across the stage, above the dock: the solid lives in what is left above it.
+    const under = w > 700 ? 0 : dock.offsetHeight + 16
+    const free = Math.max(140, h - ins.top - ins.bottom - under)
+    const want = Math.max(6.2, 4.7 / Math.min(1, w / h), w > 700 ? 0 : (FIT * h) / free)
     if (Math.abs(camera.position.length() - want) > 0.3 && !resized) camera.position.setLength(want)
     resized = true
     // Keep the solid centred in the space the panels leave free.
-    const ins = S.insets
     const drawerW = !drawer.hidden && w > 900 ? 448 : 0
-    const ox = (ins.left - ins.right - drawerW) / 2, oy = (ins.top - ins.bottom) / 2 + (w > 700 ? 0 : 30)
+    const ox = (ins.left - ins.right - drawerW) / 2, oy = (ins.top - ins.bottom - under) / 2
     camera.setViewOffset(w, h, -ox, -oy, w, h)
     camera.updateProjectionMatrix()
   }

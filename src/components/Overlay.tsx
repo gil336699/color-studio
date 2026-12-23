@@ -59,13 +59,17 @@ export function TooltipLayer() {
       if (el && (e.target as HTMLElement).matches(':focus-visible')) show(el, 150)
     }
     // Touch has no hover: press and hold a control to see its tip, which stays a moment after the finger lifts.
-    let held = false
+    let held = false, x0 = 0, y0 = 0
     const down = (e: PointerEvent) => {
       hide()
-      held = false
+      held = false; x0 = e.clientX; y0 = e.clientY
       if (e.pointerType !== 'touch') return
       const el = find(e.target)
       if (el) { show(el, 550); window.setTimeout(() => { held = true }, 560) }
+    }
+    // A finger that moves is dragging, not asking: its tip would name a control it has left.
+    const move = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && e.buttons && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) { hide(); held = false }
     }
     const up = (e: PointerEvent) => {
       if (e.pointerType !== 'touch') return
@@ -76,6 +80,7 @@ export function TooltipLayer() {
     document.addEventListener('focusin', focus)
     document.addEventListener('focusout', hide)
     document.addEventListener('pointerdown', down)
+    document.addEventListener('pointermove', move)
     document.addEventListener('pointerup', up)
     document.addEventListener('pointercancel', hide)
     document.addEventListener('keydown', hide)
@@ -85,6 +90,7 @@ export function TooltipLayer() {
       document.removeEventListener('focusin', focus)
       document.removeEventListener('focusout', hide)
       document.removeEventListener('pointerdown', down)
+      document.removeEventListener('pointermove', move)
       document.removeEventListener('pointerup', up)
       document.removeEventListener('pointercancel', hide)
       document.removeEventListener('keydown', hide)

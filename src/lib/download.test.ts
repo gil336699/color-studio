@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fileStem, withDpi } from './download'
+import { fileStem, withDpi, shortName } from './download'
 
 // A real 1 × 1 PNG (signature, IHDR, IDAT, IEND), as canvas toBlob makes them: no pHYs chunk.
 const PNG_1x1 = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0))
@@ -38,5 +38,14 @@ describe('file names', () => {
   it('keep to letters, numbers and dashes', () => {
     expect(fileStem('Dusk & dawn!')).toBe('color-studio-dusk-dawn')
     expect(fileStem('***')).toBe('color-studio-palette')
+  })
+})
+
+describe('shortName', () => {
+  it('leaves short names alone, and keeps the ending of long ones', () => {
+    expect(shortName('leaf.jpg')).toBe('leaf.jpg')
+    const s = shortName(`${'x'.repeat(180)}-2026.jpeg`)
+    expect(s.length).toBeLessThanOrEqual(34)
+    expect(s.endsWith('-2026.jpeg')).toBe(true)
   })
 })

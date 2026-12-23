@@ -6,6 +6,11 @@ export function fileStem(name: string): string {
   return s ? `color-studio-${s}` : 'color-studio-palette'
 }
 
+/** A file's name, short enough to say in a line: "a-very-long-photo-name…2026.jpg". */
+export function shortName(name: string, max = 34): string {
+  return name.length <= max ? name : `${name.slice(0, max - 11)}…${name.slice(-10)}`
+}
+
 export function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

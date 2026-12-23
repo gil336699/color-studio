@@ -11,7 +11,7 @@ import {
 import { ExportDialog, type Format } from './components/ExportDialog'
 import { Tip, type TipSpec } from './components/Tip'
 import { insetsFor, safeArea } from './lib/insets'
-import { YourPicture } from './components/YourPicture'
+import type { YourPicture } from './components/YourPicture'
 import { freshMemory, markDone, nextTip, noteShown, readMemory, snoozes, SNOOZE_S, splitWhisper, TIPS_KEY, whisperMs, type TipId, type TipMemory } from './lib/tips'
 import { HelpDialog } from './components/Help'
 import { childWord, PICTURE_WORDS, type ChildWord } from './lib/child-words'
@@ -36,7 +36,7 @@ import type { Insets, ModeHost, ModeState, ModeView as MountedMode } from './mod
 import { printWall, rgbWall } from './lib/wall'
 import { loadProfile, PROFILES, type PrintProfile } from './lib/print-profiles'
 import { printColor, type PrintCheck } from './lib/print'
-import { download, fileStem } from './lib/download'
+import { download, fileStem, shortName } from './lib/download'
 import { DEFAULT_GRADIENT, type GradientSettings } from './lib/gradient-settings'
 import { SourceStage } from './frame/stage'
 import { arrowTo } from './lib/keys'
@@ -242,12 +242,17 @@ export function App() {
   const nowPlace = useRef<Place | null>(null)
   const nowWeather = useRef<Weather | null>(null)
   const [inside, setInside] = useState<InsideId | null>(null)
+  const insideRef = useRef(inside)
+  useLayoutEffect(() => { insideRef.current = inside })
   const [exporting, setExporting] = useState(false)
   const [help, setHelp] = useState(false)
   // Phones: the search, Look inside and Help live in a ⋯ menu; the search opens as a full-width field.
   const [more, setMore] = useState(false)
   // Your picture: open, and the file dropped, pasted or picked (null: the sample print).
   const [yours, setYours] = useState<{ file: File | null } | null>(null)
+  /** Its code comes with the first opening; the first screen doesn't need it. */
+  const [yoursKeep, setYoursKeep] = useState(false)
+  const [YoursCard, setYoursCard] = useState<typeof YourPicture | null>(null)
   const [askOpen, setAskOpen] = useState(false)
   const [askFocus, setAskFocus] = useState(false)
   // Read to me: whispers and tips spoken by the browser's own voice (kept on this device).
@@ -656,15 +661,26 @@ export function App() {
     go(PICTURE, true)
     say(`Opened ${from}: ${n} colours${cutNote(f.cut)}. Undo brings back the last palette.${p.note ? ` ${p.note}` : ''}`)
   }, [status, go, say, openLink])
+  /** Wake the scene after Look inside. It keeps the palette it finds, instead of writing its own over it. */
+  const wakeScene = useCallback(() => {
+    mounted.current = null
+    mute.current = true
+    stage.current?.sleep(false)
+    mute.current = false
+  }, [])
   const showYours = useCallback((file: File | null) => {
     if (file && file.size > 60_000_000) { status('That picture is too large (over 60 MB).'); return }
-    setInside(null); setModeInfo(null); setNowCard(null); setCard(null)
-    setYours({ file })
-    tipDone('yours')
-    say(file ? `${file.name}, in your palette’s colours. It stays on this device.` : 'Your palette, on a real picture. Change the colours and it follows. Press and hold it to see it as it was.')
-  }, [say, status, tipDone])
+    import('./components/YourPicture').then((m) => {
+      setYoursCard(() => m.YourPicture)
+      if (insideRef.current) wakeScene()
+      setInside(null); setModeInfo(null); setNowCard(null); setCard(null); setExporting(false); setHelp(false); setMore(false)
+      setYours({ file })
+      tipDone('yours')
+      say(file ? `${shortName(file.name)}, in your palette’s colours: press and hold it to see it as it was. It stays on this device.` : 'Your palette, on a real picture: press and hold it to see it as it was. Change the colours and it follows.')
+    }, () => status('Your picture could not load. Check the connection and try again.'))
+  }, [say, status, tipDone, wakeScene])
   const openFile = useCallback((f: File) => {
-    if (f.type.startsWith('image/')) { showYours(f); return }
+    if (f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|svg|avif|heic|heif|tiff?)$/i.test(f.name)) { showYours(f); return }
     if (f.size > 2_000_000) { status('That file is too large for a palette (over 2 MB).'); return }
     f.text().then((t) => loadText(t, f.name)).catch(() => status('The file could not be read.'))
   }, [loadText, status, showYours])
@@ -719,8 +735,9 @@ export function App() {
       const t = e.target instanceof Element ? e.target : null
       if (t && (t.closest('input, textarea, select, [contenteditable]'))) return
       const shot = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'))
-      if (shot) { e.preventDefault(); openFile(shot); return }
       const text = e.clipboardData?.getData('text') ?? ''
+      // A spreadsheet copies its cells as text and as a picture: colours in the text come first.
+      if (shot && !linkHash(text.trim()) && !parsePalette(text).ok) { e.preventDefault(); openFile(shot); return }
       if (text.trim()) { e.preventDefault(); loadText(text, 'pasted text') }
     }
     const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() }
@@ -758,13 +775,10 @@ export function App() {
   const closeInside = useCallback(() => {
     setInside(null)
     setModeInfo(null)
-    mounted.current = null
-    mute.current = true
-    stage.current?.sleep(false)
-    mute.current = false
+    wakeScene()
     // Back on the scene: focus returns to the colour that was selected.
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.f-seg[aria-current="true"], .f-seg')?.focus({ preventScroll: true }))
-  }, [])
+  }, [wakeScene])
 
   // Layout: the dock's top edge, so views inside keep their controls clear of it.
   const dockRef = useRef<HTMLDivElement>(null)
@@ -775,8 +789,10 @@ export function App() {
       setWin((o) => (o.w === window.innerWidth && o.h === window.innerHeight ? o : { w: window.innerWidth, h: window.innerHeight }))
       const d = dockRef.current?.querySelector('.f-dock')?.getBoundingClientRect()
       const bottom = d ? Math.round(window.innerHeight - d.top + 10) : 160
-      const n = insetsFor(safeArea(), bottom)
-      setInsets((o) => (o.bottom === n.bottom && o.top === n.top && o.left === n.left && o.right === n.right ? o : n))
+      // On a phone held sideways the dock is a column on the right, not a bar along the bottom.
+      const side = d && window.innerHeight <= 500 ? Math.round(window.innerWidth - d.left + 10) : 0
+      const n = insetsFor(safeArea(), bottom, side)
+      setInsets((o) => (o.bottom === n.bottom && o.top === n.top && o.left === n.left && o.right === n.right && o.side === n.side ? o : n))
     }
     measure()
     const ro = new ResizeObserver(measure)
@@ -889,6 +905,7 @@ export function App() {
         if (hold) { setHold(null); return }
         if (card) { closeCard(true); return }
         if (nowCard) { setNowCard(null); return }
+        if (yours && !inside) { closeYours(); return }
         // Inside, a view's own Esc (leave an experiment, unpin a colour) comes first; then Esc closes Look inside.
         if (inside) { if (mounted.current?.key?.(e)) e.preventDefault(); else closeInside() }
         return
@@ -938,7 +955,7 @@ export function App() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [help, exporting, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, closeInside, closeCard, removeColour, openMake])
+  }, [help, exporting, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, closeInside, closeCard, closeYours, yours, removeColour, openMake])
 
   // ---- The colour card, opened from the strip.
   const openCard = useCallback((i: number) => {
@@ -1051,7 +1068,7 @@ export function App() {
   }
 
   return (
-    <div className={`studio f-studio${s.squint ? ' squint' : ''}${s.vision !== 'normal' ? ` cvd-${s.vision}` : ''}${inside ? ' inside' : ''}${lightScene ? ' scene-light' : ''}${hold ? ' holding' : ''}`}>
+    <div className={`studio f-studio${s.squint ? ' squint' : ''}${s.vision !== 'normal' ? ` cvd-${s.vision}` : ''}${inside ? ' inside' : ''}${onPicture ? ' on-skin' : ''}${lightScene ? ' scene-light' : ''}${hold ? ' holding' : ''}`}>
       <SeeingFilters />
       {/* One element always: the sources live inside it. It is a slider while the source has a knob. */}
       <main className="f-stage" ref={stageEl} onKeyDown={onStageKey} onBlur={() => setHold(null)}
@@ -1210,10 +1227,15 @@ export function App() {
         </div>
       ) : null}
 
-      {yours && !inside ? (
-        <YourPicture colors={shownLch} file={yours.file} touch={coarse} onFile={(f) => showYours(f)} onSay={say} onClose={closeYours}
+      {yours && YoursCard && !inside ? (
+        <YoursCard colors={shownLch} file={yours.file} touch={coarse} room={win.h - insets.top - insets.bottom - (onPicture ? 206 : 140)} onFile={(f) => showYours(f)} onSay={say} onClose={closeYours}
           onSaved={(b, name) => { download(b, name); status(`Saved ${name}`) }}
-          onTake={(cols, sh, from) => { host.setPalette(cols.map((c) => fitted(oklabToOklch(c), gamut).lch), sh, `Colours from ${from}`); say(`The main colours of ${from}, each with the room it takes. Now the picture looks as it was: it is wearing its own colours.`) }} />
+          keep={yoursKeep} onKeep={setYoursKeep}
+          onTake={(cols, sh, from) => {
+            if (cols.length < 2) { say(cols.length ? 'This picture has only one colour, and a palette needs two. Your palette stays as it was.' : 'This picture is empty: there is no colour to take.'); return }
+            dispatch({ type: 'set-palette', colors: cols.map((c) => fitted(oklabToOklch(c), gamut).lch), shares: sh, at: now(), text: `Colours from ${from}`, keepLocked: true, ...(fitPrint ? { fit: fitPrint } : {}) })
+            say(palette.locked.some(Boolean) ? `The main colours of ${from}, around the ones you locked.` : `The main colours of ${from}, each with the room it takes. The picture now wears its own colours.`)
+          }} />
       ) : null}
 
       <div ref={dockRef}>
@@ -1307,10 +1329,12 @@ function HoldBubble(props: { why: Why; x: number; y: number }) {
       const r = n.getBoundingClientRect()
       return r.width > 0 && r.bottom > t && r.top < t + h && r.right > left && r.left < left + w
     })
-    const above = props.y - h - 28, below = Math.min(window.innerHeight - h - 12, props.y + 28)
+    // Clear of a notch and of the home bar.
+    const safe = safeArea(), first = Math.max(12, safe.top + 4), last = window.innerHeight - h - Math.max(12, safe.bottom + 4)
+    const above = props.y - h - 28, below = Math.min(last, props.y + 28)
     // A finger hides what is under it: on touch the bubble goes above even over the top controls (it is brief).
     const touch = matchMedia('(pointer: coarse)').matches
-    const top = above >= 12 && (touch || !covers(above)) ? above : below >= props.y + 12 || above < 12 ? below : above
+    const top = above >= first && (touch || !covers(above)) ? above : below >= props.y + 12 || above < first ? below : above
     setPos({ left, top })
   }, [props.x, props.y, props.why])
   return (
