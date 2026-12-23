@@ -14,6 +14,7 @@ Picture is now **Skin**. It holds twenty animals instead of nine, the giraffe gr
 - **Tips stay off the genes.** The name that shows when you point at an animal now sits below the genes row.
 - **The starlings arrive as a murmuration.** The flock used to appear as a box of birds and took about 15 seconds to look alive. Now it starts as a bent, tapering cloud, already flying. On a phone held upright it roosts inside the picture; before, half of it was off the side.
 - **Pressed buttons are readable in dark mode.** A pressed check, Lock or Fix showed white text on white.
+- **Look inside clears the notch.** On a phone with a notch, full screen, the top bar covered the first controls of Solid, Garden, Room, In use and Values.
 - **Plates are built off the main thread.** A big screen can hold up to about 3,000 plates; they are built in a Web Worker and kept, so the coat never stalls.
 
 ## 0.5.0 2026-12-23

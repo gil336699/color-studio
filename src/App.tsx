@@ -10,6 +10,7 @@ import {
 } from './engine'
 import { ExportDialog, type Format } from './components/ExportDialog'
 import { Tip, type TipSpec } from './components/Tip'
+import { insetsFor, safeArea } from './lib/insets'
 import { freshMemory, markDone, nextTip, noteShown, readMemory, snoozes, SNOOZE_S, splitWhisper, TIPS_KEY, whisperMs, type TipId, type TipMemory } from './lib/tips'
 import { HelpDialog } from './components/Help'
 import { childWord, PICTURE_WORDS, type ChildWord } from './lib/child-words'
@@ -736,7 +737,8 @@ export function App() {
       setWin((o) => (o.w === window.innerWidth && o.h === window.innerHeight ? o : { w: window.innerWidth, h: window.innerHeight }))
       const d = dockRef.current?.querySelector('.f-dock')?.getBoundingClientRect()
       const bottom = d ? Math.round(window.innerHeight - d.top + 10) : 160
-      setInsets((o) => (o.bottom === bottom ? o : { top: 76, right: 12, bottom, left: 12 }))
+      const n = insetsFor(safeArea(), bottom)
+      setInsets((o) => (o.bottom === n.bottom && o.top === n.top && o.left === n.left && o.right === n.right ? o : n))
     }
     measure()
     const ro = new ResizeObserver(measure)
