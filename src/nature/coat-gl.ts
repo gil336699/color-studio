@@ -29,16 +29,43 @@ export interface Look {
   readonly nanoMix: number
   /** Show only the chemistry, as greys (more V is darker). */
   readonly grey: boolean
+  /** A generated animal's extra rules (plates, stripe direction, colour shift, speckles), or none. */
+  readonly genome?: GenomeLook | null
+}
+
+/** What a generated animal adds to the chemistry and the colours. */
+export interface GenomeLook {
+  /** Stripes run at this angle (radians) instead of along the gently curving field; null keeps the curve. */
+  readonly angle: number | null
+  /** 0–1: how much of the set angle to use (1 if left out); a walk eases it in and out. */
+  readonly angleW?: number
+  /** 0–1: how far stripes turn to run along the nearest plate edge, ring inside ring (needs plates). */
+  readonly follow: number
+  /** Width in cells of a net of ground between the plates (0 = none). */
+  readonly net: number
+  /** 0–1: how much each plate's marks differ in size from its neighbours'. */
+  readonly vary: number
+  /** 0–1: how much each plate's colours differ. */
+  readonly tint: number
+  /** The other end of a colour shift across the body (same count and order as the colours), or null. */
+  readonly colours2: readonly Oklab[] | null
+  /** The shift's direction (radians), or out from the middle. */
+  readonly shiftAngle: number
+  readonly shiftRadial: boolean
+  /** 0–1: a finer copy of the pattern laid on top as speckles of the mark colour. */
+  readonly fine: number
 }
 
 const MAXC = 12
+/** The most stops (animals) the shaders hold. Each takes 5 of the 224 uniform vectors every WebGL 2 device has. */
+export const MAX_STOPS = 32
 
 const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`
 
 // Shared by both shaders: where each cell sits on the path.
 const PATH = `
-uniform float uF[12], uK[12], uSc[12], uAn[12];
+uniform float uF[${MAX_STOPS}], uK[${MAX_STOPS}], uSc[${MAX_STOPS}], uAn[${MAX_STOPS}];
 uniform int uN;
 uniform float uPos, uAmp, uT;
 uniform vec2 uGrid;
@@ -61,6 +88,9 @@ uniform float uR;       // brush radius in cells (0 = none)
 uniform float uInk;     // what the brush lays down: 0.25 = pigment (a mark), 0 = a hole (the ground)
 uniform vec3 uSprinkle; // chance per 3×3 block of a new pigment seed, of a hole; a random number for this step
 uniform float uPulse;   // 1 = the slow pulse is on
+uniform sampler2D uPl;  // plates: distance to the nearest edge (cells), plate id, edge direction
+uniform int uPlOn;
+uniform float uFollow, uNet, uVary, uAng, uAngW;
 ${PATH}
 out vec4 o;
 vec2 at(ivec2 q, ivec2 s) { return texelFetch(uS, (q + s) % s, 0).xy; }
@@ -74,8 +104,14 @@ void main() {
   float F = mix(uF[i], uF[j], f) + uPulse * 0.0004 * sin(6.2832 * uT / 23.0);
   float K = mix(uK[i], uK[j], f) + uPulse * 0.0003 * sin(6.2832 * uT / 37.0 + 1.0);
   float sc = mix(uSc[i], uSc[j], f), an = mix(uAn[i], uAn[j], f);
-  // Mark size: the pattern's spacing grows with √(D / reaction rate). Slow diffusion first (stable), then speed up reactions.
-  float sc2 = sc * sc, ds = max(sc2, 0.5), rr = ds / sc2;
+  vec4 pl = uPlOn == 1 ? texelFetch(uPl, p, 0) : vec4(99.0, 0.5, 1.0, 0.0);
+  // Plates that differ: each grows its marks a little larger or smaller, and sits a little elsewhere on the map.
+  sc *= 1.0 + (pl.y - 0.5) * uVary * 0.8;
+  K += (pl.y - 0.5) * uVary * 0.002;
+  // Mark size: the pattern's spacing grows with √(D / reaction rate). Smaller marks: slow diffusion first (stable), then
+  // speed up reactions. Bigger marks (a generated animal's scale above 1): diffusion is already at the grid's limit
+  // (0.2097 × 1.19 = 0.25), so slow the reactions instead.
+  float sc2 = sc * sc, ds = clamp(sc2, 0.5, 1.0), rr = ds / sc2;
   vec4 cell = texelFetch(uS, p, 0);
   vec2 c0 = cell.xy;
   // z: how firmly a drawn stroke is still held (1 when drawn, fading over about 10 s); w: what it holds.
@@ -85,14 +121,31 @@ void main() {
   // Stripe direction: a gently curving field, so stripes sweep like a zebra's flank instead of running ruler-straight.
   vec2 q = g / uGrid;
   // Whole cycles across the coat, so stripes run on across the wrap instead of snapping at a seam.
+  // A set direction still wavers a little (real stripes bend and fork), periodic so the tile has no seam.
   float a = 1.35 + 0.55 * sin(6.2832 * (q.x + q.y) + uT * 0.02) + 0.3 * sin(6.2832 * (q.y - q.x) - uT * 0.015);
+  if (uAngW > 0.0) {
+    // A set direction (blended in by weight, so a walk between animals turns the stripes instead of snapping them).
+    // Doubled angles, since a direction and its opposite stretch alike.
+    float b = uAng + 0.16 * sin(6.2832 * (q.x + 2.0 * q.y) + uT * 0.01) + 0.1 * sin(6.2832 * (3.0 * q.x - q.y));
+    vec2 m = mix(vec2(cos(2.0 * a), sin(2.0 * a)), vec2(cos(2.0 * b), sin(2.0 * b)), uAngW);
+    a = 0.5 * atan(m.y, m.x);
+  }
   vec2 d = vec2(cos(a), sin(a));
+  if (uPlOn == 1 && uFollow > 0.0) {
+    // Turn toward the nearest plate edge. A direction and its opposite stretch alike, so blend the doubled angles.
+    vec2 d2 = vec2(d.x * d.x - d.y * d.y, 2.0 * d.x * d.y), t2 = vec2(pl.z * pl.z - pl.w * pl.w, 2.0 * pl.z * pl.w);
+    vec2 m = mix(d2, t2, uFollow);
+    float h = 0.5 * atan(m.y, m.x);
+    d = vec2(cos(h), sin(h));
+  }
   // U spreads the same way in every direction; V spreads faster along d than across it (normalised so the fastest
   // direction keeps the plain rate, stable at dt 1). Stretching only V gives stripes along d.
   float Lu = uxx.x + uyy.x;
   float Lv = (uxx.y + uyy.y + an * (d.x * d.x * uxx.y + 2.0 * d.x * d.y * uxy.y + d.y * d.y * uyy.y)) / (1.0 + an);
   float r = c0.x * c0.y * c0.y;
   vec2 c = c0 + vec2(0.2097 * ds * Lu + rr * (-r + F * (1.0 - c0.x)), 0.105 * ds * Lv + rr * (r - (F + K) * c0.y));
+  // A net of ground between the plates: nothing grows within uNet cells of an edge.
+  if (uPlOn == 1 && uNet > 0.0) c.y *= smoothstep(uNet * 0.5, uNet, pl.x);
   if (uR > 0.0) {
     vec2 sz = vec2(s);
     vec2 gp = g;
@@ -111,7 +164,8 @@ void main() {
     vec2 b = floor(g / 6.0) + uSprinkle.z;
     float h = fract(sin(dot(b, vec2(12.9898, 78.233))) * 43758.5453);
     vec2 at = (floor(g / 6.0) + 0.25 + 0.5 * fract(sin(vec2(dot(b, vec2(39.3, 11.7)), dot(b, vec2(73.1, 52.9)))) * 43758.5453)) * 6.0;
-    if (distance(g, at) < 1.8) {
+    // Bigger marks need bigger seeds to take hold (a generated animal's scale above 1).
+    if (distance(g, at) < (sc > 1.0 ? 2.6 * sc : 1.8)) {
       if (h < 4.0 * uSprinkle.x) c = vec2(0.5, 0.25);
       else if (h > 1.0 - 4.0 * uSprinkle.y) c = vec2(1.0, 0.0);
     }
@@ -125,7 +179,7 @@ uniform sampler2D uS;
 uniform vec2 uView;      // canvas size in px
 uniform float uCellPx;   // px per cell at one tile
 uniform float uTiles;
-uniform vec4 uSkin[12];
+uniform vec4 uSkin[${MAX_STOPS}];
 uniform int uPalN;
 uniform vec3 uPal[${MAXC}];    // OKLab, ground first
 uniform float uCut[${MAXC - 1}];
@@ -133,6 +187,11 @@ uniform vec3 uNano;      // linear sRGB
 uniform float uNanoMix;
 uniform int uGrey;
 uniform float uBreath;
+uniform sampler2D uPl;
+uniform int uPlOn, uShiftOn, uShiftRadial;
+uniform float uTint, uFine;
+uniform vec2 uShiftDir;
+uniform vec3 uPal2[${MAXC}];
 ${PATH}
 out vec4 o;
 vec2 bil(vec2 g) {
@@ -165,6 +224,28 @@ void main() {
   float aa = max(fwidth(v) * 0.75, 0.003);
   vec3 lab = uPal[0];
   for (int k = 0; k < ${MAXC - 1}; k++) { if (k >= uPalN - 1) break; lab = mix(lab, uPal[k + 1], smoothstep(uCut[k] - aa, uCut[k] + aa, v)); }
+  if (uShiftOn == 1) {
+    // A colour shift across the body (a shield bug's rainbow): the same bands, coloured from a second palette.
+    vec3 lab2 = uPal2[0];
+    for (int k = 0; k < ${MAXC - 1}; k++) { if (k >= uPalN - 1) break; lab2 = mix(lab2, uPal2[k + 1], smoothstep(uCut[k] - aa, uCut[k] + aa, v)); }
+    vec2 uv = px / uView - 0.5;
+    float t = uShiftRadial == 1 ? clamp(length(uv) * 1.6, 0.0, 1.0) : clamp(dot(uv, uShiftDir) + 0.5, 0.0, 1.0);
+    lab = mix(lab, lab2, smoothstep(0.0, 1.0, t));
+  }
+  if (uPlOn == 1 && uTint > 0.0) {
+    // Each plate a little different: its hue turned and its value nudged by its own number.
+    float id = texelFetch(uPl, ivec2(gw) % textureSize(uPl, 0), 0).y;
+    float ang = (id - 0.5) * uTint * 1.2;
+    lab.yz = mat2(cos(ang), sin(ang), -sin(ang), cos(ang)) * lab.yz;
+    lab.x += (fract(id * 7.31) - 0.5) * uTint * 0.08;
+  }
+  if (uFine > 0.0 && uPalN > 1) {
+    // The same coat three times finer and turned, laid on top as speckles of the mark colour (a crab's dots).
+    vec2 g2 = mat2(0.8, 0.6, -0.6, 0.8) * g * 3.0;
+    float v2 = bil(mod(g2, uGrid)).y;
+    float c2 = uCut[uPalN - 2];
+    lab = mix(lab, uPal[uPalN - 1], smoothstep(c2 - aa * 3.0, c2 + aa * 3.0, v2) * uFine);
+  }
   // A breath: the colours lean a touch lighter and back, in time with the chemistry's pulse.
   lab.x += uBreath * 0.01 * sin(6.2832 * uT / 23.0);
   if (uGrey == 1) lab = vec3(0.25 + 0.7 * (1.0 - clamp(v / 0.4, 0.0, 1.0)), 0.0, 0.0);
@@ -223,6 +304,9 @@ export class Coat {
   private brushes: [number, number, number, number, number, number][] = []
   private sprinkle: [number, number] = [0, 0]
   private locs = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>()
+  private plateT: WebGLTexture | null = null
+  private plateW = 0
+  private plateH = 0
 
   /** Throws when the browser can't run it (no WebGL2, or no float render targets); the caller falls back. */
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -239,6 +323,7 @@ export class Coat {
     if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('Float textures are needed')
     this.locs.clear()
     this.a = this.b = this.probeT = null
+    this.plateT = null; this.plateW = this.plateH = 0
     this.w = this.h = 0
     this.buf = gl.createBuffer()!
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf)
@@ -281,7 +366,8 @@ export class Coat {
   private free(t: Tgt | null) { if (t) { this.gl.deleteTexture(t.tex); this.gl.deleteFramebuffer(t.fbo) } }
 
   /** A fresh w × h coat: plain U with a scatter of V seeds everywhere, so every regime can grow from it. */
-  setup(w: number, h: number, seed: number) {
+  /** A fresh coat of w × h cells: plain ground with scattered round seeds of radius r (bigger marks need bigger seeds). */
+  setup(w: number, h: number, seed: number, r = 2) {
     for (const t of [this.a, this.b, this.probeT]) this.free(t)
     this.w = w; this.h = h
     const n = w * h
@@ -292,8 +378,9 @@ export class Coat {
     const seeds = Math.round(n / 260)
     for (let s = 0; s < seeds; s++) {
       const cx = Math.floor(rand() * w), cy = Math.floor(rand() * h)
-      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
-        if (i * i + j * j > 5) continue // round seeds, not squares
+      const R = Math.max(2, Math.round(r))
+      for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) {
+        if (i * i + j * j > R * R + 1) continue // round seeds, not squares
         const k = ((cy + j + h) % h) * w + ((cx + i + w) % w)
         S[k * 4] = 0.5; S[k * 4 + 1] = 0.25 + rand() * 0.05
       }
@@ -303,7 +390,63 @@ export class Coat {
     this.probeT = this.tgt(this.pw, this.ph, null)
   }
 
-  setStops(stops: readonly Stop[]) { this.stops = stops.slice(0, 12) }
+  setStops(stops: readonly Stop[]) {
+    // Never cut a longer walk silently: every animal past the end would grow as the last one that fits.
+    if (stops.length > MAX_STOPS) throw new Error(`The coat holds ${MAX_STOPS} stops, not ${stops.length}.`)
+    this.stops = stops.slice()
+  }
+
+  /** Lay plates on the coat (a field from plates(), made for this coat's w × h), or take them off (null). */
+  setPlates(field: Float32Array | null, w = this.w, h = this.h) {
+    const gl = this.gl
+    if (this.plateT) { gl.deleteTexture(this.plateT); this.plateT = null; this.plateW = this.plateH = 0 }
+    if (!field || field.length !== w * h * 4) return
+    const tex = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, field)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    this.plateT = tex; this.plateW = w; this.plateH = h
+  }
+  /** Start a mark at each of these points (cells, x y pairs), so every plate grows its own patch. */
+  seedAt(points: ArrayLike<number>) {
+    const gl = this.gl
+    if (!this.a) return
+    const r = 2, n = (2 * r + 1) ** 2
+    const block = new Float32Array(n * 4)
+    for (let i = 0; i < n; i++) { block[i * 4] = 0.5; block[i * 4 + 1] = 0.25 }
+    gl.bindTexture(gl.TEXTURE_2D, this.a.tex)
+    for (let i = 0; i + 1 < points.length; i += 2) {
+      const x = Math.round(points[i]!) - r, y = Math.round(points[i + 1]!) - r
+      if (x < 0 || y < 0 || x + 2 * r >= this.w || y + 2 * r >= this.h) continue
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, 2 * r + 1, 2 * r + 1, gl.RGBA, gl.FLOAT, block)
+    }
+  }
+  /** Plates are on only while they fit the coat (a resize waits for new ones). */
+  private platesOn() { return !!this.plateT && this.plateW === this.w && this.plateH === this.h }
+  private genome(p: WebGLProgram, look: Look, show: boolean) {
+    const gl = this.gl, g = look.genome ?? null
+    const on = !!g && this.platesOn()
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, on ? this.plateT : null)
+    gl.uniform1i(this.u(p, 'uPl'), 1)
+    gl.uniform1i(this.u(p, 'uPlOn'), on ? 1 : 0)
+    if (!show) {
+      gl.uniform1f(this.u(p, 'uAngW'), g && g.angle !== null ? Math.max(0, Math.min(1, g.angleW ?? 1)) : 0)
+      gl.uniform1f(this.u(p, 'uAng'), g?.angle ?? 0)
+      gl.uniform1f(this.u(p, 'uFollow'), g?.follow ?? 0)
+      gl.uniform1f(this.u(p, 'uNet'), g?.net ?? 0)
+      gl.uniform1f(this.u(p, 'uVary'), g?.vary ?? 0)
+      return
+    }
+    gl.uniform1f(this.u(p, 'uTint'), g?.tint ?? 0)
+    gl.uniform1f(this.u(p, 'uFine'), g?.fine ?? 0)
+    const c2 = g?.colours2 && g.colours2.length === look.colours.length ? g.colours2.slice(0, MAXC) : null
+    gl.uniform1i(this.u(p, 'uShiftOn'), c2 ? 1 : 0)
+    gl.uniform1i(this.u(p, 'uShiftRadial'), g?.shiftRadial ? 1 : 0)
+    gl.uniform2f(this.u(p, 'uShiftDir'), Math.cos(g?.shiftAngle ?? 0), Math.sin(g?.shiftAngle ?? 0))
+    const pal2 = (c2 ?? look.colours.slice(0, MAXC)).map((c) => [c[0], c[1], c[2]])
+    while (pal2.length < MAXC) pal2.push(pal2[pal2.length - 1] ?? [0.5, 0, 0])
+    gl.uniform3fv(this.u(p, 'uPal2'), new Float32Array(pal2.flat()))
+  }
 
   /** Draw along a segment (cells) on the next step: pigment (ink 0.25) or a hole (ink 0), held for about 10 s. */
   paint(x0: number, y0: number, x1: number, y1: number, r: number, ink = 0.25) {
@@ -320,7 +463,7 @@ export class Coat {
   private path(p: WebGLProgram, look: Look) {
     const gl = this.gl
     const st = this.stops
-    const pad = (xs: number[]) => new Float32Array([...xs, ...new Array<number>(12 - xs.length).fill(xs[xs.length - 1] ?? 0)])
+    const pad = (xs: number[]) => new Float32Array([...xs, ...new Array<number>(MAX_STOPS - xs.length).fill(xs[xs.length - 1] ?? 0)])
     gl.uniform1fv(this.u(p, 'uF'), pad(st.map((s) => s.f)))
     gl.uniform1fv(this.u(p, 'uK'), pad(st.map((s) => s.k)))
     gl.uniform1fv(this.u(p, 'uSc'), pad(st.map((s) => s.scale)))
@@ -345,6 +488,7 @@ export class Coat {
     const p = this.step
     gl.uniform1i(this.u(p, 'uS'), 0)
     gl.uniform1f(this.u(p, 'uPulse'), look.pulse ? 1 : 0)
+    this.genome(p, look, false)
     let src: Tgt = this.a, dst: Tgt = this.b
     for (let i = 0; i < steps; i++) {
       const br = this.brushes.shift() ?? null
@@ -391,6 +535,7 @@ export class Coat {
     gl.uniform1f(this.u(p, 'uNanoMix'), look.nanoMix)
     gl.uniform1i(this.u(p, 'uGrey'), look.grey ? 1 : 0)
     gl.uniform1f(this.u(p, 'uBreath'), look.pulse ? 1 : 0)
+    this.genome(p, look, true)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
@@ -431,6 +576,7 @@ export class Coat {
   dispose() {
     for (const t of [this.a, this.b, this.probeT]) this.free(t)
     this.a = this.b = this.probeT = null
+    this.setPlates(null)
     const gl = this.gl
     for (const p of [this.step, this.show, this.probeP]) gl.deleteProgram(p)
     gl.deleteBuffer(this.buf)

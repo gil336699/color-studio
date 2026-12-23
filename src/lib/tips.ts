@@ -2,10 +2,10 @@
 // thing it names, gone when the person does the thing. A short list in storage remembers what each person has done,
 // so a tip shows once per feature, and a returning visit gets at most one new tip a day. Pure, so it is tested.
 
-export type TipId = 'drag' | 'walk' | 'shrink' | 'hold' | 'vary' | 'grey' | 'sources' | 'type' | 'card' | 'seam' | 'picture' | 'make'
+export type TipId = 'drag' | 'walk' | 'gene' | 'shrink' | 'hold' | 'vary' | 'grey' | 'sources' | 'type' | 'card' | 'seam' | 'picture' | 'make'
 
 /** The order tips come in. A later tip waits until the earlier ones are done (or set aside for this visit). */
-export const TIP_ORDER: readonly TipId[] = ['drag', 'walk', 'shrink', 'hold', 'vary', 'grey', 'sources', 'type', 'card', 'seam', 'picture', 'make']
+export const TIP_ORDER: readonly TipId[] = ['drag', 'walk', 'gene', 'shrink', 'hold', 'vary', 'grey', 'sources', 'type', 'card', 'seam', 'picture', 'make']
 
 export const TIPS_KEY = 'color-studio/tips/v1'
 
@@ -45,9 +45,10 @@ function ready(id: TipId, done: ReadonlySet<TipId>, c: TipContext): boolean {
   const scene = SCENES.has(c.source)
   switch (id) {
     case 'drag': return scene
-    // On the Picture: walk along the animals first, then shrink the coat.
+    // On Skin: walk along the animals first, then change one gene (or invent), then shrink the coat.
     case 'walk': return c.source === 'picture'
-    case 'shrink': return c.source === 'picture' && done.has('walk')
+    case 'gene': return c.source === 'picture' && done.has('walk')
+    case 'shrink': return c.source === 'picture' && done.has('gene')
     case 'hold': return scene && done.has('drag')
     // The variations wake after the first hold, or 20 s after the first drag if the person never holds.
     case 'vary': return done.has('drag') && (done.has('hold') || (c.sinceDrag ?? 0) >= 20)

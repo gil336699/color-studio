@@ -104,6 +104,8 @@ export type Action =
     close?: boolean
     /** Not a hand edit (fitting colours to the press): the palette stays a scene's own if it was one. */
     edit?: false
+    /** A new scene with the same colours (a pattern's gene changed) is still its own undo step. */
+    step?: boolean
   }
   | { type: 'keep'; lch: Oklch; at: number; text: string; fit?: Fit }
   | { type: 'remove'; index: number; at: number }
@@ -346,7 +348,8 @@ function reduce(s: StudioState, a: Action): StudioState {
       if (grouped(s, a.group, a.at)) return { ...s, palette, group, selected, log: relogged(s, a.text, a.at) }
       // The same palette again (a second tap on the same spot): no new undo step, but the scene still follows.
       // A closed group stays closed: a late echo of the same colours must not reopen it and swallow the next drag.
-      if (sameColors(palette, s.palette) && sameShares(palette, s.palette)) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene } }
+      const sceneMoved = !!a.step && JSON.stringify(palette.scene ?? null) !== JSON.stringify(s.palette.scene ?? null)
+      if (sameColors(palette, s.palette) && sameShares(palette, s.palette) && !sceneMoved) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene } }
       return { ...s, ...remember(s), group, palette: { ...palette, changes: changed(s.palette) }, selected, log: logged(s, a.text, a.at) }
     }
     case 'keep': {

@@ -69,6 +69,6 @@ export default defineConfig({
   plugins: [react(), notices()],
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   // three.js gets its own chunk (about 140 kB gzipped), shared by the views that draw in 3D and loaded only when one is shown.
-  build: { chunkSizeWarningLimit: 600, rollupOptions: { output: { manualChunks: (id) => (id.includes('/node_modules/three/') ? 'three' : id.includes('/vendor/color-engine/') ? 'engine' : undefined) } } },
+  build: { chunkSizeWarningLimit: 600, rollupOptions: { output: { manualChunks: (id) => (id.includes('/node_modules/three/') ? 'three' : id.includes('/vendor/color-engine/') ? 'engine' : /\/vendor\/voronoi-studio\/|\/node_modules\/(clipper2-ts|d3-delaunay|delaunator|robust-predicates)\//.test(id) ? 'voronoi' : undefined) } } },
   test: { environment: 'node', exclude: ['node_modules/**', 'dist/**', 'local/**', 'vendor/**'] },
 })

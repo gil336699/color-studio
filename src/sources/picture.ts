@@ -13,8 +13,12 @@
 import { oklabToLinear, oklabToOklch, oklchToOklab, valueOf, type Oklab, type Oklch } from '../engine'
 import { css } from '../modes/shared/kit'
 import type { Frame, Knob, Pal, Scene, Source, Why } from '../frame'
-import { Coat, type Look } from '../nature/coat-gl'
-import { PATH, N, GROUND, sForGround, cutsFor, bandShares, animalFor, paletteDistance, between, hexOklab, blendAt } from '../nature/coat-path'
+import { Coat, type GenomeLook, type Look } from '../nature/coat-gl'
+import { GENES, GENE_WHY, applyEdits, nameOf, geneLabel, geneOn, genomeOf, isToggle, plateCount, randomGenome, toStop, type Edits, type Gene, type Genome } from '../nature/genome'
+import { pigmentKit } from '../nature/pigments'
+import { plateWeight, platesShowing, shiftDelta, walkGenes } from '../nature/walk-genes'
+import { PlateStore } from '../nature/plate-store'
+import { PATH, N, GROUND, placeOf, savedNumber, sForGround, cutsFor, bandShares, animalFor, paletteDistance, between, hexOklab, blendAt } from '../nature/coat-path'
 import { spacingAt, mixes, structural, sizeWords } from '../nature/structural'
 import { FlowLines } from '../modes/grow/patterns/flow'
 import type { Paint, Stage } from '../modes/grow/patterns/types'
@@ -47,6 +51,25 @@ export function coatOrder(colors: readonly Oklch[], shares: readonly number[]): 
   return [ground, ...colors.map((_, i) => i).filter((i) => i !== ground).sort((a, b) => Math.abs((v[a] ?? 0) - g) - Math.abs((v[b] ?? 0) - g))]
 }
 
+/** Every walk animal as a genome, so the genes row can show and change any of them. */
+const GENOMES: readonly Genome[] = PATH.map(genomeOf)
+/** Scene keys for each gene's last change (a scene holds numbers only). */
+const GENE_KEY: Record<Gene, string> = { pattern: 'gp', size: 'gs', plates: 'gl', colours: 'gc', shift: 'gh', speckles: 'gf' }
+
+/** An animal made from the rules: a walk animal (base) or a dice throw (base -1), with genes changed one at a time. */
+interface Invented { readonly base: number; readonly dice: number; readonly edits: Edits; readonly g: Genome }
+export function inventedGenome(base: number, dice: number, edits: Edits): Genome {
+  const start = base >= 0 && base < N ? GENOMES[base]! : randomGenome(dice || 1, pigmentKit)
+  return applyEdits(start, edits, pigmentKit)
+}
+/** A number from a string, for plate seeds (the same invented animal always gets the same plates). */
+function hash(s: string): number {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return (h >>> 0) || 1
+}
+const newSeed = () => 1 + Math.floor(Math.random() * 2147483646)
+
 const ANIMAL_LCH: readonly Oklch[][] = PATH.map((a) => a.colours.map((h) => oklabToOklch(hexOklab(h))))
 /** The animal whose own colours these are (within rounding), or -1. */
 function ownAnimal(colors: readonly Oklch[]): number {
@@ -56,8 +79,8 @@ function ownAnimal(colors: readonly Oklch[]): number {
 
 export class PictureSource implements Source {
   readonly id = 'picture'
-  readonly name = 'Picture'
-  readonly hint = 'Your colours, grown into animal patterns. Drag along the animals, or draw on the pattern.'
+  readonly name = 'Skin'
+  readonly hint = 'Your colours, grown into animal patterns. Drag along the animals, tap a gene to change it, or invent an animal.'
   private host!: HTMLElement
   private frame!: Frame
   private canvas!: HTMLCanvasElement
@@ -104,6 +127,18 @@ export class PictureSource implements Source {
   private touches = new Map<number, [number, number]>()
   private pinch: { d: number; u: number } | null = null
 
+  // Genes: an invented animal (or null on the walk), the plates on the coat now, and whose they are.
+  private inv: Invented | null = null
+  private store = new PlateStore()
+  private plateKey: string | null = null
+  private plateOwner = -1
+  /** The coat shows the animal's own colours (so its colour shift applies), not yours. */
+  private ownShown = true
+  private genesEl!: HTMLElement
+  private geneBtns = new Map<Gene, HTMLButtonElement>()
+  private genesShown = -2
+  private pendingInvent = false
+
   mount(host: HTMLElement, frame: Frame) {
     this.host = host
     this.frame = frame
@@ -122,6 +157,7 @@ export class PictureSource implements Source {
       this.fallback = new Fallback(host, frame)
     }
     this.buildWalk()
+    this.buildGenes()
     if (this.coat) {
       this.wire()
       // A lost GPU context (a driver reset, too many tabs): stop, then rebuild the coat when it comes back, or fall
@@ -139,6 +175,8 @@ export class PictureSource implements Source {
   private buildWalk() {
     const w = document.createElement('div')
     w.className = 'coatwalk glass'
+    w.style.setProperty('--n', String(N))
+    w.classList.toggle('many', N > 12)
     // The stage is the slider for the keyboard and screen readers (knob, step); this row is for pointers.
     w.setAttribute('aria-hidden', 'true')
     this.ring = document.createElement('div')
@@ -150,6 +188,7 @@ export class PictureSource implements Source {
       const c = document.createElement('span')
       c.className = 'cw-chip'
       c.dataset.tip = `${a.name}: ${a.pattern}`
+      c.dataset.tipUnder = '.coatgenes'
       let acc = 0
       const stops = a.colours.map((col, i) => { const from = acc * 100; acc += a.shares[i] ?? 0; return `${col} ${from.toFixed(0)}% ${(acc * 100).toFixed(0)}%` }).join(', ')
       c.innerHTML = `<i style="background:conic-gradient(${stops})"></i><b>${a.short}</b>`
@@ -171,7 +210,7 @@ export class PictureSource implements Source {
     if (this.fallback) { w.style.display = 'none'; return }
     const sAtX = (x: number) => { const r = w.getBoundingClientRect(); return Math.max(0, Math.min(N - 1, ((x - r.left) / r.width) * N - 0.5)) }
     // The press also reaches the stage, so the frame knows a person moved the scene (a hold here explains nothing).
-    w.addEventListener('pointerdown', (e) => { if (!e.isPrimary) return; this.walking = { x: e.clientX, moved: false }; this.passed = Math.round(this.sT); w.setPointerCapture(e.pointerId) })
+    w.addEventListener('pointerdown', (e) => { if (!e.isPrimary) return; this.leaveInv(); this.walking = { x: e.clientX, moved: false }; this.passed = Math.round(this.sT); w.setPointerCapture(e.pointerId) })
     w.addEventListener('pointermove', (e) => {
       if (!this.walking) return
       if (Math.abs(e.clientX - this.walking.x) > 6) this.walking.moved = true
@@ -180,7 +219,7 @@ export class PictureSource implements Source {
       this.s += (this.sT - this.s) * 0.5
       // The palette follows once per frame (in the loop), not once per pointer event.
       this.emitNext = true
-      // Name each animal as the ring passes it, so a drag reads as a walk past nine coats.
+      // Name each animal as the ring passes it, so a drag reads as a walk past the coats.
       const at = Math.round(this.sT)
       if (at !== this.passed) { this.passed = at; this.frame.whisper(`${PATH[at]!.name}: ${PATH[at]!.pattern}`) }
       this.wake()
@@ -200,6 +239,148 @@ export class PictureSource implements Source {
     }
     w.addEventListener('pointerup', end)
     w.addEventListener('pointercancel', end)
+  }
+
+  // ---- Genes: the rules behind the coat on show, one chip each; tap one to change just that gene. The die invents an
+  // animal from the same rules.
+  private buildGenes() {
+    const row = document.createElement('div')
+    row.className = 'coatgenes'
+    row.setAttribute('role', 'group')
+    row.setAttribute('aria-label', 'Genes of this pattern')
+    for (const gene of GENES) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'cg-gene glass pill'
+      b.dataset.tip = `${GENE_WHY[gene]} Tap to change it.`
+      b.addEventListener('click', () => this.tapGene(gene))
+      row.append(b)
+      this.geneBtns.set(gene, b)
+    }
+    const dice = document.createElement('button')
+    dice.type = 'button'
+    dice.className = 'cg-dice glass pill'
+    dice.innerHTML = '<span aria-hidden="true">⚄</span> Invent'
+    dice.setAttribute('aria-label', 'Invent an animal')
+    dice.dataset.tip = 'Invent an animal from the same rules: a pattern, plates or not, and colours from nature’s paint box'
+    dice.addEventListener('click', () => this.invent())
+    row.append(dice)
+    this.genesEl = row
+    this.host.append(row)
+    if (this.fallback) row.style.display = 'none'
+    this.renderGenes()
+  }
+  /** The genome on show: the invented animal, or the walk animal the coat is heading to. */
+  private current(): Genome { return this.inv?.g ?? GENOMES[Math.round(this.sT)]! }
+  private renderGenes() {
+    if (!this.genesEl) return
+    const g = this.current()
+    for (const [gene, b] of this.geneBtns) {
+      const label = geneLabel(g, gene)
+      const dots = gene === 'colours' ? `<i aria-hidden="true">${g.colours.map((c) => `<b style="background:${c}"></b>`).join('')}</i>` : ''
+      b.innerHTML = `${dots}${label}`
+      const toggle = isToggle(gene), on = geneOn(g, gene)
+      b.classList.toggle('off', toggle && !on)
+      if (toggle) b.setAttribute('aria-pressed', String(on)); else b.removeAttribute('aria-pressed')
+      b.setAttribute('aria-label', toggle ? `${label}: ${on ? 'on' : 'off'}` : `${gene[0]!.toUpperCase()}${gene.slice(1)}: ${label}. Change it`)
+    }
+  }
+  private placeGenes() {
+    if (!this.genesEl || this.fallback) return
+    const r = this.walkBox()
+    this.genesEl.style.top = `${r.bottom + 8}px`
+  }
+  private tapGene(gene: Gene) {
+    if (this.fallback || !this.coat) return
+    const g = this.current()
+    const from = this.inv ?? { base: Math.round(this.sT), dice: 0, edits: {} as Edits }
+    const seed = newSeed()
+    const value = isToggle(gene) && geneOn(g, gene) ? -seed : seed
+    // Your own colours stay on the new pattern (only the colours gene changes them).
+    const withColours = gene === 'colours' || this.ownShown
+    this.enterInv(from.base, from.dice, { ...from.edits, [gene]: value }, withColours, gene === 'pattern')
+    // Your colours stay on the new pattern. (No undo step here: handing your palette back would apply a kept
+    // variation to it twice. The scene is saved with the next palette.)
+    this.frame.whisper(`${nameOf(this.inv!.g)}. ${GENE_WHY[gene]}`)
+    this.frame.did?.('gene')
+  }
+  private invent() {
+    if (this.fallback || !this.coat) return
+    this.enterInv(-1, newSeed(), {}, true, true)
+    this.frame.whisper(`${nameOf(this.inv!.g)}: an animal invented from the same rules as the real ones.`)
+    this.frame.did?.('invent')
+  }
+  private enterInv(base: number, dice: number, edits: Edits, withColours: boolean, regrow = false) {
+    const g = inventedGenome(base, dice, edits)
+    this.inv = { base, dice, edits, g }
+    // A new pattern grows from fresh seeds, so you watch the animal come in (a small change keeps the coat).
+    if (regrow && this.coat?.w) {
+      this.coat.setup(this.coat.w, this.coat.h, dice ^ (edits.pattern ?? 0), g.scale > 1 ? 2.6 * g.scale : 2)
+      this.frameNo = 0
+      this.sample = new Float32Array(0)
+      if (this.plateKey) { this.coat.setPlates(null); this.plateKey = null; this.plateOwner = -1 }
+    }
+    this.coat?.setStops([toStop(g)])
+    this.walk.classList.add('inv')
+    this.resetSize()
+    this.renderGenes()
+    // The colours on screen may already be this animal's (Undo, a reload): then its colour shift shows.
+    this.ownShown = withColours || (!!this.committed && paletteDistance(g.colours.map((h) => oklabToOklch(hexOklab(h))), this.committed.colors) < 0.02)
+    if (withColours) this.emitGenome(g)
+    this.wake()
+  }
+  /** Back to the walk (a press on it, a step, a typed animal, Undo to a walk animal). */
+  private leaveInv() {
+    if (!this.inv) return
+    this.inv = null
+    this.coat?.setStops(PATH)
+    this.s = this.sT
+    this.walk.classList.remove('inv')
+    this.renderGenes()
+  }
+  private emitGenome(g: Genome) {
+    this.emitted = performance.now()
+    this.naming = nameOf(g)
+    this.emittedCols = g.colours.map((h) => oklabToOklch(hexOklab(h)))
+    this.frame.setPalette({ colors: this.emittedCols, shares: [...g.shares] }, false, true)
+    this.naming = null
+  }
+  /** The genes for this frame: the invented animal's, or eased between the two walk animals either side. */
+  private genomeLook(): GenomeLook | null {
+    if (this.inv) {
+      const g = this.inv.g
+      const c2 = this.ownShown && g.colours2 && g.colours2.length === this.cols.length ? g.colours2.map(hexOklab) : null
+      return { angle: g.angle, angleW: 1, follow: g.follow, net: g.net, vary: g.vary, tint: g.tint, fine: g.fine, colours2: c2, shiftAngle: g.shiftAngle, shiftRadial: false }
+    }
+    const i = Math.floor(this.s), j = Math.min(i + 1, N - 1), f = blendAt(this.s)
+    const owner = this.plateOwner >= 0 ? GENOMES[this.plateOwner]! : null
+    const wg = walkGenes(GENOMES[i]!, GENOMES[j]!, f, owner, owner ? plateWeight(this.s, this.plateOwner) : 0)
+    const d = this.ownShown ? shiftDelta(GENOMES[i]!, GENOMES[j]!, f) : null
+    const colours2 = d && d.length === this.cols.length ? this.cols.map((c, k) => [c[0] + d[k]![0], c[1] + d[k]![1], c[2] + d[k]![2]] as Oklab) : null
+    return { ...wg, colours2, shiftRadial: false }
+  }
+  /** Put the right plates on the coat: the invented animal's, or the nearest walk animal's (built in a worker, kept). */
+  private plateFor() {
+    const coat = this.coat
+    if (!coat?.w) return
+    let key: string | null = null, g: Genome | null = null, owner = -1
+    if (this.inv) {
+      if (this.inv.g.plates) { g = this.inv.g; owner = -2; key = `inv:${this.inv.base}:${this.inv.dice}:${this.inv.edits.pattern ?? 0}:${this.inv.edits.plates ?? 0}:${this.inv.edits.size ?? 0}` }
+    } else {
+      const k = Math.round(this.s)
+      if (GENOMES[k]!.plates) { g = GENOMES[k]!; owner = k; key = `walk:${PATH[k]!.id}` }
+    }
+    if (key === this.plateKey) return
+    // The old plates have faded out by now (they belong to an animal at least halfway away), so they can go.
+    if (this.plateKey) { coat.setPlates(null); this.plateKey = null; this.plateOwner = -1 }
+    if (!key || !g?.plates) return
+    const b = this.store.get(key, coat.w, coat.h, { count: plateCount(g, coat.w, coat.h), relax: g.plates.relax, spread: g.plates.spread, seed: hash(key) }, () => this.wake())
+    if (!b) return
+    coat.setPlates(b.field, b.w, b.h)
+    // Patches with a net between them: one mark starts in every patch, so none stays empty.
+    if (g.net > 0 && g.follow < 0.5) coat.seedAt(b.seeds)
+    this.plateKey = key
+    this.plateOwner = owner
   }
 
   // ---- Drawing, pinching and scrolling on the coat.
@@ -322,8 +503,9 @@ export class PictureSource implements Source {
     this.back.hidden = this.sizeU < 0.01
     if (!this.back.hidden) {
       const r = this.walkBox()
+      const g = this.genesEl && !this.fallback ? this.genesEl.getBoundingClientRect() : null
       this.back.style.left = `${r.left + r.width / 2}px`
-      this.back.style.top = `${r.bottom + 10}px`
+      this.back.style.top = `${(g && g.height ? g.bottom : r.bottom) + 10}px`
     }
   }
 
@@ -364,11 +546,12 @@ export class PictureSource implements Source {
     if (own >= 0 || ours) order = colors.map((_, i) => i)
     else if (near && this.order.length === colors.length) order = this.order
     else order = coatOrder(colors, shares)
+    this.ownShown = own >= 0 || ours || (!!this.inv && paletteDistance(this.inv.g.colours.map((h) => oklabToOklch(hexOklab(h))), colors) < 0.02)
     if (!preview) {
       const g = shares[order[0]!] ?? 0
       const before = prev && this.order.length ? (prev.shares[this.order[0]!] ?? 0) / (prev.shares.reduce((a, b) => a + b, 0) || 1) : -1
-      if (own >= 0 && !ours && !this.walking) this.sT = own
-      else if (!ours && own < 0 && (!near || Math.abs(g - before) > 0.02)) {
+      if (own >= 0 && !ours && !this.walking) { this.leaveInv(); this.sT = own }
+      else if (!this.inv && !ours && own < 0 && (!near || Math.abs(g - before) > 0.02)) {
         // Shares you asked for pick the pattern that leaves that much ground.
         const was = Math.round(this.sT)
         // Rounded to the nearest animal, so the ring rests on a chip, not between two.
@@ -395,9 +578,10 @@ export class PictureSource implements Source {
   private look(): Look {
     const reduced = this.frame.reduced
     return {
-      s: this.s, wave: reduced ? 0 : 0.18, t: reduced ? 0 : (performance.now() - this.t0) / 1000, pulse: !reduced,
+      s: this.inv ? 0 : this.s, wave: reduced ? 0 : 0.18, t: reduced ? 0 : (performance.now() - this.t0) / 1000, pulse: !reduced,
       colours: this.cols, cuts: this.cuts, tiles: this.tiles, nano: this.nano, nanoMix: this.nanoMix,
       grey: this.frame.holding,
+      genome: this.genomeLook(),
     }
   }
   private lastStop = -1
@@ -410,15 +594,19 @@ export class PictureSource implements Source {
     const moving = Math.abs(this.sT - this.s) > 0.002
     this.s += (this.sT - this.s) * (this.walking ? 0.25 : 0.035)
     if (this.emitNext && this.walking) { this.emitNext = false; this.emit(this.sT, true) }
+    this.plateFor()
+    // The genes row shows the animal the walk is heading to.
+    const gk = this.inv ? -1 : Math.round(this.sT)
+    if (gk !== this.genesShown) { this.genesShown = gk; if (gk >= 0) this.renderGenes() }
     const look = this.look()
     // Grow fast at first and after a walk, then at the pace of the slow pulse.
     this.coat.run(this.frameNo < 200 || moving ? 28 : 12, look)
     this.coat.draw(look)
     // Stripes keep their direction when the stretch lets go, so an unstretched coat that arrives striped
     // is given a few breaks (as a real puffer's maze starts from many points), and meanders from there.
-    const at = Math.round(this.s)
+    const at = this.inv ? -1 : Math.round(this.s)
     if (at !== this.onChip) { this.chips[this.onChip]?.classList.remove('on'); this.chips[at]?.classList.add('on'); this.onChip = at }
-    if (Math.abs(this.s - at) < 0.08 && at !== this.lastStop) {
+    if (at >= 0 && Math.abs(this.s - at) < 0.08 && at !== this.lastStop) {
       if (PATH[at]!.aniso === 0 && PATH[this.lastStop]?.aniso) this.coat.scatter(0.004, 0.012)
       this.lastStop = at
     }
@@ -439,6 +627,7 @@ export class PictureSource implements Source {
     this.coat = null
     this.canvas.remove()
     this.walk.style.display = 'none'
+    if (this.genesEl) this.genesEl.style.display = 'none'
     this.back.hidden = true
     this.fallback = new Fallback(this.host, this.frame)
     if (this.active) this.fallback.show(true)
@@ -458,9 +647,12 @@ export class PictureSource implements Source {
     // A coat that has gone flat (all ground, or all filled in) has no pattern to cut: seed it, or punch holes, at once.
     const lo = sorted[Math.floor(v.length * 0.05)]!, hi = sorted[Math.floor(v.length * 0.95)]!
     if (hi - lo < 0.04 && this.frameNo > 60) { this.coat!.scatter(hi < 0.1 ? 0.02 : 0, hi < 0.1 ? 0 : 0.03); return }
-    if (this.frameNo < 300 || Math.abs(this.s - this.sT) > 0.05 || this.walking) return
+    if (this.frameNo < 300 || Math.abs(this.s - this.sT) > 0.05 || this.walking || this.inv) return
     // The chemistry's own ground at this place on the path, against what the coat shows at that animal's own cut.
     const i = Math.floor(this.s), j = Math.min(i + 1, N - 1), f = blendAt(this.s)
+    // Plates set their own ground (the net), so there is no natural share to hold them to. Only the animals whose
+    // coat is showing count: at a stop that is this animal alone, not the next one along the walk.
+    if (platesShowing(GENOMES, i, j, f)) return
     const cut0 = PATH[i]!.cuts[0] + (PATH[j]!.cuts[0] - PATH[i]!.cuts[0]) * f
     const want = GROUND[i]! + (GROUND[j]! - GROUND[i]!) * f
     const got = bandShares(v, [cut0])[0]!
@@ -474,7 +666,11 @@ export class PictureSource implements Source {
     if (this.fallback) { this.fallback.show(on); return }
     if (on) {
       if (!this.coat?.w) this.resize()
-      if (this.pendingTune >= 0) {
+      if (this.pendingInvent && this.coat) {
+        this.pendingInvent = false
+        this.setPaint(this.frame.palette, false)
+        this.invent()
+      } else if (this.pendingTune >= 0) {
         // A typed animal: show its colours now (as a preview, so the old palette can't move the chemistry); the
         // frame's echo of the new palette then commits it.
         const k = this.pendingTune
@@ -504,6 +700,9 @@ export class PictureSource implements Source {
       this.seedTimer = 0
       if (!this.coat) return
       this.coat.setup(gw, gh, 3)
+      // Plates are made for one coat size: drop the old ones, and build again for this size.
+      this.coat.setPlates(null); this.plateKey = null; this.plateOwner = -1
+      this.store.keepOnly(gw, gh)
       this.frameNo = 0
       this.sample = new Float32Array(0)
       this.applySize()
@@ -512,6 +711,7 @@ export class PictureSource implements Source {
     clearTimeout(this.seedTimer)
     if (!this.coat.w) seed()
     else if (gw !== this.coat.w || gh !== this.coat.h) this.seedTimer = window.setTimeout(seed, 250)
+    this.placeGenes()
     this.applySize()
     this.wake()
   }
@@ -527,11 +727,17 @@ export class PictureSource implements Source {
     if (this.fallback || !this.walk) return null
     const k = Math.round(this.sT)
     const r = this.walkBox()
+    if (this.inv) {
+      const name = nameOf(this.inv.g), yours = this.ownShown ? '' : ', your colours'
+      return { label: 'Animal', value: this.inv.base >= 0 ? this.inv.base : k, min: 0, max: N - 1, text: this.naming ?? `${name}${yours}`, spoken: `Invented: ${name}${yours}`, at: [r.left + r.width / 2, r.top + r.height / 2] }
+    }
     const mine = ownAnimal(this.committed?.colors ?? []) < 0
     return { label: 'Animal', value: k, min: 0, max: N - 1, text: this.naming ?? (mine ? `${PATH[k]!.name}’s pattern, your colours` : PATH[k]!.name), spoken: `${PATH[k]!.name}, ${PATH[k]!.pattern}${mine ? ', your colours' : ''}`, at: [r.left + ((this.sT + 0.5) / N) * r.width, r.top + r.height / 2] }
   }
   step(dir: -1 | 1, big: boolean) {
     if (this.fallback) return
+    // From an invented animal, the keys step along the walk from the animal it started as.
+    if (this.inv) { if (this.inv.base >= 0) this.sT = this.inv.base; this.leaveInv() }
     this.sT = Math.max(0, Math.min(N - 1, Math.round(this.sT) + dir * (big ? 2 : 1)))
     this.resetSize()
     this.emit(this.sT, true)
@@ -540,18 +746,50 @@ export class PictureSource implements Source {
     // Steps in a row become one undo step.
     this.keyTimer = window.setTimeout(() => { this.keyTimer = 0; this.emit(this.sT, false); this.sayAnimal() }, 500)
   }
-  scene(): Scene { return { animal: Math.round(this.sT) } }
+  scene(): Scene {
+    const here = savedNumber(Math.round(this.sT))
+    if (!this.inv) return { animal: here }
+    const { base, dice, edits } = this.inv
+    const out: Record<string, number> = { animal: base >= 0 ? savedNumber(base) : here, inv: 1, base: base >= 0 ? savedNumber(base) : -1, dice }
+    for (const gene of GENES) if (edits[gene]) out[GENE_KEY[gene]] = edits[gene]!
+    return out
+  }
   restore(scene: Scene) {
-    const a = scene.animal
-    if (typeof a !== 'number' || !Number.isFinite(a)) return
-    this.sT = Math.max(0, Math.min(N - 1, Math.round(a)))
+    if (typeof scene.animal !== 'number' || !Number.isFinite(scene.animal)) return
+    const place = placeOf(scene.animal)
+    if (place < 0) return
+    const seed = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && Math.abs(v) < 2 ** 31 ? v : 0)
+    if (scene.inv === 1 && !this.fallback) {
+      const base = scene.base === -1 ? -1 : placeOf(seed(scene.base)), dice = seed(scene.dice)
+      if (base >= 0 || (scene.base === -1 && dice > 0)) {
+        const edits: Edits = {}
+        for (const gene of GENES) { const v = seed(scene[GENE_KEY[gene]]); if (v) edits[gene] = v }
+        this.sT = place
+        if (!this.committed) this.s = this.sT
+        // Put the animal back without handing the frame a palette: the palette comes back with the scene.
+        this.enterInv(base, dice, edits, false)
+        return
+      }
+    }
+    this.leaveInv()
+    this.sT = place
     // On a fresh page the coat starts there; later (Undo) it walks there.
     if (!this.committed) this.s = this.sT
     this.wake()
   }
   tune(word: string): string | null {
+    const w = word.trim().toLowerCase().replace(/[!?.]+$/, '')
+    if (!this.fallback && /^(invent|invent an animal|new animal|surprise me|dice|random animal|make an animal)$/.test(w)) {
+      // From another scene the frame asks before it brings Skin up: invent on arrival.
+      if (!this.active) { this.pendingInvent = true; return 'An animal invented from the same rules as the real ones.' }
+      this.invent()
+      return `${nameOf(this.inv!.g)}: an animal invented from the same rules as the real ones.`
+    }
+    // The scene's own name (and its old one).
+    if (/^(skin|skins|picture|coat|coats|animal patterns?)$/.test(w)) return this.hint
     const k = animalFor(word)
     if (k < 0) return null
+    this.leaveInv()
     // Without the coat, a typed animal still brings its colours, drawn as flow lines.
     if (this.fallback) { this.emit(k, false); return `${PATH[k]!.name}’s colours, drawn as flow lines: this browser can’t grow the coat.` }
     this.sT = k
@@ -585,7 +823,7 @@ export class PictureSource implements Source {
     const svg = `<svg viewBox="0 0 ${W} ${H - 12}">${lines}${mid}<path d="${curve}" fill="none" stroke="var(--label)" stroke-width="1.6" stroke-linejoin="round"/>${bands}</svg>`
     const k = Math.round(this.s)
     const own = ownAnimal(this.committed?.colors ?? []) >= 0
-    const who = own ? PATH[k]!.name : `Your colours, as ${PATH[k]!.pattern}`
+    const who = this.inv ? nameOf(this.inv.g) : own ? PATH[k]!.name : `Your colours, as ${PATH[k]!.pattern}`
     return {
       title: 'The chemistry under your finger',
       svg,
@@ -602,8 +840,9 @@ export class PictureSource implements Source {
     clearTimeout(this.keyTimer); clearTimeout(this.sizeTimer); clearTimeout(this.seedTimer)
     this.unlisten?.(); this.unlisten = null
     this.coat?.dispose(); this.coat = null
+    this.store.dispose()
     this.fallback?.destroy()
-    this.canvas.remove(); this.walk.remove(); this.back.remove()
+    this.canvas.remove(); this.walk.remove(); this.back.remove(); this.genesEl?.remove()
   }
 }
 

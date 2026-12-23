@@ -76,7 +76,7 @@ const SOURCE_TIP: Record<string, string> = {
   sky: 'Sky: sunlight through the air. Drag the sun.',
   leaf: 'Leaf: three pigments through the seasons. Drag across the branch.',
   glow: 'Glow: the colour of heat. Drag up or down.',
-  picture: 'Picture: your colours grown into animal patterns.',
+  picture: 'Skin: your colours grown into animal patterns.',
 }
 /** The first tips, by scene: what to drag, and what to hold to see why. */
 const DRAG_TIP: Record<string, string> = { sky: 'Drag the sun', leaf: 'Drag across the branch', glow: 'Drag up or down to heat it' }
@@ -227,7 +227,7 @@ export function App() {
   const [whisper, setWhisper] = useState<{ text: string; at: number; why?: boolean } | null>(() => {
     if (start.opened) return { text: start.opened, at: now() }
     if (!returning) return null
-    const left = !tipMem.done.includes('sources') ? ' Not tried yet: Leaf and Glow.' : !tipMem.done.includes('picture') ? ' Not tried yet: Picture.' : ''
+    const left = !tipMem.done.includes('sources') ? ' Not tried yet: Leaf and Glow.' : !tipMem.done.includes('picture') ? ' Not tried yet: Skin.' : ''
     return { text: `Welcome back. Your palette is here.${left}`, at: now() }
   })
   const [hold, setHold] = useState<{ why: Why; x: number; y: number } | null>(null)
@@ -334,7 +334,7 @@ export function App() {
   const live = useRef({ pal: toPal(colors, shares), fromScene: !!palette.fromScene, reduced: reducedMotion, fit: fitPrint, say, seen: sawDrag, dragged, gamut, chips, tip: tipDone })
   useLayoutEffect(() => { live.current = { pal: toPal(colors, shares), fromScene: !!palette.fromScene, reduced: reducedMotion, fit: fitPrint, say, seen: sawDrag, dragged, gamut, chips, tip: tipDone } })
   const frame = useMemo<Frame>(() => ({
-    setPalette: (raw, quiet) => {
+    setPalette: (raw, quiet, step) => {
       if (mute.current) return
       const L = live.current
       const src = stage.current?.source
@@ -344,7 +344,7 @@ export function App() {
       const p = L.chips.reduce((acc, id) => vary(acc, id, L.gamut), raw)
       const names = L.chips.map((id) => VAR[id].name).join(' · ')
       const text = src?.knob?.()?.text ?? src?.name ?? 'Scene'
-      dispatch({ type: 'set-palette', colors: p.colors, shares: p.shares, at: now(), text: names ? `${text} · ${names}` : text, group: `scene-${src?.id ?? ''}-${dragNo.current}`, close: !quiet, keepLocked: true, scene, ...(fit ? { fit } : {}) })
+      dispatch({ type: 'set-palette', colors: p.colors, shares: p.shares, at: now(), text: names ? `${text} · ${names}` : text, group: `scene-${src?.id ?? ''}-${dragNo.current}`, close: !quiet, keepLocked: true, scene, ...(step ? { step: true } : {}), ...(fit ? { fit } : {}) })
       // A drag (or a tap) on the scene is the first thing the tips teach.
       if (!quiet) { setPreview(null); dragNo.current++; if (pressed.current) { L.dragged(); L.seen() } }
       else L.seen()
@@ -354,7 +354,7 @@ export function App() {
     listen: (fn) => { listeners.current.add(fn); return () => { listeners.current.delete(fn) } },
     get reduced() { return live.current.reduced },
     get holding() { return stage.current?.holding ?? false },
-    did: (what) => { if (what === 'walk' || what === 'shrink') live.current.tip(what) },
+    did: (what) => { if (what === 'walk' || what === 'shrink') live.current.tip(what); else if (what === 'gene' || what === 'invent') live.current.tip('gene') },
   }), [])
 
   // Looking at another scene never costs your work: when the strip holds colours you changed (a kept variation, an
@@ -951,6 +951,7 @@ export function App() {
   const tipSpec: TipSpec | null = !tip ? null
     : tip === 'drag' ? (knob ? { text: DRAG_TIP[sid] ?? 'Drag the scene', at: knob.at, side: 'above', ring: true, ghost: GHOST[sid] ?? [0, 56] } : null)
     : tip === 'walk' ? (knob ? { text: 'Drag along the animals', at: knob.at, side: 'below', ghost: [96, 0] } : null)
+    : tip === 'gene' ? { text: `${tap} a gene to change just that one`, at: '.coatgenes .cg-gene', side: 'below' }
     : tip === 'shrink' ? { text: coarse ? 'Pinch the pattern to shrink it' : 'Scroll on the pattern to shrink it', at: [window.innerWidth / 2, window.innerHeight * 0.42], side: 'above', ring: true }
     : tip === 'hold' ? (knob ? { text: `${press} ${HOLD_WHAT[sid] ?? 'the scene to see why'}`, at: knob.at, side: 'above' } : null)
     : tip === 'vary' ? { text: coarse ? 'Hold to try · tap to keep' : 'Hover to try · click to keep', at: '.f-vars', side: 'above' }
@@ -959,7 +960,7 @@ export function App() {
     : tip === 'type' ? { text: 'Or type: pink, zebra, candle', at: '.f-ask, .f-ask-door', side: 'below' }
     : tip === 'card' ? { text: `${tap} a colour for its card`, at: `.f-seg[data-i="${widest}"]`, side: 'above' }
     : tip === 'seam' ? { text: 'Drag a line to give a colour more room', at: '.f-seam', side: 'above' }
-    : tip === 'picture' ? { text: 'Grow it as animal patterns: Picture', at: '.f-sources [role="tab"]:nth-child(4), .f-source-pick', side: 'below' }
+    : tip === 'picture' ? { text: 'Grow it as animal patterns: Skin', at: '.f-sources [role="tab"]:nth-child(4), .f-source-pick', side: 'below' }
     : { text: 'Take it out: Make', at: '.f-make', side: 'below' }
   const tipText = tipSpec?.text ?? ''
   useEffect(() => {

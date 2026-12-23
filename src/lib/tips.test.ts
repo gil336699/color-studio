@@ -15,6 +15,8 @@ describe('tips: one gesture at a time', () => {
     let m = freshMemory()
     expect(nextTip(m, ctx({ source: 'picture' }))).toBe('walk')
     m = markDone(m, 'walk')
+    expect(nextTip(m, ctx({ source: 'picture' }))).toBe('gene')
+    m = markDone(m, 'gene')
     expect(nextTip(m, ctx({ source: 'picture' }))).toBe('shrink')
     m = markDone(m, 'shrink')
     expect(nextTip(m, ctx({ source: 'picture' }))).toBe(null)

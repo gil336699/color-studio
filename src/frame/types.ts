@@ -55,8 +55,9 @@ export interface Source {
 export interface Knob { readonly label: string; readonly value: number; readonly min: number; readonly max: number; readonly text: string; readonly at: readonly [number, number]; /** What a screen reader says, if more than the text. */ readonly spoken?: string }
 
 export interface Frame {
-  /** A new palette from the scene. `quiet` while a knob is still moving: the whole drag becomes one undo step. */
-  setPalette(p: Pal, quiet?: boolean): void
+  /** A new palette from the scene. `quiet` while a knob is still moving: the whole drag becomes one undo step.
+   *  `step`: the scene changed even if the colours didn't (a gene), so it is still its own undo step. */
+  setPalette(p: Pal, quiet?: boolean, step?: boolean): void
   /** One line that fades: what just happened, named after it happened. */
   whisper(text: string): void
   /** The palette on screen now. */

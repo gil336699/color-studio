@@ -32,6 +32,6 @@ export function spectrumSvg(lines: { s: readonly number[]; label: string; colour
 export function noGl(host: HTMLElement, what: string) {
   const n = document.createElement('p')
   n.className = 'source-note'
-  n.textContent = `This browser could not draw ${what} (WebGL 2 is off or failed). The palette below is still computed from the light; Leaf and Picture draw without it.`
+  n.textContent = `This browser could not draw ${what} (WebGL 2 is off or failed). The palette below is still computed from the light; Leaf and Skin draw without it.`
   host.append(n)
 }

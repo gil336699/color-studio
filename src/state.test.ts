@@ -206,6 +206,20 @@ describe('fromScene: is the strip still the scene’s own colours?', () => {
     const ruled = reducer(base, { type: 'set-palette', colors: sceneCols.map((c) => ({ ...c, h: c.h + 90 })), shares: null, at, text: 'Natural', close: true, scene: null })
     expect(ruled.palette.fromScene).toBe(false)
   })
+  it('a new scene with the same colours is its own undo step only when asked (a gene changed)', () => {
+    const s0 = fromSky(start())
+    const n = s0.past.length
+    const gene = { source: 'picture', knobs: { animal: 2, inv: 1, base: 2, dice: 0, gl: 5 } }
+    const again = reducer(s0, { type: 'set-palette', colors: sceneCols, shares: [0.5, 0.3, 0.2], at: at + 5000, text: 'Leopard', scene: gene, keepLocked: true, close: true })
+    expect(again.past.length).toBe(n)
+    expect(again.palette.scene).toEqual(gene)
+    const stepped = reducer(s0, { type: 'set-palette', colors: sceneCols, shares: [0.5, 0.3, 0.2], at: at + 5000, text: 'Leopard', scene: gene, keepLocked: true, close: true, step: true })
+    expect(stepped.past.length).toBe(n + 1)
+    expect(reducer(stepped, { type: 'undo', at: at + 6000 }).palette.scene).toEqual(sky)
+    // The same scene again, even with step: no new undo step.
+    const twice = reducer(stepped, { type: 'set-palette', colors: sceneCols, shares: [0.5, 0.3, 0.2], at: at + 9000, text: 'Leopard', scene: gene, keepLocked: true, close: true, step: true })
+    expect(twice.past.length).toBe(n + 1)
+  })
   it('undo brings back the scene’s own palette, flag and all', () => {
     let s = fromSky(start())
     s = reducer(s, { type: 'set-color', index: 0, lch: { l: 0.5, c: 0.1, h: 30 }, at, text: 'picked' })

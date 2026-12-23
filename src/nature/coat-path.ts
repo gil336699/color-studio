@@ -2,8 +2,10 @@
 // of the coat stays ground (the colour between the marks): a sea bunny's few dots leave about 78 %, a guineafowl's
 // pale dots on a dark coat about 20 %. Gray–Scott spots cover about a third of a coat, mazes about half, "holes"
 // (pale dots) more, so one slider is the animal, the chemistry and the colour recipe at once.
-// Recipes and facts are from research note 27 (animal coats by reaction–diffusion), checked on this grid.
+// Recipes and facts are from research notes 27 and 28 (animal coats by reaction–diffusion; nature's pattern genome),
+// checked on this grid. Colours of the note-28 animals are measured from reference photos (uncalibrated).
 import { oklchToOklab, type Oklab, type Oklch } from '../engine'
+import type { Family, Genes } from './genome'
 
 /** One stop of the chemistry along the path. */
 export interface Stop {
@@ -20,6 +22,10 @@ export interface Stop {
 
 export interface Animal extends Stop {
   readonly id: string
+  /** The pattern family, for the genes row and the dice (genome.ts). */
+  readonly family: Family
+  /** What this animal adds to the plain chemistry: plates, a set stripe direction, a colour shift, speckles. */
+  readonly genes?: Partial<Genes>
   readonly name: string
   /** A short name for the chip under the walk. */
   readonly short: string
@@ -42,7 +48,7 @@ export interface Animal extends Stop {
 
 export const PATH: readonly Animal[] = [
   {
-    id: 'bunny', name: 'Sea bunny', short: 'Sea bunny', latin: 'Jorunna parva',
+    id: 'bunny', family: 'spots', name: 'Sea bunny', short: 'Sea bunny', latin: 'Jorunna parva',
     f: 0.034, k: 0.063, scale: 0.6, aniso: 0, skin: [0.3, 0, 0, 1],
     colours: ['#f4efe0', '#eed58c', '#2b211b'], shares: [0.78, 0.07, 0.15], cuts: [0.25, 0.31], pattern: 'tiny dots',
     kid: 'It’s a sea slug, not a bunny. Its “fur” is tiny bumps, and some of the bumps are black.',
@@ -50,7 +56,7 @@ export const PATH: readonly Animal[] = [
     words: /^(sea ?bunny|bunny|sea ?slug|nudibranch|slug|jorunna)$/,
   },
   {
-    id: 'azureus', name: 'Blue poison frog', short: 'Blue frog', latin: 'Dendrobates tinctorius “azureus”',
+    id: 'azureus', family: 'spots', name: 'Blue poison frog', short: 'Blue frog', latin: 'Dendrobates tinctorius “azureus”',
     f: 0.03, k: 0.062, scale: 0.85, aniso: 0, skin: [0.6, 1, 0, 0],
     colours: ['#5da9e6', '#1f5fae', '#0d141e'], shares: [0.68, 0.1, 0.22], cuts: [0.14, 0.215], pattern: 'spots',
     kid: 'This frog has no blue paint in its skin. Tiny shiny crystals bounce blue light back to you.',
@@ -58,7 +64,7 @@ export const PATH: readonly Animal[] = [
     words: /^(blue ?frog|poison ?(dart )?frog|frog|dart ?frog|spots|spotty|spotted)$/,
   },
   {
-    id: 'leopard', name: 'Leopard', short: 'Leopard', latin: 'Panthera pardus',
+    id: 'leopard', family: 'rings', name: 'Leopard', short: 'Leopard', latin: 'Panthera pardus',
     f: 0.026, k: 0.061, scale: 1, aniso: 0, skin: [0.15, 0, 1, 0],
     colours: ['#d4a25f', '#1f1813', '#b0713a'], shares: [0.67, 0.18, 0.15], cuts: [0.115, 0.26], pattern: 'rosettes',
     kid: 'Even black leopards have spots! Night cameras that use invisible light can see them.',
@@ -66,7 +72,7 @@ export const PATH: readonly Animal[] = [
     words: /^(leopard|leopards|rosettes?|jaguar|cheetah|big cat|cat)$/,
   },
   {
-    id: 'boxfish', name: 'Yellow boxfish', short: 'Boxfish', latin: 'Ostracion cubicus',
+    id: 'boxfish', family: 'spots', name: 'Yellow boxfish', short: 'Boxfish', latin: 'Ostracion cubicus',
     f: 0.034, k: 0.063, scale: 0.7, aniso: 0, skin: [0.4, 0.5, 0, 0],
     colours: ['#f2cb1d', '#5a4a12', '#141310'], shares: [0.65, 0.12, 0.23], cuts: [0.12, 0.21], pattern: 'dots',
     kid: 'A baby yellow boxfish is bright yellow with black dots. A big one turns bluish-brown.',
@@ -74,7 +80,23 @@ export const PATH: readonly Animal[] = [
     words: /^(box ?fish|yellow fish|fish|dots|dotty)$/,
   },
   {
-    id: 'zebra', name: 'Zebra', short: 'Zebra', latin: 'Equus quagga',
+    id: 'bug', family: 'rings', name: 'Hibiscus harlequin bug', short: 'Jewel bug', latin: 'Tectocoris diophthalmus',
+    f: 0.03, k: 0.062, scale: 1.25, aniso: 0, skin: [0.4, 0.7, 0, 0],
+    colours: ['#e8902e', '#2a9d9a', '#0f4f5c'], shares: [0.62, 0.18, 0.2], cuts: [0.103, 0.233], pattern: 'shiny patches',
+    kid: 'Its shiny blue-green is not paint. Thin layers in its shell bounce the colour back, like a soap bubble.',
+    adult: 'Jewel bugs’ shiny patches are stacks of thin layers in the cuticle; this bug’s orange is a pigment, erythropterin (Fabricant 2013). In the real bug the patches sit in fixed places; here they grow.',
+    words: /^(jewel ?bugs?|harlequin ?bugs?|shield ?bugs?|stink ?bugs?|bugs?)$/,
+  },
+  {
+    id: 'crab', family: 'rings', name: 'Gaudy clown crab', short: 'Clown crab', latin: 'Platypodiella spectabilis',
+    f: 0.03, k: 0.062, scale: 1, aniso: 0, skin: [0.4, 0.4, 0, 0],
+    colours: ['#e3ac5d', '#421e11', '#9f5b2a'], shares: [0.6, 0.1, 0.3], cuts: [0.093, 0.146], pattern: 'outlined blobs',
+    kid: 'A crab’s orange comes from the same kind of colouring as a carrot’s, and the crab gets it from its food.',
+    adult: 'Crab colours come mostly from carotenoids such as astaxanthin, often bound to proteins that change their colour (Cianci 2002). The dark outline is the same chemistry, cut at another level.',
+    words: /^(crabs?|clown ?crabs?|gaudy ?clown ?crab|outlines?|outlined)$/,
+  },
+  {
+    id: 'zebra', family: 'stripes', name: 'Zebra', short: 'Zebra', latin: 'Equus quagga',
     f: 0.029, k: 0.057, scale: 0.9, aniso: 1.5, skin: [0.15, 0, 1, 0],
     colours: ['#dcd7c9', '#6e6256', '#3b3029'], shares: [0.5, 0.08, 0.42], cuts: [0.18, 0.24], pattern: 'stripes',
     kid: 'Biting flies don’t like to land on zebra stripes. And zebra “black” is really a very dark brown.',
@@ -82,7 +104,7 @@ export const PATH: readonly Animal[] = [
     words: /^(zebra|zebras|stripes?|stripy|stripey|striped|tiger|tigers)$/,
   },
   {
-    id: 'mappa', name: 'Map pufferfish', short: 'Map puffer', latin: 'Arothron mappa',
+    id: 'mappa', family: 'maze', name: 'Map pufferfish', short: 'Map puffer', latin: 'Arothron mappa',
     f: 0.029, k: 0.057, scale: 0.55, aniso: 0, skin: [0.4, 0.4, 0, 0],
     colours: ['#ddd6b2', '#9c8f6f', '#2a2620'], shares: [0.49, 0.1, 0.41], cuts: [0.15, 0.215], pattern: 'a maze',
     kid: 'When a puffer with light spots and a puffer with dark spots have babies, the babies can get a maze.',
@@ -90,7 +112,41 @@ export const PATH: readonly Animal[] = [
     words: /^(puffer|pufferfish|puffer ?fish|map ?puffer|blowfish|maze|mazes|labyrinth)$/,
   },
   {
-    id: 'leucomelas', name: 'Yellow-banded poison frog', short: 'Bee frog', latin: 'Dendrobates leucomelas',
+    id: 'mandarin', family: 'maze', name: 'Mandarinfish', short: 'Mandarin', latin: 'Synchiropus splendidus',
+    f: 0.029, k: 0.057, scale: 0.7, aniso: 0, skin: [0.4, 0.8, 0, 0],
+    colours: ['#1f5fc8', '#14204a', '#ef8a22'], shares: [0.47, 0.13, 0.4], cuts: [0.143, 0.208], pattern: 'swirls',
+    kid: 'Most blue animals use shiny crystals. This little fish has real blue colour inside its skin cells.',
+    adult: 'The mandarinfish is one of very few animals known to make blue with a pigment, in cells called cyanophores; the pigment itself is still unknown (Goda and Fujii 1995).',
+    words: /^(mandarin ?fish|mandarinfish|mandarin|dragonets?|mandarin ?dragonet|swirls?|swirly)$/,
+  },
+  {
+    id: 'turtle', family: 'scutes', name: 'Red-eared slider', short: 'Turtle', latin: 'Trachemys scripta elegans',
+    f: 0.029, k: 0.057, scale: 0.65, aniso: 1.6, skin: [0.4, 0.6, 0, 0],
+    genes: { plates: { size: 34, relax: 3, spread: 0 }, follow: 0.95, net: 1.6, tint: 0.12 },
+    colours: ['#7c8038', '#363913', '#bbbc5c'], shares: [0.45, 0.25, 0.3], cuts: [0.122, 0.328], pattern: 'shell lines',
+    kid: 'A turtle’s shell is made of plates. Each plate starts as a tiny bump on the baby turtle, and they grow until they meet.',
+    adult: 'Reaction–diffusion places the centre of each scute in the embryo, and the seams form where neighbouring scutes meet, much like a Voronoi diagram (Moustakas-Verho 2014). What draws the yellow lines inside each scute is not yet known.',
+    words: /^(turtles?|sliders?|red.?eared ?slider|tortoises?|shells?|scutes?)$/,
+  },
+  {
+    id: 'chromodorid', family: 'maze', name: 'Chromodorid sea slug', short: 'Sea slug', latin: 'Chromodorididae',
+    f: 0.029, k: 0.057, scale: 0.95, aniso: 0.6, skin: [0.4, 0.8, 0, 0],
+    colours: ['#ebe8d8', '#de822b', '#183049'], shares: [0.43, 0.17, 0.4], cuts: [0.141, 0.239], pattern: 'wavy lines',
+    kid: 'Its blue is not paint: tiny crystal plates in its skin bounce blue light. Its orange often comes from its food.',
+    adult: 'In chromodorid nudibranchs the blue is structural, from guanine plates. In the first chromodorid raised in a lab, colour appeared about 36 days after hatching (Hayashi and Nakano 2024).',
+    words: /^(chromodorids?|chromodoris|blue ?sea ?slugs?|nudibranchs)$/,
+  },
+  {
+    id: 'beetle', family: 'bands', name: 'Leaf beetle', short: 'Beetle', latin: 'Chrysomelidae',
+    f: 0.022, k: 0.051, scale: 1.2, aniso: 2, skin: [0.3, 1, 0, 0],
+    genes: { angle: 1.3, plates: { size: 70, relax: 3, spread: 0 }, follow: 0.7 },
+    colours: ['#2bb35a', '#9f3315', '#e3361a'], shares: [0.41, 0.14, 0.45], cuts: [0.125, 0.205], pattern: 'contour stripes',
+    kid: 'Its shine is not paint. Thin layers in its shell bounce back green light, like a soap bubble.',
+    adult: 'Leaf beetles’ metallic colours come from a stack of thin layers that forms as the shell hardens (Onelli 2017). Their stripes sit in fixed places on the wing cases; here they follow the plate edges.',
+    words: /^(beetles?|leaf ?beetles?|contour ?stripes?)$/,
+  },
+  {
+    id: 'leucomelas', family: 'bands', name: 'Yellow-banded poison frog', short: 'Bee frog', latin: 'Dendrobates leucomelas',
     f: 0.022, k: 0.051, scale: 1, aniso: 2, skin: [0.6, 1, 0, 0],
     colours: ['#121110', '#3b2f10', '#f0c21e'], shares: [0.39, 0.06, 0.55], cuts: [0.115, 0.145], pattern: 'bands',
     kid: 'Yellow and black says “don’t eat me” to a hungry bird.',
@@ -98,15 +154,61 @@ export const PATH: readonly Animal[] = [
     words: /^(yellow ?frog|banded ?frog|(bumble ?)?bee ?frog|bands?|banded|bee|bumblebee)$/,
   },
   {
-    id: 'giraffe', name: 'Giraffe', short: 'Giraffe', latin: 'Giraffa reticulata',
-    f: 0.03, k: 0.0615, scale: 1, aniso: 0, skin: [0.15, 0, 1, 0],
-    colours: ['#ebe2cb', '#9a5a31', '#86492a'], shares: [0.24, 0.5, 0.26], cuts: [0.027, 0.185], pattern: 'a net',
-    kid: 'Every giraffe has its own patch pattern, and keeps it all its life, like a name tag.',
-    adult: 'In wild Masai giraffes, patch shape seems to pass from mother to calf, and calves with bigger, rounder patches survived their first months better (Lee 2018). Here the net is where spots almost meet.',
-    words: /^(giraffe|giraffes|patch(es)?|net|nets|honeycomb)$/,
+    id: 'leafhopper', family: 'bands', name: 'Red-banded leafhopper', short: 'Leafhopper', latin: 'Graphocephala coccinea',
+    f: 0.022, k: 0.051, scale: 1.3, aniso: 2, skin: [0.4, 0.8, 0, 0],
+    genes: { angle: Math.PI / 2, colours2: ['#efd76a', '#c76a1f', '#e9892c'], shiftAngle: -Math.PI / 2 },
+    colours: ['#8fc3da', '#a3261b', '#e84d38'], shares: [0.37, 0.13, 0.5], cuts: [0.098, 0.167], pattern: 'stripes',
+    kid: 'Every red-banded leafhopper wears the same stripes in the same places, like a uniform.',
+    adult: 'These stripes are a fixed pattern, laid down the same way in every leafhopper of this kind, not reaction–diffusion; whether its blue is a pigment or a structure is not known. Here stretched chemistry draws them.',
+    words: /^(leafhoppers?|leaf ?hoppers?|red.?banded ?leafhopper|candy ?stripes?)$/,
   },
   {
-    id: 'meleagris', name: 'Guineafowl puffer', short: 'Guineafowl', latin: 'Arothron meleagris',
+    id: 'mackerel', family: 'stripes', name: 'Atlantic mackerel', short: 'Mackerel', latin: 'Scomber scombrus',
+    f: 0.029, k: 0.057, scale: 0.9, aniso: 1.2, skin: [0.4, 0.9, 0, 0],
+    genes: { angle: Math.PI / 2 + 0.2, colours2: ['#dfe5e3', '#9aa8a5', '#5c6966'], shiftAngle: Math.PI / 2 },
+    colours: ['#6fa59a', '#2f4d47', '#141c1b'], shares: [0.36, 0.14, 0.5], cuts: [0.099, 0.175], pattern: 'wavy bars',
+    kid: 'A mackerel is dark on top and silver underneath, so it is hard to see from above and from below.',
+    adult: 'Countershading: the dark, barred back matches deep water seen from above, and the silver belly matches bright water seen from below (Penacchio 2015). The silver comes from guanine crystals, a structural colour.',
+    words: /^(mackerels?|silver ?fish|wavy ?bars?|bars)$/,
+  },
+  {
+    id: 'discus', family: 'stripes', name: 'Discus', short: 'Discus', latin: 'Symphysodon',
+    f: 0.029, k: 0.057, scale: 0.7, aniso: 1.4, skin: [0.4, 0.8, 0, 0],
+    genes: { plates: { size: 87, relax: 0, spread: 0 }, follow: 1 },
+    colours: ['#57b9c2', '#c7837f', '#b0283a'], shares: [0.35, 0.15, 0.5], cuts: [0.092, 0.167], pattern: 'wavy lines',
+    kid: 'Discus parents feed their babies with a special slime that their own skin makes.',
+    adult: 'Both discus parents make a skin mucus that their young feed on for weeks, a little like milk (Buckley 2010). Turquoise and red discus are aquarium strains bred from wild fish.',
+    words: /^(discus|discus ?fish|cichlids?|wavy ?lines?)$/,
+  },
+  {
+    id: 'moray', family: 'patches', name: 'Honeycomb moray', short: 'Moray', latin: 'Gymnothorax favagineus',
+    f: 0.04, k: 0.055, scale: 1, aniso: 0, skin: [0.4, 0.7, 0, 0],
+    genes: { plates: { size: 14.6, relax: 3, spread: 0.3 }, net: 1.4 },
+    colours: ['#eceee2', '#4a4a3c', '#0d0c0a'], shares: [0.32, 0.1, 0.58], cuts: [0.030, 0.087], pattern: 'a honeycomb',
+    kid: 'It looks like a giraffe that went for a swim: dark blotches in a pale net.',
+    adult: 'The giraffe’s rule with the colours swapped: here the plates are dark and the gaps between them pale.',
+    words: /^(morays?|moray ?eels?|eels?|honeycomb ?moray|honeycomb)$/,
+  },
+  {
+    id: 'giraffe', family: 'patches', name: 'Giraffe', short: 'Giraffe', latin: 'Giraffa reticulata',
+    f: 0.04, k: 0.055, scale: 1, aniso: 0, skin: [0.15, 0, 1, 0],
+    genes: { plates: { size: 21, relax: 2, spread: 0.7 }, net: 2.2, tint: 0.12 },
+    colours: ['#f1cc9b', '#cc8f56', '#8f4919'], shares: [0.29, 0.13, 0.58], cuts: [0.015, 0.128], pattern: 'patches',
+    kid: 'Every giraffe has its own patch pattern, and keeps it all its life, like a name tag.',
+    adult: 'In wild Masai giraffes, patch shape seems to pass from mother to calf, and calves with bigger, rounder patches survived their first months better (Lee 2018). In one giraffe, each dark patch matched the area fed by one artery (Taylor 2023). Here each patch grows on a plate, and the net is the gap between plates.',
+    words: /^(giraffe|giraffes|patch(es)?|net|nets)$/,
+  },
+  {
+    id: 'trigger', family: 'holes', name: 'Clown triggerfish', short: 'Triggerfish', latin: 'Balistoides conspicillum',
+    f: 0.039, k: 0.058, scale: 1.5, aniso: 0, skin: [0.4, 0.5, 0, 0],
+    genes: { colours2: ['#e3c24a', '#3a2f24', '#0b0909'], shiftAngle: -Math.PI / 2 },
+    colours: ['#f1f0ea', '#3c3a36', '#0b0909'], shares: [0.24, 0.08, 0.68], cuts: [0.186, 0.217], pattern: 'big pale spots',
+    kid: 'Big white spots on its belly, small yellow ones on its back: one fish, two patterns.',
+    adult: 'Its belly and back carry different patterns, so something along the body must change the recipe; no study has looked at how. Here the colour shifts from belly to back.',
+    words: /^(trigger ?fish|triggerfish|clown ?triggerfish|big ?spots)$/,
+  },
+  {
+    id: 'meleagris', family: 'holes', name: 'Guineafowl puffer', short: 'Guineafowl', latin: 'Arothron meleagris',
     f: 0.039, k: 0.058, scale: 0.6, aniso: 0, skin: [0.4, 0.5, 0, 0],
     colours: ['#f4f3ee', '#5d6064', '#1b1d20'], shares: [0.2, 0.1, 0.7], cuts: [0.195, 0.23], pattern: 'pale dots',
     kid: 'The opposite of a spotted fish: white dots on a dark coat.',
@@ -116,6 +218,19 @@ export const PATH: readonly Animal[] = [
 ]
 
 export const N = PATH.length
+
+/**
+ * Each animal's permanent number in saved palettes and links: its place in this list. Add new animals at the END and
+ * never reorder: the walk's own order can change, but a saved zebra must stay a zebra. The first nine are 0.5's walk.
+ */
+const NUMBERS: readonly string[] = [
+  'bunny', 'azureus', 'leopard', 'boxfish', 'zebra', 'mappa', 'leucomelas', 'giraffe', 'meleagris',
+  'bug', 'crab', 'mandarin', 'turtle', 'chromodorid', 'beetle', 'leafhopper', 'mackerel', 'discus', 'moray', 'trigger',
+]
+/** The number to save for the animal at this place on the walk. */
+export const savedNumber = (k: number): number => NUMBERS.indexOf(PATH[k]?.id ?? '')
+/** The place on the walk of a saved animal, or -1 (a number this version does not know). */
+export const placeOf = (saved: number): number => PATH.findIndex((a) => a.id === NUMBERS[Math.round(saved)])
 
 /** The ground share each animal's coat leaves, along the path. Falls steadily. */
 export const GROUND: readonly number[] = PATH.map((a) => a.shares[0])
@@ -178,8 +293,10 @@ export function animalOf(colours: readonly string[]): number {
 
 /** The animal a typed word asks for, or -1. */
 export function animalFor(word: string): number {
-  const w = word.trim().toLowerCase().replace(/[!?.]+$/, '')
-  return PATH.findIndex((a) => a.words.test(w))
+  const w = word.trim().toLowerCase().replace(/[!?.]+$/, '').replace(/[’']/g, '')
+  const plain = (t: string) => t.toLowerCase().replace(/[’']/g, '')
+  const named = PATH.findIndex((a) => plain(a.name) === w || plain(a.short) === w)
+  return named >= 0 ? named : PATH.findIndex((a) => a.words.test(w))
 }
 
 /** Mean OKLab distance between two palettes of the same length (Infinity if the lengths differ). */

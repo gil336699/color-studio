@@ -36,7 +36,9 @@ export function TooltipLayer() {
         if (!el.isConnected) return
         const r = el.getBoundingClientRect()
         const below = r.top < 90
-        setTip({ text, key: el.dataset.key, x: r.left + r.width / 2, top: r.top, bottom: r.bottom, below })
+        // A control with a row of its own controls right under it puts its tip below that row, not on it.
+        const row = el.dataset.tipUnder ? document.querySelector(el.dataset.tipUnder)?.getBoundingClientRect() : null
+        setTip({ text, key: el.dataset.key, x: r.left + r.width / 2, top: r.top, bottom: below && row?.height ? Math.max(r.bottom, row.bottom) : r.bottom, below })
       }, delay)
     }
     const hide = () => {

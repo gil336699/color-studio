@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { PATH, GROUND, sForGround, cutsFor, bandShares, animalFor, animalOf, between, blendAt, hexOklab } from './coat-path'
+import { MAX_STOPS } from './coat-gl'
 import { splitWhisper } from '../lib/tips'
 
 describe('the path of animals', () => {
+  it('fits in the shaders, so no animal grows as another', () => {
+    expect(PATH.length).toBeLessThanOrEqual(MAX_STOPS)
+  })
   it('leaves less ground at every step, so one slider is the animal, the chemistry and the shares at once', () => {
     for (let i = 1; i < GROUND.length; i++) expect(GROUND[i]!).toBeLessThan(GROUND[i - 1]!)
   })
@@ -12,9 +16,11 @@ describe('the path of animals', () => {
       expect(a.cuts[1]).toBeGreaterThan(a.cuts[0])
     }
   })
-  it('keeps every coat stable: mark size at most 1, so diffusion stays under a quarter per step', () => {
+  it('keeps every coat stable: diffusion stays under a quarter per step (bigger marks slow the reactions instead)', () => {
     for (const a of PATH) {
-      const ds = Math.max(a.scale * a.scale, 0.5)
+      expect(a.scale).toBeGreaterThanOrEqual(0.4)
+      expect(a.scale).toBeLessThanOrEqual(1.6)
+      const ds = Math.min(1, Math.max(a.scale * a.scale, 0.5)) // as the shader clamps it
       expect(0.2097 * ds).toBeLessThanOrEqual(0.25)
     }
   })
@@ -83,7 +89,21 @@ describe('words and palettes', () => {
     expect(id('spots')).toBe('azureus')
     expect(id('poison dart frog')).toBe('azureus')
     expect(id('tiger')).toBe('zebra')
+    expect(id('turtle')).toBe('turtle')
+    expect(id('crab')).toBe('crab')
+    expect(id('honeycomb')).toBe('moray')
+    expect(id('mackerel')).toBe('mackerel')
+    expect(id('jewel bug')).toBe('bug')
+    expect(id('mandarin fish')).toBe('mandarin')
+    expect(id('nudibranch')).toBe('bunny')
     expect(animalFor('blueberry')).toBe(-1)
+  })
+  it('every animal answers to its own name and short name, and no two share an id', () => {
+    expect(new Set(PATH.map((a) => a.id)).size).toBe(PATH.length)
+    PATH.forEach((a, k) => {
+      expect(animalFor(a.name)).toBe(k)
+      expect(animalFor(a.short)).toBe(k)
+    })
   })
   it('knows an animal’s own palette, in order', () => {
     PATH.forEach((a, k) => expect(animalOf([...a.colours])).toBe(k))
