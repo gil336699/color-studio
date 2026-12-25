@@ -15,6 +15,7 @@ import type { YourPicture } from './components/YourPicture'
 import { freshMemory, markDone, nextTip, noteShown, readMemory, snoozes, SNOOZE_S, splitWhisper, TIPS_KEY, whisperMs, type TipId, type TipMemory } from './lib/tips'
 import { HelpDialog } from './components/Help'
 import { childWord, PICTURE_WORDS, type ChildWord } from './lib/child-words'
+import { countIn, hueIn, ideaFor, plainWord } from './lib/idea-words'
 import { READ_KEY, speak, stopSpeaking } from './lib/read-aloud'
 import { TooltipLayer } from './components/Overlay'
 import { undoTarget } from './lib/undo-name'
@@ -42,7 +43,8 @@ import { SourceStage } from './frame/stage'
 import { arrowTo } from './lib/keys'
 import type { Frame, Pal, Source, Why } from './frame/types'
 import { offer, VAR, vary, type VarId } from './frame/variations'
-import { makeByRule, RULES, type RuleId } from './frame/rules'
+import { MAX_COUNT, MIN_COUNT, toCount } from './frame/count'
+import { keepsApart, leadColour, makeByRule, RULE_GROUPS, RULES, type RuleId } from './frame/rules'
 import { SkySource } from './sources/sky'
 import { LeafSource } from './sources/leaf'
 import { GlowSource } from './sources/glow'
@@ -68,6 +70,9 @@ const SYNONYMS: readonly (readonly [RegExp, VarId])[] = [
   [/^(light|airy|high key)$/, 'lighter'], [/^(dark|moody|low key)$/, 'deeper'], [/^(simple|simpler|minimal)$/, 'fewer'],
   [/^(harmonious|unified|mother colou?r)$/, 'tint'], [/^(accent|pop)$/, 'accent'],
 ]
+
+/** Words under the search box, after the pictures: a job or a colour idea to start from. */
+const QUICK_WORDS = ['Festival', 'Poster', 'App', 'Diagram', 'Triad', 'Hue'] as const
 
 /** What New (and Space) makes on each source. */
 const NEW_TIP: Record<string, string> = {
@@ -133,7 +138,7 @@ function saved(): Saved | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY)
     if (!raw) return null
-    const j = JSON.parse(raw) as { doc: unknown; mode?: unknown; scene?: unknown; fromScene?: unknown; source?: unknown; rule?: unknown; path?: unknown; seen?: unknown }
+    const j = JSON.parse(raw) as { doc: unknown; mode?: unknown; scene?: unknown; fromScene?: unknown; counted?: unknown; source?: unknown; rule?: unknown; path?: unknown; seen?: unknown }
     const p = parsePalette(JSON.stringify(j.doc))
     if (!p.ok) return null
     const pal = paletteFromDoc(p.doc, false)
@@ -145,7 +150,7 @@ function saved(): Saved | null {
     // Saves from 0.4 and before have no fromScene: a palette saved with its scene is taken as that scene's own.
     const scene = isScene(j.scene) ? j.scene : null
     const fromScene = typeof j.fromScene === 'boolean' ? j.fromScene : !!scene
-    const state = { ...initialState({ ...pal, scene, fromScene }, p.doc.gamut), mode: j.mode === 'cmyk' ? 'cmyk' as const : 'rgb' as const }
+    const state = { ...initialState({ ...pal, scene, fromScene, counted: j.counted === true }, p.doc.gamut), mode: j.mode === 'cmyk' ? 'cmyk' as const : 'rgb' as const }
     return { state, source, rule, path, seen: j.seen === true, older }
   } catch { return null /* a broken save starts fresh */ }
 }
@@ -349,8 +354,13 @@ export function App() {
   }, [])
   const [snoozed, setSnoozed] = useState<ReadonlySet<TipId>>(() => new Set())
   const [shownTip, setShownTip] = useState<TipId | null>(null)
-  const live = useRef({ pal: toPal(colors, shares), fromScene: !!palette.fromScene, reduced: reducedMotion, fit: fitPrint, say, seen: sawDrag, dragged, gamut, chips, tip: tipDone })
-  useLayoutEffect(() => { live.current = { pal: toPal(colors, shares), fromScene: !!palette.fromScene, reduced: reducedMotion, fit: fitPrint, say, seen: sawDrag, dragged, gamut, chips, tip: tipDone } })
+  // The number of colours, when the person chose it: every scene and rule after that gives as many.
+  const count = palette.counted ? colors.length : null
+  const liveNow = { pal: toPal(colors, shares), fromScene: !!palette.fromScene, reduced: reducedMotion, fit: fitPrint, say, seen: sawDrag, dragged, gamut, chips, count, tip: tipDone }
+  const live = useRef(liveNow)
+  useLayoutEffect(() => { live.current = liveNow })
+  /** What the next scene palette is called in the undo list, when a − or + asked for it and not the scene. */
+  const stepName = useRef('')
   const frame = useMemo<Frame>(() => ({
     setPalette: (raw, quiet, step) => {
       if (mute.current) return
@@ -359,10 +369,12 @@ export function App() {
       const scene: SceneRef | null = src?.scene ? { source: src.id, knobs: src.scene() } : null
       emitted.current = scene
       const fit = L.fit
-      const p = L.chips.reduce((acc, id) => vary(acc, id, L.gamut), raw)
+      const varied = L.chips.reduce((acc, id) => vary(acc, id, L.gamut), raw)
+      // The scene gave as many colours as it could find; steps between them make up the number asked for.
+      const p = L.count ? toCount(varied, L.count, L.gamut) : varied
       const names = L.chips.map((id) => VAR[id].name).join(' · ')
-      const text = src?.knob?.()?.text ?? src?.name ?? 'Scene'
-      dispatch({ type: 'set-palette', colors: p.colors, shares: p.shares, at: now(), text: names ? `${text} · ${names}` : text, group: `scene-${src?.id ?? ''}-${dragNo.current}`, close: !quiet, keepLocked: true, scene, ...(step ? { step: true } : {}), ...(fit ? { fit } : {}) })
+      const text = stepName.current || (src?.knob?.()?.text ?? src?.name ?? 'Scene')
+      dispatch({ type: 'set-palette', colors: p.colors, shares: p.shares, at: now(), text: names ? `${text} · ${names}` : text, group: `scene-${src?.id ?? ''}-${dragNo.current}`, close: !quiet, keepLocked: true, scene, counted: !!L.count, ...(step ? { step: true } : {}), ...(fit ? { fit } : {}) })
       // A drag (or a tap) on the scene is the first thing the tips teach.
       if (!quiet) { setPreview(null); dragNo.current++; if (pressed.current) { L.dragged(); L.seen() } }
       else {
@@ -381,6 +393,7 @@ export function App() {
     },
     whisper: (t) => live.current.say(t),
     get palette() { return live.current.pal },
+    get count() { return live.current.count },
     listen: (fn) => { listeners.current.add(fn); return () => { listeners.current.delete(fn) } },
     get reduced() { return live.current.reduced },
     get holding() { return stage.current?.holding ?? false },
@@ -456,6 +469,17 @@ export function App() {
   const pal = useMemo(() => toPal(colors, shares), [colors, shares])
   const shown = preview ?? pal
   useEffect(() => { for (const f of listeners.current) f(shown, !!preview) }, [shown, preview])
+  // The Picture may move to another animal for these colours, after this render read its knob: render once more if the
+  // words changed, so a screen reader hears the animal on screen and not the one before.
+  const knobSaid = useRef('')
+  useEffect(() => { knobSaid.current = stageEl.current?.getAttribute('aria-valuetext') ?? '' })
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      const k = insideRef.current ? null : stage.current?.source?.knob?.()
+      if (k && (k.spoken ?? k.text) !== knobSaid.current) setKnobTick((n) => n + 1)
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [pal])
 
   // Undo, redo or a reload brought back a palette from another moment of this scene: put the scene's knobs back.
   useEffect(() => {
@@ -489,7 +513,7 @@ export function App() {
     const k = keepLocked(p.colors, p.shares, palette)
     return { colors: k.list, shares: k.shares ?? p.shares }
   }, [palette])
-  const offers: Offer[] = useMemo(() => offer(pal).map((id) => ({ id, name: VAR[id].name, lesson: VAR[id].lesson, pal: withLocks(vary(pal, id, gamut)) })), [pal, gamut, withLocks])
+  const offers: Offer[] = useMemo(() => offer(pal).map((id) => ({ id, name: VAR[id].name, lesson: VAR[id].lesson, pal: withLocks(vary(pal, id, gamut, palette.locked)) })), [pal, gamut, withLocks, palette.locked])
   const reasons = useMemo(() => scorePalette(colors, 'any', { harmony }), [colors, harmony])
   const checks: Check[] = useMemo(() => CHECKS.map(({ id, label, short }) => {
     const r = reasons.find((x) => x.id === id)
@@ -497,13 +521,13 @@ export function App() {
     let fixOffer: Offer | undefined
     if (!ok) {
       for (const v of FIXES[id] ?? []) {
-        const p = withLocks(vary(pal, v, gamut))
+        const p = withLocks(vary(pal, v, gamut, palette.locked))
         const sw = p.colors.map((c) => makeSwatch(c, gamut))
         if (passes(id, scorePalette(sw, 'any', { harmony }).find((x) => x.id === id)?.verdict)) { fixOffer = { id: v, name: VAR[v].name, lesson: VAR[v].lesson, pal: p }; break }
       }
     }
     return { id, label: id === 'contrast' && r ? `Text ${r.text}` : label, ...(short ? { short } : {}), ok, tip: r ? checkTip(id, r, colors) : label, ...(fixOffer ? { fix: fixOffer } : {}) }
-  }), [reasons, pal, gamut, harmony, withLocks, colors])
+  }), [reasons, pal, gamut, harmony, withLocks, colors, palette.locked])
 
   // A check is something to see, not only read: tapping "Reads in grey" shows everything in grey, "Red–green safe" shows
   // it as a red–green colour-blind eye may see it. Tapping again goes back to normal vision.
@@ -526,23 +550,74 @@ export function App() {
     }
     say(why)
   }, [say, s.squint, s.vision, reasons, tipDone])
+  // ---- How many colours: − and + under the strip, "6 colours", and Fewer colours. The number stays on, like a kept
+  // variation, until its chip is turned off.
+  const lockedCount = palette.locked.filter(Boolean).length
+  // A run of − and + walks back through the same palettes, so + then − gives exactly what was there.
+  const ladder = useRef<{ at: string; steps: Map<number, Pal> }>({ at: '', steps: new Map() })
+  const setCount = useCallback((asked: number, line?: string) => {
+    const least = Math.max(MIN_COUNT, lockedCount), want = Math.min(MAX_COUNT, Math.max(least, asked))
+    const n = colors.length
+    if (want === n) {
+      if (asked > MAX_COUNT) say(`A palette holds ${MAX_COUNT} colours at most.`)
+      else if (asked < least) say(lockedCount > MIN_COUNT ? `${lockedCount} colours are locked, so ${lockedCount} is the fewest. Unlock one in its card first.` : `A palette needs at least ${MIN_COUNT} colours.`)
+      else say(`${n} colours, and the next scenes and rules give ${n} too.`)
+      if (asked < least || asked > MAX_COUNT) return
+    }
+    setPreview(null)
+    const src = stage.current?.source
+    // A scene's own palette is read again from the same scene: more of its real colours, or fewer.
+    if (palette.fromScene && !inside && src?.again && palette.scene?.source === src.id) {
+      live.current.count = want
+      stepName.current = `${want} colours`
+      src.again()
+      stepName.current = ''
+      const read = src.id === 'sky' || src.id === 'leaf'
+      if (want !== n) say(line ?? `${want} colours${read ? `, read again from this ${src.id === 'leaf' ? 'branch' : 'sky'}` : want > n ? ': a new step between two of its own' : ': of the two closest, one went'}. The next scenes give ${want} too, until you turn that off above the strip.`)
+      return
+    }
+    // Same colours, shares and locks as the last step left: still on the same run. Any edit or lock starts a new one.
+    const held = colors.filter((_, i) => palette.locked[i]).map((c) => c.hex).sort().join()
+    const key = (hexes: readonly string[], sh: readonly number[]) => `${hexes.join()}|${sh.map((v) => v.toFixed(3)).join()}|${held}`
+    if (ladder.current.at !== key(colors.map((c) => c.hex), shares)) ladder.current = { at: '', steps: new Map([[n, pal]]) }
+    const how = keepsApart(rule) ? 'apart' as const : 'between' as const
+    const next = ladder.current.steps.get(want) ?? toCount(pal, want, gamut, palette.locked, how)
+    ladder.current.steps.set(want, next)
+    ladder.current.at = key(next.colors.map((c) => makeSwatch(fitPrint ? fitPrint(c) : c, gamut).hex), next.shares)
+    dispatch({ type: 'set-palette', colors: next.colors, shares: next.shares, at: now(), text: `${want} colours`, keepLocked: true, close: true, counted: true, ...(fitPrint ? { fit: fitPrint } : {}) })
+    if (want === n) return
+    const fresh = want === n + 1 ? next.colors.find((c) => !pal.colors.includes(c)) : undefined
+    say(line ?? (want < n ? `${want} colours: ${n - want === 1 ? 'of the two closest, one went and the other took its room' : 'the closest ones became one'}.`
+      : fresh ? `${want} colours: ${nameOf(fresh)} is ${how === 'apart' ? 'as far from the others as it can be, for colour-blind eyes too' : 'a step between two of yours'}.` : `${want} colours: the new ones are ${how === 'apart' ? 'as far from the others as they can be' : 'steps between yours'}.`))
+  }, [colors, shares, pal, palette, lockedCount, inside, rule, gamut, fitPrint, say])
+
   const keep = useCallback((o: Offer) => {
+    if (o.id === 'fewer') { tipDone('vary'); setCount(o.pal.colors.length, o.lesson); return }
     // On a scene, a kept variation stays on as a chip, so the next drag keeps it (Picture and Look inside have no drag).
     const chip = !!palette.fromScene && !onPicture && !inside && o.id in VAR
-    dispatch({ type: 'set-palette', colors: o.pal.colors, shares: o.pal.shares, at: now(), text: o.name, keepLocked: true, close: true, ...(fitPrint ? { fit: fitPrint } : {}) })
+    dispatch({ type: 'set-palette', colors: o.pal.colors, shares: o.pal.shares, at: now(), text: o.name, keepLocked: true, close: true, counted: !!live.current.count, ...(fitPrint ? { fit: fitPrint } : {}) })
     setPreview(null)
     tipDone('vary')
     if (chip) { const id = o.id as VarId; setChips((c) => (c.includes(id) ? c : [...c, id].slice(-3))); say(`${o.lesson} ${o.name} stays on for the next drag.`) }
     else say(o.lesson)
-  }, [say, fitPrint, palette.fromScene, onPicture, inside, tipDone])
+  }, [say, fitPrint, palette.fromScene, onPicture, inside, tipDone, setCount])
 
   // ---- Space: a new scene from the source, or (on the Picture and inside) a new palette from the rule.
-  const generate = useCallback((r: RuleId = rule, path: Station[] | null = moodPath) => {
-    const made = makeByRule(r, newSeed(), gamut, Math.max(3, Math.min(8, colors.length)), path ?? undefined)
-    dispatch({ type: 'set-palette', colors: made.colors, shares: made.shares, at: now(), text: RULES.find((x) => x.id === r)?.name ?? 'New palette', keepLocked: true, close: true, scene: null, ...(fitPrint ? { fit: fitPrint } : {}) })
+  // `first`: the rule was just picked or typed. A colour idea then starts from the hue on screen ("complementary" shows
+  // the opposite of your own colour); New turns the wheel. A locked colour's hue always leads.
+  const setNo = useRef(0)
+  const generate = useCallback((r: RuleId = rule, path: Station[] | null = moodPath, first?: { hue?: number | null; line?: string | undefined }) => {
+    const info = RULES.find((x) => x.id === r)
+    // The primaries come in three sets (paint, light, ink), one after the other, paint first.
+    const sets = r === 'primary' || r === 'secondary'
+    setNo.current = first ? 0 : setNo.current + 1
+    const hue = first?.hue ?? (first && info?.group === 'idea' ? leadColour(colors)?.lch.h : undefined)
+    const n = live.current.count
+    const made = makeByRule(r, sets ? setNo.current : newSeed(), gamut, { count: n, now: Math.max(3, Math.min(8, colors.length)), locked: colors.filter((_, i) => palette.locked[i]), ...(path ? { path } : {}), ...(hue !== undefined ? { hue } : {}) })
+    dispatch({ type: 'set-palette', colors: made.colors, shares: made.shares, at: now(), text: info?.name ?? 'New palette', keepLocked: true, close: true, scene: null, counted: !!n, ...(fitPrint ? { fit: fitPrint } : {}) })
     setPreview(null)
-    say(made.text)
-  }, [rule, moodPath, gamut, colors.length, say, fitPrint])
+    say(first?.line ?? made.text)
+  }, [rule, moodPath, gamut, colors, palette.locked, say, fitPrint])
   // New swaps the whole picture: at most about twice a second, so mashing Space never flashes the screen (WCAG 2.3.1).
   const lastRenew = useRef(0)
   const renew = useCallback(() => {
@@ -584,18 +659,31 @@ export function App() {
   // ---- Your colour: a typed hex becomes a locked colour that Space, the scenes and the variations keep.
   const yourColour = useCallback((rgb: readonly [number, number, number], line?: string) => {
     const lch = rgbToOklch([rgb[0], rgb[1], rgb[2]])
-    const made = makeByRule(rule === 'mood' ? 'natural' : rule, newSeed(), gamut)
+    const mine = makeSwatch(lch, gamut)
+    const n = live.current.count
+    const made = makeByRule(rule === 'mood' ? 'natural' : rule, newSeed(), gamut, { count: n, locked: [mine] })
     const v = valueOf(lch)
     let at = 0
     made.colors.forEach((c, i) => { if (Math.abs(valueOf(c) - v) < Math.abs(valueOf(made.colors[at]!) - v)) at = i })
-    const mine = makeSwatch(lch, gamut)
     const sw = renamed(made.colors.map((c, i) => (i === at ? mine : makeSwatch(fitPrint ? fitPrint(c) : c, gamut))), made.colors.map((_, i) => (i === at ? mine : null)))
-    const next: Palette = { colors: sw, locked: sw.map((_, i) => i === at), recipe: palette.recipe, name: palette.name, shares: made.shares, ratio: null, scene: null }
+    const next: Palette = { colors: sw, locked: sw.map((_, i) => i === at), recipe: palette.recipe, name: palette.name, shares: made.shares, ratio: null, scene: null, counted: !!n }
     const hex = toHex([rgb[0], rgb[1], rgb[2]]).toUpperCase()
     dispatch({ type: 'load', palette: next, at: now(), text: `Your colour ${hex}` })
     go(PICTURE, true)
     say(line ?? `Your colour ${hex} is locked. Space builds new palettes around it, and the scenes keep it too.`)
   }, [rule, gamut, fitPrint, palette.recipe, palette.name, go, say])
+
+  const squintRef = useRef(s.squint)
+  useLayoutEffect(() => { squintRef.current = s.squint })
+  // ---- Look inside: 0.2's views over the scene. The scene sleeps meanwhile and wakes without replacing the palette.
+  const openInside = useCallback((v0: InsideId) => {
+    // Seeing in grey asks about values: Look inside opens on Values then.
+    const v = v0 === 'explore' && squintRef.current ? 'bench' : v0
+    setCard(null)
+    setWhisper(null)
+    setInside(v)
+    stage.current?.sleep(true)
+  }, [])
 
   // ---- "Say what you want": a colour code, a scene word, a rule or a variation.
   const ask = useRef<HTMLInputElement>(null)
@@ -621,31 +709,69 @@ export function App() {
     say(`Opened a shared palette: ${titleOf(f.doc.name)}${cutNote(f.cut)}. ⌘Z brings back yours.`)
     return true
   }, [go, status, say])
-  const onAsk = useCallback((raw: string): boolean => {
-    const w = raw.trim().toLowerCase()
-    if (!w) return false
-    const link = linkHash(raw)
-    if (link && openLink(link)) return true
-    const rgb = parseHex(w.startsWith('#') ? w : /^[0-9a-f]{3}([0-9a-f]{3})?$/.test(w) ? `#${w}` : '')
-    if (rgb) { yourColour(rgb); return true }
-    if (/^(now|right now|today|here|outside|my sky|where i am)$/.test(w)) { void runNow(); return true }
+  /** One word or a short line, without a number of colours in it. */
+  const findExact = useCallback((w: string): boolean => {
     const st = stage.current
     // A child's first words ("pink", "ocean", "rainbow") land on the nearest real thing, with a short line of their own.
     const cw = childWord(w)
     if (cw && landOn(cw)) return true
     // An animal's full name is an animal, even with a colour or a leaf in it ("blue poison frog", "leafhopper").
     if (st && animalFor(w) >= 0) { const line = st.sources[PICTURE]?.tune?.(w); if (line) { st.go(PICTURE, true); say(line); return true } }
+    const r = RULES.find((x) => x.group === 'rule' && (w === x.name.toLowerCase() || w === x.id || (x.id === 'mood' && /\bmood\b/.test(w))))
+    if (r) { setRule(r.id); go(PICTURE, true); generate(r.id, undefined, {}); return true }
+    // A job or a colour idea, anywhere in the line ("music festival branding"). It comes before the scenes: a "summer
+    // festival" is a festival. A job is shown at work, in In use.
+    const idea = ideaFor(w)
+    if (idea && 'room' in idea) { openInside('room'); say(idea.line); return true }
+    if (idea) {
+      setRule(idea.rule)
+      go(PICTURE, true)
+      if (idea.job) openInside('previews')
+      generate(idea.rule, undefined, { hue: hueIn(w), line: idea.line })
+      return true
+    }
     if (st) for (let i = 0; i < st.sources.length; i++) {
       const line = st.sources[i]!.tune?.(w)
       if (line) { st.go(i, true); say(line); return true }
     }
-    const r = RULES.find((x) => w === x.name.toLowerCase() || w === x.id || (x.id === 'mood' && /\bmood\b/.test(w)))
-    if (r) { setRule(r.id); go(PICTURE, true); generate(r.id); return true }
     const v = (Object.keys(VAR) as VarId[]).find((k) => w === VAR[k].name.toLowerCase() || w === k || (k === 'contrast' && /contrast/.test(w))) ?? SYNONYMS.find(([re]) => re.test(w))?.[1]
-    if (v) { keep({ id: v, name: VAR[v].name, lesson: VAR[v].lesson, pal: withLocks(vary(pal, v, gamut)) }); return true }
-    say('Try a picture under the search box, or a time of day (sunset, night), a season (autumn), a light (candle), a colour (pink, blue) or a code like #E4572E.')
+    if (v) {
+      const n = live.current.count
+      const from = n && n !== colors.length ? toCount(pal, n, gamut, palette.locked, keepsApart(rule) ? 'apart' : 'between') : pal
+      keep({ id: v, name: VAR[v].name, lesson: VAR[v].lesson, pal: withLocks(vary(from, v, gamut, palette.locked)) })
+      return true
+    }
     return false
-  }, [yourColour, say, go, generate, keep, pal, gamut, withLocks, runNow, landOn, openLink])
+  }, [say, go, generate, keep, pal, colors.length, palette.locked, rule, gamut, withLocks, landOn, openInside])
+  /** The words as typed, then without what people put around them: "autumn palette", "warm colours". */
+  const find = useCallback((w: string): boolean => {
+    if (findExact(w)) return true
+    const plain = plainWord(w)
+    return !!plain && plain !== w && findExact(plain)
+  }, [findExact])
+  const onAsk = useCallback((raw: string): boolean => {
+    const w = raw.trim().toLowerCase().replace(/[!?.]+$/, '')
+    if (!w) return false
+    const link = linkHash(raw)
+    if (link && openLink(link)) return true
+    const rgb = parseHex(w.startsWith('#') ? w : /^[0-9a-f]{3}([0-9a-f]{3})?$/.test(w) ? `#${w}` : '')
+    if (rgb) { yourColour(rgb); return true }
+    if (/^(now|right now|today|here|outside|my sky|where i am)$/.test(w)) { void runNow(); return true }
+    // "6 colours for a diagram": the number first, then the word. The number alone changes the palette on screen.
+    const some = countIn(w)
+    if (some) {
+      if (!some.rest) { setCount(some.asked); return true }
+      const before = live.current.count
+      live.current.count = Math.max(some.count, lockedCount)
+      if (find(some.rest)) return true
+      live.current.count = before
+      setCount(some.asked, `${some.count} colours. “${some.rest}” is a word I don’t know yet, so your palette only changed its number.`)
+      return true
+    }
+    if (find(w)) return true
+    say('Try a picture or a word under the search box, a time of day (night), a season (autumn), a light (candle), a job (festival), an idea (triad), a colour (pink) or a code like #E4572E.')
+    return false
+  }, [yourColour, say, runNow, openLink, find, setCount, lockedCount])
   const asked = useCallback((raw: string) => { const ok = onAsk(raw); if (ok) tipDone('type'); return ok }, [onAsk, tipDone])
 
   // ---- Make opens on the format for where it was opened from (the gradient bar: the CSS gradient).
@@ -771,30 +897,21 @@ export function App() {
       try {
         localStorage.setItem(SAVE_KEY, JSON.stringify({
           doc: toDoc(colors, { name: titleOf(palette.name), gamut, recipe: palette.recipe, locked: palette.locked, ...(palette.shares ? { shares: palette.shares } : {}) }),
-          mode, scene: palette.scene ?? null, fromScene: !!palette.fromScene, source: SOURCE_IDS[sourceIndex], rule, path: moodPath, seen, version: 3,
+          mode, scene: palette.scene ?? null, fromScene: !!palette.fromScene, counted: !!palette.counted, source: SOURCE_IDS[sourceIndex], rule, path: moodPath, seen, version: 3,
         }))
       } catch { /* storage full or blocked */ }
     }, 300)
     return () => clearTimeout(t)
   }, [colors, palette, gamut, mode, sourceIndex, rule, moodPath, seen])
 
-  const squintRef = useRef(s.squint)
-  useLayoutEffect(() => { squintRef.current = s.squint })
-  // ---- Look inside: 0.2's views over the scene. The scene sleeps meanwhile and wakes without replacing the palette.
-  const openInside = useCallback((v0: InsideId) => {
-    // Seeing in grey asks about values: Look inside opens on Values then.
-    const v = v0 === 'explore' && squintRef.current ? 'bench' : v0
-    setCard(null)
-    setWhisper(null)
-    setInside(v)
-    stage.current?.sleep(true)
-  }, [])
-  const closeInside = useCallback(() => {
+  /** `focus`: where the keyboard goes next, instead of the colour that was selected. */
+  const closeInside = useCallback((focus?: 'ask') => {
     setInside(null)
     setModeInfo(null)
     wakeScene()
     // Back on the scene: focus returns to the colour that was selected.
-    focusSoon('.f-seg[aria-current="true"], .f-seg')
+    if (focus === 'ask') requestAnimationFrame(() => { if (ask.current?.offsetParent) ask.current.focus(); else setAskOpen(true) })
+    else focusSoon('.f-seg[aria-current="true"], .f-seg')
   }, [wakeScene])
 
   // Layout: the dock's top edge, so views inside keep their controls clear of it.
@@ -943,6 +1060,8 @@ export function App() {
       // Inside, 1 to 6 pick a view, in the order of the bar (also while the bar's own tab has focus, as it does when
       // Look inside opens).
       if (/^[1-6]$/.test(e.key) && (!onButton || t?.closest('.f-inside-bar'))) { const v = INSIDE_IDS[Number(e.key) - 1]; if (v) { setInside(v); return } }
+      // The word field is on the scene's bar: / goes back there to type the next word.
+      if (e.key === '/') { e.preventDefault(); closeInside('ask'); return }
       // Inside: 0.2's keys for the selected colour, then the view's own keys.
       const sel = colors[selected]
       const arrow = e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight'
@@ -1039,7 +1158,7 @@ export function App() {
     : tip === 'vary' ? { text: coarse ? 'Hold to try · tap to keep' : 'Hover to try · click to keep', at: '.f-vars', side: 'above' }
     : tip === 'grey' ? { text: `${tap} to see it in grey`, at: '[data-check="value-steps"]', side: 'above' }
     : tip === 'sources' ? { text: 'More pictures: Leaf · Glow', at: '.f-sources, .f-source-pick', side: 'below' }
-    : tip === 'type' ? { text: 'Or type: pink, zebra, candle', at: '.f-ask, .f-ask-door, .f-more', side: 'below' }
+    : tip === 'type' ? { text: 'Or type: pink, festival, zebra', at: '.f-ask, .f-ask-door, .f-more', side: 'below' }
     : tip === 'card' ? { text: `${tap} a colour for its card`, at: `.f-seg[data-i="${widest}"]`, side: 'above' }
     : tip === 'seam' ? { text: 'Drag a line to give a colour more room', at: '.f-seam', side: 'above' }
     : tip === 'picture' ? { text: 'Grow it as animal patterns: Skin', at: '.f-sources [role="tab"]:nth-child(4), .f-source-pick', side: 'below' }
@@ -1123,8 +1242,8 @@ export function App() {
           <button type="button" className="f-ask-door" aria-label="Say what you want, or type a colour code" onClick={() => setAskOpen(true)}>
             <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="m12.3 12.3 4.2 4.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
           </button>
-          <input ref={ask} className="f-ask" type="search" onFocus={() => setAskFocus(true)} onBlur={(e) => { if (!inWords(e.relatedTarget)) setAskFocus(false) }} placeholder={narrow ? 'dusk, candle…' : 'dusk, candle, #E4572E…'} aria-label="Say what you want: a time of day, a season, a light, a rule or a colour code"
-            data-tip={`Say what you want: dusk, autumn ginkgo, candle, chord, warmer, or a hex code.${coarse ? '' : ' Press / to type.'}`}
+          <input ref={ask} className="f-ask" type="search" onFocus={() => setAskFocus(true)} onBlur={(e) => { if (!inWords(e.relatedTarget)) setAskFocus(false) }} placeholder={narrow ? 'dusk, festival…' : 'dusk, festival, #E4572E…'} aria-label="Say what you want: a time of day, a season, a light, a job, a colour idea, a number of colours or a colour code"
+            data-tip={`Say what you want: dusk, candle, festival, diagram, triad, 6 colours, warmer, or a hex code.${coarse ? '' : ' Press / to type.'}`}
             onKeyDown={(e) => { if (e.key === 'Enter') { if (asked(e.currentTarget.value)) { e.currentTarget.value = ''; e.currentTarget.blur() } } else if (e.key === 'Escape') e.currentTarget.blur(); else if (e.key === 'ArrowDown') { e.preventDefault(); wordsEl.current?.querySelector('button')?.focus() } }} />
           {s.past.length ? (
             <button type="button" className="icon f-undo" aria-label="Undo" data-tip="Undo" data-key={coarse ? undefined : '⌘Z'} onClick={() => undo()}>
@@ -1133,7 +1252,7 @@ export function App() {
           ) : null}
         </nav>
       ) : (
-        <InsideBar view={inside} onView={(v) => setInside(v)} onDone={closeInside} />
+        <InsideBar view={inside} onView={(v) => setInside(v)} onDone={() => closeInside()} />
       )}
 
       {nowCard && !inside ? (
@@ -1154,7 +1273,7 @@ export function App() {
       {tipSpec && tip ? <Tip key={tip} spec={tipSpec} onClose={() => tipDone(tip)} /> : null}
 
       {askOpen ? (
-        <input ref={askPhone} className="f-ask-phone glass" type="search" placeholder="dusk, autumn, candle, #E4572E…" aria-label="Say what you want: a time of day, a season, a light, a rule or a colour code" autoFocus
+        <input ref={askPhone} className="f-ask-phone glass" type="search" placeholder="dusk, festival, triad, #E4572E…" aria-label="Say what you want: a time of day, a season, a light, a job, a colour idea, a number of colours or a colour code" autoFocus
           onBlur={(e) => { if (!inWords(e.relatedTarget)) setAskOpen(false) }}
           onKeyDown={(e) => { if (e.key === 'Enter') { if (asked(e.currentTarget.value)) setAskOpen(false) } else if (e.key === 'Escape') setAskOpen(false); else if (e.key === 'ArrowDown') { e.preventDefault(); wordsEl.current?.querySelector('button')?.focus() } }} />
       ) : null}
@@ -1163,7 +1282,8 @@ export function App() {
         // From the keyboard: ↓ in the field, then the arrow keys; Escape goes back to the field.
         <div ref={wordsEl} className={askOpen ? 'f-words phone glass' : 'f-words glass'} role="group" aria-label="Or pick a picture"
           onBlur={(e) => { if (!inWords(e.relatedTarget) && e.relatedTarget !== ask.current && e.relatedTarget !== askPhone.current) { setAskFocus(false); setAskOpen(false) } }}
-          onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); (askOpen ? askPhone : ask).current?.focus() } else arrowTo(e, () => {}) }}>
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); (askOpen ? askPhone : ask).current?.focus() } }}>
+          <div className="f-words-row" onKeyDown={(e) => arrowTo(e, () => {})}>
           {onPicture ? SKIN_WORDS.map((a) => (
             <button key={a.id} type="button" aria-label={a.name} data-tip={a.name} onPointerDown={(e) => e.preventDefault()}
               onClick={(e) => { asked(a.name); e.currentTarget.blur(); ask.current?.blur(); setAskFocus(false); setAskOpen(false) }}>
@@ -1177,6 +1297,14 @@ export function App() {
               <span>{p.label}</span>
             </button>
           ))}
+          </div>
+          {/* A job or a colour idea to start from. Any other word can be typed. */}
+          <div className="f-words-row text" role="group" aria-label="Or start from a job or a colour idea" onKeyDown={(e) => arrowTo(e, () => {})}>
+            {QUICK_WORDS.map((w) => (
+              <button key={w} type="button" onPointerDown={(e) => e.preventDefault()}
+                onClick={(e) => { asked(w); e.currentTarget.blur(); ask.current?.blur(); setAskFocus(false); setAskOpen(false) }}>{w}</button>
+            ))}
+          </div>
         </div>
       ) : null}
 
@@ -1216,8 +1344,8 @@ export function App() {
         <div className="f-rules glass pill">
           <label>
             <span className="visually-hidden">Rule for Space</span>
-            <select value={rule} onChange={(e) => { const r = e.target.value as RuleId; setRule(r); generate(r) }} data-tip={`${RULES.find((x) => x.id === rule)?.tip ?? ''} Space makes another.`}>
-              {RULES.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            <select value={rule} onChange={(e) => { const r = e.target.value as RuleId; setRule(r); generate(r, undefined, {}) }} data-tip={`${RULES.find((x) => x.id === rule)?.tip ?? ''} Space makes another.`}>
+              {RULE_GROUPS.map((g) => <optgroup key={g.id} label={g.name}>{RULES.filter((r) => r.group === g.id).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>)}
             </select>
           </label>
         </div>
@@ -1259,8 +1387,9 @@ export function App() {
         <Dock colors={shownColors} shares={shownShares} locked={preview ? [] : palette.locked} previewing={previewOffer?.id ?? null} open={card?.i ?? -1} selected={selected} look={look} gamut={gamut}
           gradient={gradLine} gradientTip={gradTip} gradientLabel={natural && natural.length > 1 && source ? GRAD_LABEL[source.id] ?? 'The scene’s gradient' : 'Light to dark'}
           offers={offers} showVariations={!inside} quietVariations={quietVariations} checks={checks} calmChecks={calmChecks} whisper={card === null ? whisper?.text ?? null : null}
-          chips={inside ? [] : chips.map((id) => ({ id, name: VAR[id].name }))}
-          onChipOff={(id) => { setChips((c) => c.filter((x) => x !== id)); const v = VAR[id as VarId]; if (v) say(`${v.name} is off. The next drag gives the scene’s own colours.`) }}
+          chips={inside ? [] : [...chips.map((id) => ({ id, name: VAR[id].name })), ...(count ? [{ id: 'count', name: `${count} colours`, tip: 'Turn this off: the next scene or rule chooses its own number of colours' }] : [])]}
+          count={colors.length} fewest={Math.max(MIN_COUNT, lockedCount)} most={MAX_COUNT} onCount={(n) => setCount(n)}
+          onChipOff={(id) => { if (id === 'count') { dispatch({ type: 'free-count' }); say('The number is free again. The next scene or rule chooses its own.'); return } setChips((c) => c.filter((x) => x !== id)); const v = VAR[id as VarId]; if (v) say(`${v.name} is off. The next drag gives the scene’s own colours.`) }}
           natural={!!palette.fromScene} onWhisperHold={(h) => setWhisperHeld(h ? whisper?.text ?? null : null)} onWhy={() => setWhisper((w) => (w ? { ...w, at: now(), why: true } : w))}
           showing={{ 'value-steps': s.squint, 'red-green': s.vision !== 'normal' }}
           onPreview={setPreview} onKeep={keep} onOpen={openCard} onExplain={explain} onGradient={() => openMake('grad-css')}

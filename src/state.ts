@@ -29,6 +29,9 @@ export interface Palette {
    *  opened or made by a rule since. Switching scene replaces such a palette; any other palette stays. Locks and the
    *  press fit do not change it (they are not edits). */
   readonly fromScene?: boolean
+  /** The person chose how many colours (− and + under the strip, or "6 colours"): the next scenes and rules give as
+   *  many. It is part of the palette, so Undo and a reload bring it back too. */
+  readonly counted?: boolean
 }
 
 /** Where a palette came from: a source's id and its knobs (the sun's height, the season, the temperature). */
@@ -101,6 +104,8 @@ export type Action =
     keepLocked?: boolean
     /** The scene that made the colours, stored with them. */
     scene?: SceneRef | null
+    /** The person chose this number of colours (left out: as before). */
+    counted?: boolean
     /** The end of a drag: the next change starts a new undo step even if it comes quickly. */
     close?: boolean
     /** Not a hand edit (fitting colours to the press): the palette stays a scene's own if it was one. */
@@ -110,6 +115,8 @@ export type Action =
   }
   | { type: 'keep'; lch: Oklch; at: number; text: string; fit?: Fit }
   | { type: 'remove'; index: number; at: number }
+  /** Let scenes and rules choose the number of colours again. The colours stay. */
+  | { type: 'free-count' }
   /** Forget the undo history (the first visit's opening scene is where history starts). */
   | { type: 'clear-history' }
 
@@ -210,7 +217,7 @@ export function clampToWall(lch: Oklch, wall: Pick<Wall, 'cMax'>): { lch: Oklch;
 }
 
 /** Actions that never count as editing the colours: the scene's hand-over, history, the gamut and the press mode. */
-const NOT_EDITS = new Set<Action['type']>(['set-palette', 'step-scene', 'undo', 'redo', 'gamut', 'mode', 'lock', 'select', 'rename', 'vision', 'squint', 'view', 'clear-history', 'begin', 'cancel'])
+const NOT_EDITS = new Set<Action['type']>(['set-palette', 'step-scene', 'undo', 'redo', 'gamut', 'mode', 'lock', 'select', 'rename', 'vision', 'squint', 'view', 'free-count', 'clear-history', 'begin', 'cancel'])
 
 export function reducer(s: StudioState, a: Action): StudioState {
   const t = reduce(s, a)
@@ -326,6 +333,8 @@ function reduce(s: StudioState, a: Action): StudioState {
       if (sameShares(palette, s.palette) && palette.ratio === (s.palette.ratio ?? null)) return { ...s, group }
       return { ...s, ...remember(s), group, palette, log: logged(s, a.text, a.at) }
     }
+    case 'free-count':
+      return s.palette.counted ? { ...s, palette: { ...s.palette, counted: false } } : s
     case 'clear-history':
       return { ...s, past: [], future: [], log: [], held: null, group: null }
     case 'set-palette': {
@@ -341,6 +350,7 @@ function reduce(s: StudioState, a: Action): StudioState {
         colors, locked: kept.fixed.map((f) => !!f), recipe: countTo(s.palette.recipe, colors.length), name: s.palette.name, changes: s.palette.changes ?? 0,
         scene: a.scene === undefined ? s.palette.scene ?? null : a.scene,
         fromScene: a.scene ? true : a.edit === false ? !!s.palette.fromScene : false,
+        counted: a.counted ?? !!s.palette.counted,
         // No shares given: the user's shares stay when the count does (a preset is re-applied to the new colours).
         ...(sh ? { shares: normalShares(sh), ratio: null } : carryShares(colors, s.palette)),
       }
@@ -350,7 +360,7 @@ function reduce(s: StudioState, a: Action): StudioState {
       // The same palette again (a second tap on the same spot): no new undo step, but the scene still follows.
       // A closed group stays closed: a late echo of the same colours must not reopen it and swallow the next drag.
       const sceneMoved = !!a.step && JSON.stringify(palette.scene ?? null) !== JSON.stringify(s.palette.scene ?? null)
-      if (sameColors(palette, s.palette) && sameShares(palette, s.palette) && !sceneMoved) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene } }
+      if (sameColors(palette, s.palette) && sameShares(palette, s.palette) && !sceneMoved) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene, counted: palette.counted } }
       return { ...s, ...remember(s), group, palette: { ...palette, changes: changed(s.palette) }, selected, log: logged(s, a.text, a.at) }
     }
     case 'step-scene': {

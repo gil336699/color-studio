@@ -314,6 +314,8 @@ export class LeafSource implements Source {
     this.recolour(false, false)
   }
 
+  again() { this.recolour(true) }
+
   private recolour(commit: boolean, emit = true) {
     if (!this.active) return
     const labs = this.leaves.map((L) => labOfR(leafReflectance(this.pigments(L))))
@@ -336,7 +338,9 @@ export class LeafSource implements Source {
     const samples = this.leaves.map((L, i) => ({ lab: labs[i]!, w: L.r * L.r }))
     // Leaves that come out almost alike (a summer tree) are one colour, not two near-copies.
     const main: { lab: readonly [number, number, number]; share: number }[] = []
-    for (const m of mainColours(samples, 4)) {
+    // The bark and the paper are two more, so the leaves give two fewer than the number asked for.
+    const asked = this.frame.count
+    for (const m of mainColours(samples, asked ? Math.max(1, asked - 2) : 4)) {
       const near = main.find((x) => Math.hypot(x.lab[0] - m.lab[0], x.lab[1] - m.lab[1], x.lab[2] - m.lab[2]) < 0.03)
       if (near) near.share += m.share; else main.push({ lab: m.lab, share: m.share })
     }

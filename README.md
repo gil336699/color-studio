@@ -32,10 +32,10 @@ Every push to `main` is built and published to GitHub Pages by `.github/workflow
   - **Leaf**: drag across the branch to turn the season. Three pigments make the colours.
   - **Glow**: drag up to heat it, from coals to a candle, a lamp filament and a star. Planck's law, and a candle's blue base.
   - **Skin**: your palette grown as a living animal pattern, each colour at its share. Twenty animals, from the sea bunny's tiny dots through a jewel bug, a clown crab, the zebra, a mandarinfish, a turtle's shell, a leaf beetle, a mackerel and a honeycomb moray to the giraffe's patches. Drag along the animals to change the pattern and its shares together. **⚄ Invent** throws a new animal; its genes (pattern, size, plates, colours, shift, speckles) sit under its name, and tapping one changes it and keeps the rest where it can; scroll or pinch to shrink the marks until they mix in your eye, turn white, then turn one colour, as in a feather. Here Space grows a palette from the rule you pick.
-- **Top left:** the four sources by name, **New** (another scene of the same kind), a field for words (dusk, autumn, warm, candle), rule names or a hex code, and Undo when there is history.
+- **Top left:** the four sources by name, **New** (another scene of the same kind), a field for words (dusk, candle, warm), jobs (festival, diagram), colour ideas (triad, hue), “6 colours” or a hex code, and Undo when there is history.
 - **Top right:** **Look inside**, **Your picture**, **?** for help and **Make** for export, the only tinted button.
 - **Your picture:** a card over the scene that shows a drawing or photo in the palette's colours, live: drag the sun and the picture changes with it. It starts on Hokusai's Great Wave, so there is something to play with first. Open, drop or paste a file of your own; it stays on your device.
-- **Bottom:** one glass panel: six variations, the palette strip (each colour as wide as its share; drag the seams; click a colour for its card), the gradient (click it to export) and three checks you can tap. The whisper above it says what just happened, and why.
+- **Bottom:** one glass panel: six variations, the palette strip (each colour as wide as its share; drag the seams; click a colour for its card), the gradient (click it to export), **− 6 colours +** and three checks you can tap. The whisper above it says what just happened, and why.
 - **A colour's card:** its value, chroma and hue, its share, its contrast as text on white and on black, nine steps of the same colour from light to dark, its hex, Copy, Lock, Look inside and Remove.
 - **Look inside:** the deeper views, with Done to come back: **Solid** (the colour solid as Voronoi cells, in seven models, with knives that move through it), **Garden** (palettes that grow, mutate and split), **Room** (one colour all around you), **Grow** (living patterns), **In use** (gradient, painting, interface, chart, contrast grid, print) and **Values** (each colour's value series).
 
@@ -49,9 +49,10 @@ The first visit starts without reading: a ghost fingertip shows the first drag, 
 
 1. **Find a scene.** Drag the sun, the season or the heat until the palette feels right, or type a word: dusk, autumn, candle. Plain colour words work too (pink, ocean, rainbow), and picture buttons under the field (Sunset, Blue sky, Night, Autumn leaf, Candle, Star) need no typing at all.
 2. **Hold to learn.** Hold still on the sky, a leaf or the flame to see why it has that colour.
-3. **Vary it.** Hover a variation to preview it; click to keep it. On a scene, a kept variation stays on as a chip, so the next drag keeps it too. Lock a colour you love in its card, and new scenes, variations and Garden's flowers keep it.
-4. **Set the shares.** Drag the seams between colours in the strip.
-5. **Check it.** Tap Reads in grey or Red–green safe to see the whole screen that way; a weak check has a fix you can preview.
+3. **Choose how many.** Press + or − under the strip. On a scene, the colours are read again from the same sky or leaf; anywhere else the others stay as they are and one is added or taken. A new colour is a step between two of yours, or, for charts and diagrams, one far from all of them. The number stays on for the next scenes and rules (its chip above the strip turns that off), and locked colours are never the ones that go.
+4. **Vary it.** Hover a variation to preview it; click to keep it. On a scene, a kept variation stays on as a chip, so the next drag keeps it too. Lock a colour you love in its card, and new scenes, variations and Garden's flowers keep it.
+5. **Set the shares.** Drag the seams between colours in the strip.
+6. **Check it.** Tap Reads in grey or Red–green safe to see the whole screen that way; a weak check has a fix you can preview.
 6. **Use your own colour.** Type a hex code and Skin builds palettes around it.
 7. **Look inside** for the colour solid, Garden, Room, Grow, the palette in use and each colour's values.
 8. **Try it on a drawing.** Your picture shows your own art in the palette's colours; press and hold to see it as it was. **Take its colours** goes the other way: a palette from the picture, each colour at the room it takes.
@@ -164,11 +165,12 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | The scene | Full window | Drag to change it: the sun, the season, the heat; on Skin, draw a line that the coat heals back into its pattern, and scroll or pinch to change Size |
 | Sky, Leaf, Glow, Skin | Top left (a menu on phones) | The four sources |
 | New | Top left | Another scene of the same kind: another sky, tree or light; on Skin, a new palette from the rule |
-| Word field | Top left (a search button on tablets and phones, and in ⋯ on phones) | Words (dusk, autumn, warm, pastel, candle), plain colour and nature words (pink, ocean, rainbow, fire), rule names, variation names or a hex code; while it has focus, six picture buttons sit under it |
+| Word field | Top left (a search button on tablets and phones, and in ⋯ on phones) | Words (dusk, autumn, warm, pastel, candle), plain colour and nature words (pink, ocean, rainbow, fire), jobs, colour ideas, a number of colours, rule names, variation names or a hex code; while it has focus, six picture buttons and six words sit under it. See the next table |
+| − 6 colours + | Under the strip, right | One colour fewer or one more, from 2 to 12. At an end the button says why |
 | Undo | Top left | Appears when there is history; the whisper names what it undid |
 | Look inside, ? and Make | Top right (Look inside and ? in ⋯ on phones) | The deeper views; Help; export, links, Save picture and Open |
 | Your picture | Top right (in ⋯ on phones) | A drawing or photo in the palette's colours. Use mine opens a file (or drop or paste one; Escape closes the card), Keep light and dark changes only hue and vividness, Take its colours makes a palette from it, the arrow saves a PNG, press and hold shows it as it was |
-| Rule | Skin, top | The rule Space and New use |
+| Rule | Skin, top | The rule Space and New use: nine rules, seven jobs and nine colour ideas |
 | Animals | Skin, top | Twenty animal coats from most ground to least; drag or tap (arrow keys step). On a phone, swipe the row |
 | Genes and ⚄ Invent | Skin, under the animals | The animal's six genes; tap one to change it, and Undo takes back one gene at a time. ⚄ Invent throws a new animal |
 | Variations | Above the strip | Hover (press and hold on touch) to preview, click to keep; on a scene a kept one stays on as a chip (× turns it off) |
@@ -176,6 +178,17 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | Checks and fixes | Below the strip | Tap Reads in grey or Red–green safe to see the screen that way; Text contrast says what to change; hover a fix to preview it |
 | Card | Above the dock | Value steps, hex, contrast as text on white and black, Copy, Lock, Look inside, Remove |
 | Solid, Garden, Room, Grow, In use, Values, Done | Look inside | The deeper views, and the way back |
+
+### Words you can type
+
+| Kind | Words | What happens |
+| --- | --- | --- |
+| Jobs | festival, party; poster, flyer; app, website, brand, logo; diagram, protein, cell, medical; chart, graph; heat map; before and after; colour blind; wedding; children | A palette for that job, shown in In use. Space makes another |
+| Colour ideas | complementary, split complementary, triad, square, analogous, monochrome; hue, value, chroma; primary, secondary | A palette that shows the idea, on Skin, starting from the hue on screen. Hue and Chroma change only that one thing, so both turn into a single grey. Primary goes through the sets of paint, light and ink |
+| Eyes | afterimage, illusion | The experiments in Room |
+| Together | 6 colours; 7 colours for a protein diagram; blue app; sunset in 5 colours; autumn palette | The number, the hue and the word, in one line |
+
+A locked colour leads: the wheel ideas and Harmony are built on its hue, and it becomes the main colour of an app or brand set. Words match as whole words, so "campus" is not a camp fire.
 
 ## Keyboard shortcuts
 
@@ -185,7 +198,7 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | Tab to the scene, then ↑ ↓ | Turn the sun, the season or the temperature (Shift or Page Up/Down for big steps); Enter shows why |
 | + − 0 (Skin, scene selected) | Shrink the marks, grow them back, full size |
 | Space | A new scene; on Skin and in Look inside, a new palette from the rule |
-| / | Type a word, a rule or a hex code |
+| / | Type a word, a job, a colour idea, “6 colours”, a rule or a hex code; in Look inside it goes back to the scene first |
 | L | Lock or unlock the open colour |
 | Delete | Remove the open colour |
 | ⌘Z, ⇧⌘Z | Undo, redo |
@@ -224,7 +237,7 @@ In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → 
 | --- | --- |
 | Building a print model the first time CMYK mode needs it | about 180 ms (Apple silicon), on the main thread |
 | Separating one colour into inks | about 2–5 ms (two starts per black level, so dark colours get black ink) |
-| App size | 252 kB gzip for the first screen, plus 24 kB for Skin's plates, 134 kB for three.js and 8–30 kB for each view, loaded when first shown |
+| App size | 260 kB gzip for the first screen, plus 24 kB for Skin's plates, 134 kB for three.js and 8–30 kB for each view, loaded when first shown |
 | Print data | 3 Fogra files, 240 kB together, each loaded the first time it is picked |
 
 - CMYK is not a printer profile. Your own `.icc` profiles, GRACoL and Japan Color are planned.
@@ -238,9 +251,9 @@ In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → 
 - The sun stops at 6° below the horizon (the end of civil twilight). The sky has no clouds, and refraction only flattens the low sun's disc (the sky itself is not bent); a real low sun is also redder along its lower edge, whose light crosses more air, but the drawn disc keeps one colour from top to bottom; leaves use simple pigment bands placed at their living-leaf positions, not measured spectra; daylight is a 6500 K blackbody, not the CIE D65 table.
 - Procreate swatches are written to the format other tools use; they have not been tried on a real iPad yet.
 - On a wide-gamut (Display P3) screen the sky and the glow are drawn in P3, but their palettes are taken in sRGB, so the most saturated sunset and flame colours in the strip can be a little duller than on screen.
-- A reload keeps your palette, but it turns off the kept-variation chips and Reads in grey.
-- The word field knows scenes, colours, rules and variations. It does not know most job words (festival, diagram) or colour-theory words (complementary, triad) yet.
-- The accent set does not yet keep a typed brand colour as its main colour; it is kept, locked, among the others.
+- A reload keeps your palette and its number of colours, but it turns off the kept-variation chips and Reads in grey.
+- The word field matches words, it does not understand sentences: a line with two jobs in it uses the first in its list (an event, then a chart or a diagram, then a poster, then an app). Jobs are starting points made from colour rules, not from studies of festivals or weddings.
+- With many colours, a scene runs out of its own: the rest are steps between them, so the number is always the one you asked for.
 - The card's value steps (92 to 12) and the Values view's series (95 down) are two ladders that do not line up yet.
 - Tested in Chrome on macOS, with phone and tablet sizes emulated. Safari, Firefox, real touch devices and VoiceOver are not yet checked.
 
@@ -259,7 +272,7 @@ src/
   App.tsx              the frame: sources, palette, variations, checks, card, Look inside, keyboard, files, autosave
   state.ts             the palette, recipe, shares, locks, scene and undo history as a pure reducer
   engine.ts            the one door to the shared engine
-  frame/               source stage (hold, swipe), main colours of a scene, variations, rules, the Natural generator
+  frame/               source stage (hold, swipe), main colours of a scene, variations, one colour more or fewer, rules (with jobs and colour ideas), the Natural generator
   sources/             Sky (WebGL), Leaf, Glow (WebGL), Skin, and the small spectrum charts in hold bubbles
   nature/              spectral colour (CIE observer, Planck, daylight, tone map), the sky model and the flock
   components/          dock (whisper, variations, strip, checks), colour card, Look inside bar, Mood pad, Make, help

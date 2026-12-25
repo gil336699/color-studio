@@ -49,8 +49,14 @@ export function Dock(props: {
   /** The palette came straight from a scene: nature made it, so a weak check is a neutral note, not a warning. */
   natural?: boolean
   /** Kept variations that stay on across drags of the scene, each with ✕. */
-  chips?: readonly { id: string; name: string }[]
+  chips?: readonly { id: string; name: string; tip?: string }[]
   onChipOff?: (id: string) => void
+  /** How many colours the palette has (a hovered variation may show another number). */
+  count: number
+  /** The fewest and the most colours − and + can reach (the locked ones always stay). */
+  fewest: number
+  most: number
+  onCount: (n: number) => void
   /** The gradient row's label ("The sky's gradient"). */
   gradientLabel?: string
   /** The pointer is over the whisper, or Why? opened it: hold it on screen. */
@@ -79,6 +85,8 @@ export function Dock(props: {
   const pct = roundShares(shares)
   const before = (i: number, v: readonly number[]) => v.slice(0, i).reduce((a, b) => a + b, 0)
   const previewing = props.previewing !== null
+  const n = props.count
+  const atLeast = n <= props.fewest, atMost = n >= props.most
 
   // A seam moves area between its two neighbours only, as in 0.2's palette row.
   const dragSeam = (i: number, e: React.PointerEvent<HTMLElement>) => {
@@ -173,12 +181,12 @@ export function Dock(props: {
         {props.chips && props.chips.length ? (
           <div className="f-chips" role="group" aria-label="Kept variations: they stay on when you drag the scene">
             {props.chips.map((c) => (
-              <span key={c.id} className="f-chip">{c.name}<button type="button" aria-label={`Turn off ${c.name}`} data-tip={`Turn off ${c.name}: the next drag gives the scene's own colours`} onClick={() => props.onChipOff?.(c.id)}>×</button></span>
+              <span key={c.id} className="f-chip">{c.name}<button type="button" aria-label={`Turn off ${c.name}`} data-tip={c.tip ?? `Turn off ${c.name}: the next drag gives the scene's own colours`} onClick={() => props.onChipOff?.(c.id)}>×</button></span>
             ))}
           </div>
         ) : null}
 
-        <div className={previewing ? 'f-strip f-previewing' : 'f-strip'} ref={row} role="group"
+        <div className={previewing ? 'f-strip f-previewing' : 'f-strip'} ref={row} role="group" style={{ '--n': colors.length } as React.CSSProperties}
           aria-label={previewing ? `Previewing ${props.offers.find((o) => o.id === props.previewing)?.name ?? 'a variation'}. Click it to keep.` : 'Your palette. Each colour is as wide as its share of the picture.'}>
           {colors.map((s, i) => (
             <Fragment key={i}>
@@ -208,6 +216,15 @@ export function Dock(props: {
             {props.gradientLabel ? <span className="f-grad-label" aria-hidden="true">{props.gradientLabel}</span> : null}
             <button type="button" className="f-grad" aria-label={`${props.gradientLabel ?? 'The gradient'}. Open it in Make as a CSS gradient.`} data-tip={`${props.gradientTip} Click to take it out as a CSS gradient.`}
               style={{ background: `linear-gradient(90deg in oklab, ${grad.map((c) => css(c, props.gamut)).join(', ')})` }} onClick={props.onGradient} />
+            {/* How many colours: right under the strip, whose colours it adds to and takes from. At an end the button stays
+                focusable and says why it cannot go further. */}
+            <div className="f-count" role="group" aria-label="How many colours">
+              <button type="button" aria-label="One colour fewer" aria-disabled={atLeast} onClick={() => props.onCount(n - 1)}
+                data-tip={!atLeast ? 'One colour fewer: of the two closest, one goes' : props.fewest > 2 ? `${props.fewest} colours are locked, so ${props.fewest} is the fewest` : 'A palette needs at least 2 colours'}><span aria-hidden="true">−</span></button>
+              <span className="f-count-n" aria-live="polite"><b>{n}</b><span className="f-count-w"> colours</span></span>
+              <button type="button" aria-label="One colour more" aria-disabled={atMost} onClick={() => props.onCount(n + 1)}
+                data-tip={atMost ? `A palette holds ${props.most} colours at most` : 'One colour more. The others stay as they are.'}><span aria-hidden="true">+</span></button>
+            </div>
           </div>
         ) : null}
 

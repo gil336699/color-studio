@@ -26,6 +26,8 @@ export interface Source {
   toEnd?(last: boolean): void
   /** Space: a new scene from the same source. A source without it (Picture) lets the frame run the generator. */
   renew?(): void
+  /** Read the colours again from the same scene, because the number asked for changed (see `Frame.count`). */
+  again?(): void
   /** Hold at (x, y), in window pixels: the picture and sentence that explain what is there. */
   why(x: number, y: number): Why | null
   /** Where the keyboard's "why" (Enter, H) opens, when that isn't the knob (Picture's knob is the animal walk). */
@@ -70,6 +72,9 @@ export interface Frame {
   whisper(text: string): void
   /** The palette on screen now. */
   readonly palette: Pal
+  /** How many colours the person asked for, or null when the scene chooses. A scene that can find more or fewer colours
+   *  in its own picture does; the frame then makes the number exact. */
+  readonly count: number | null
   /** Called with the palette on screen (a hovered variation shows as a preview, then reverts). */
   /** Hear every palette shown (a preview too). Returns a function that stops listening. */
   listen(fn: (p: Pal, preview: boolean) => void): () => void

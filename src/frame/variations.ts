@@ -1,7 +1,8 @@
 // Named variations that work on any palette (from a sky, a leaf, a photo or a generator). Each changes one idea and
 // keeps the others, so its name is its lesson: "Warmer" turns hues and keeps every value, so the picture still reads
 // the same in grey.
-import { cMax, deltaEOK, oklchToOklab, valueOf, type Gamut, type Oklch } from '../engine'
+import { cMax, valueOf, type Gamut, type Oklch } from '../engine'
+import { oneFewer } from './count'
 import type { Pal } from './types'
 
 export type VarId = 'warmer' | 'cooler' | 'calmer' | 'bolder' | 'lighter' | 'deeper' | 'contrast' | 'fewer' | 'tint' | 'accent'
@@ -32,7 +33,8 @@ export function withValue(value: number, h: number, c: number, gamut: Gamut = 's
   }
   return p
 }
-export function vary(pal: Pal, id: VarId, gamut: Gamut = 'srgb'): Pal {
+/** `locked` matters only to Fewer colours: a locked colour is never the one that goes. */
+export function vary(pal: Pal, id: VarId, gamut: Gamut = 'srgb', locked: readonly boolean[] = []): Pal {
   const cs = pal.colors, sh = pal.shares
   const keepValue = (p: Oklch, h: number, c: number) => withValue(valueOf(p), h, c, gamut)
   const withV = (v: number, h: number, c: number) => withValue(v, h, c, gamut)
@@ -48,13 +50,7 @@ export function vary(pal: Pal, id: VarId, gamut: Gamut = 'srgb'): Pal {
       const v = cs.map(valueOf), mean = v.reduce((a, b) => a + b, 0) / v.length
       return map((p, i) => withV(Math.min(97, Math.max(6, mean + (v[i]! - mean) * 1.35)), p.h, p.c))
     }
-    case 'fewer': {
-      if (cs.length <= 2) return pal
-      let bi = 0, bj = 1, bd = Infinity
-      for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) { const d = deltaEOK(oklchToOklab(cs[i]!), oklchToOklab(cs[j]!)); if (d < bd) { bd = d; bi = i; bj = j } }
-      const keep = (sh[bi] ?? 0) >= (sh[bj] ?? 0) ? bi : bj, drop = keep === bi ? bj : bi
-      return { colors: cs.filter((_, k) => k !== drop), shares: sh.map((s, k) => (k === keep ? s + (sh[drop] ?? 0) : s)).filter((_, k) => k !== drop) }
-    }
+    case 'fewer': return oneFewer(pal, locked)
     case 'tint': {
       const big = sh.indexOf(Math.max(...sh))
       const mh = cs[big]!.h

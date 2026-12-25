@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0 2026-12-25
+
+Say what the palette is for, and how many colours it needs.
+
+- **− 6 colours +.** A control under the palette sets how many colours you have, from 2 to 12. On a scene, the colours are read again from the same sky or leaf. Anywhere else the others stay exactly as they are: a new colour is a step between two of yours, or, for charts and diagrams, one far from all of them. The number stays on for the next scenes, animals and rules until you turn it off. Locked colours are never the ones that go, and Undo takes one step back.
+- **Type a job.** Festival, poster, app, brand, diagram, protein, chart, heat map, before and after, colour blind, wedding and more give a palette made for that job, and open In use, where you see it at work. Space makes another.
+- **Type a colour idea.** Complementary, split complementary, triad, square, analogous, monochrome, hue, value, chroma, primary and secondary each give a palette that shows the idea, with a line that explains it. Hue and Chroma change only that one thing: tap Reads in grey and all the colours become one grey.
+- **Put them together.** "7 colours for a protein diagram", "blue app", "sunset in 5 colours", "autumn palette".
+- **Find them without typing.** Six words sit under the pictures in the word field, and Skin's rule menu now has three groups: rules, jobs and colour ideas.
+- **Your locked colour leads.** Harmony, Value series and the wheel ideas are built on its hue, and in an app or brand set it is the main colour. Before, it only took the place of the nearest colour.
+- **Harmony uses the whole wheel.** It now goes through all five schemes. Its tip promised complementary and triad, but it only ever made analogous palettes.
+- **Chart colours get equal room,** so each one can be seen and tapped.
+- **The word field can be read in dark mode.** What you typed was white on white. On small windows the open field also no longer pushes Undo under Look inside.
+- **/ works in Look inside.** It goes back to the scene and opens the word field, ready for the next word.
+- **Skin says the right animal** to screen readers after a new palette; it was one change behind.
+
 ## 0.7.3 2026-12-24
 
 Twelve fixes from two rounds of testing: your palette and your locks stay put, and every button can be reached on tablets and on phones held sideways.

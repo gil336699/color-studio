@@ -8,7 +8,7 @@ export type Style = 'museum' | 'wada' | 'mother'
 
 export interface Genome {
   readonly seed: number
-  /** 3 to 6 colours. */
+  /** 3 to 6 colours by itself; any number when the person sets it. */
   readonly n: number
   /** Value (CIELAB L*) of the lightest and darkest rung. */
   readonly top: number
@@ -74,10 +74,11 @@ export function museumShares(colors: readonly Oklch[]): number[] {
   return out.map((v) => v / t)
 }
 
-/** A new genome inside the taste envelope: every draw obeys light-first, the rest is style. */
-export function randomGenome(seed: number): Genome {
+/** A new genome inside the taste envelope: every draw obeys light-first, the rest is style. `count`: how many colours, if the person chose. */
+export function randomGenome(seed: number, count?: number): Genome {
   const r = rng(seed)
-  const n = pick(r, [3, 4, 4, 5, 5, 5, 6])
+  const own = pick(r, [3, 4, 4, 5, 5, 5, 6])
+  const n = count ?? own
   const range = 42 + r() * 40 // at least 40 L* (Wada mean 39, museum 57-59)
   const top = 82 + r() * 15
   const style = pick(r, ['museum', 'museum', 'wada', 'mother'] as const)
@@ -110,7 +111,7 @@ export function grow(g: Genome, gamut: Gamut = 'srgb'): Palette {
   const perRung = values.map((_, i) => fams[i % fams.length] as number)
   perRung.sort((a, b) => (g.natural ? yellowness(b) - yellowness(a) : yellowness(a) - yellowness(b)))
   // 3. Area: shares fall by half; the biggest share is quiet, the smallest is loud.
-  const shares = [...(MUSEUM_SHARES[n] ?? MUSEUM_SHARES[5]!)]
+  const shares = [...(MUSEUM_SHARES[n] ?? normal(Array.from({ length: n }, (_, i) => 0.55 ** i)))]
   // Which rung is the ground? Prints put it at a value end; paintings anywhere. Pick light or dark end, sometimes middle.
   const groundRung = pick(r, [0, 0, n - 1, Math.floor(n / 2)])
   const order = [groundRung, ...values.map((_, i) => i).filter((i) => i !== groundRung)]
@@ -137,6 +138,7 @@ export function grow(g: Genome, gamut: Gamut = 'srgb'): Palette {
   return { genome: g, colors, shares: rungShare, rule: ruleSentence(g) }
 }
 
+const normal = (xs: readonly number[]) => { const t = xs.reduce((a, b) => a + b, 0) || 1; return xs.map((x) => x / t) }
 const lFor = (v: number) => Math.cbrt((v + 16) / 116) * 0.86 // rough OKLab L for a value, only to rank chroma room
 
 function ruleSentence(g: Genome): string {

@@ -12,6 +12,7 @@
 // Hold still on the coat to see the chemistry under your finger. Space still makes a new palette from the rule above.
 import { oklabToLinear, oklabToOklch, oklchToOklab, valueOf, type Oklab, type Oklch } from '../engine'
 import { css } from '../modes/shared/kit'
+import { sameButCount, toCount } from '../frame/count'
 import type { Frame, Knob, Pal, Scene, Source, Why } from '../frame'
 import { Coat, type GenomeLook, type Look } from '../nature/coat-gl'
 import { GENES, GENE_WHY, applyEdits, geneStep, geneWhy, nameOf, geneLabel, geneOn, genomeOf, remixName, isToggle, plateCount, randomGenome, tapEdit, toStop, type Edits, type Gene, type Genome } from '../nature/genome'
@@ -402,8 +403,9 @@ export class PictureSource implements Source {
   private emitGenome(g: Genome) {
     this.emitted = performance.now()
     this.naming = this.step1 ?? this.nameNow()
-    this.emittedCols = g.colours.map((h) => oklabToOklch(hexOklab(h)))
-    this.frame.setPalette({ colors: this.emittedCols, shares: [...g.shares] }, false, true)
+    const p = this.counted({ colors: g.colours.map((h) => oklabToOklch(hexOklab(h))), shares: [...g.shares] })
+    this.emittedCols = p.colors
+    this.frame.setPalette(p, false, true)
     this.naming = null
   }
   /**
@@ -596,6 +598,10 @@ export class PictureSource implements Source {
   }
 
   // ---- Palettes in and out.
+  /** An animal's colours in the number the person asked for, made here so the coat knows them as its own and keeps its pattern. */
+  private counted(p: Pal): Pal { return this.frame.count ? toCount(p, this.frame.count) : p }
+  again() { if (this.inv) this.emitGenome(this.inv.g); else this.emit(this.sT, false) }
+
   /** Hand the frame the palette for a place on the path: a blend while walking, the animal's own when you let go. */
   private emit(sp: number, quiet: boolean) {
     const k = Math.round(sp)
@@ -603,8 +609,9 @@ export class PictureSource implements Source {
     this.emitted = performance.now()
     // The frame names the step from the knob while the old palette is still on screen: say which animal this is.
     this.naming = PATH[k]!.name
-    this.emittedCols = p.colours.map(oklabToOklch)
-    this.frame.setPalette({ colors: this.emittedCols, shares: p.shares }, quiet)
+    const q = this.counted({ colors: p.colours.map(oklabToOklch), shares: p.shares })
+    this.emittedCols = q.colors
+    this.frame.setPalette(q, quiet)
     this.naming = null
   }
   private naming: string | null = null
@@ -631,6 +638,8 @@ export class PictureSource implements Source {
     const invOwn = !!this.inv && paletteDistance(this.inv.g.colours.map((h) => oklabToOklch(hexOklab(h))), colors) < 0.02
     const prev = this.committed
     const near = !!prev && paletteDistance(prev.colors.slice(0, MAX), colors) < 0.12
+    // One colour more or fewer, the others as they were: the coat keeps its pattern and takes the colour in.
+    const stepped = !!prev && sameButCount(prev.colors, colors)
     let order: number[]
     // An animal's own colours are in its own order, ground to heart, whatever their shares.
     if (own >= 0 || ours || invOwn) order = colors.map((_, i) => i)
@@ -642,12 +651,13 @@ export class PictureSource implements Source {
       const before = prev && this.order.length ? (prev.shares[this.order[0]!] ?? 0) / (prev.shares.reduce((a, b) => a + b, 0) || 1) : -1
       // An animal with a changed gene still wears its own colours: that is not a way back to the walk.
       if (own >= 0 && !ours && !this.walking && !invOwn) { this.leaveInv(); this.sT = own }
-      else if (!this.inv && !ours && own < 0 && (!near || Math.abs(g - before) > 0.02)) {
+      else if (!this.inv && !ours && own < 0 && !stepped && (!near || Math.abs(g - before) > 0.02)) {
         // Shares you asked for pick the pattern that leaves that much ground.
         const was = Math.round(this.sT)
         // Rounded to the nearest animal, so the ring rests on a chip, not between two.
         this.sT = Math.round(sForGround(g))
-        if (near && Math.round(this.sT) !== was) this.frame.whisper(`${Math.round(g * 100)} % ground: it grows as ${PATH[Math.round(this.sT)]!.pattern}, like a ${PATH[Math.round(this.sT)]!.name.toLowerCase()}’s coat.`)
+        // Said only for shares you moved: a new palette has its own line to say.
+        if (near && paletteDistance(prev.colors.slice(0, MAX), colors) < 0.02 && Math.round(this.sT) !== was) this.frame.whisper(`${Math.round(g * 100)} % ground: it grows as ${PATH[Math.round(this.sT)]!.pattern}, like a ${PATH[Math.round(this.sT)]!.name.toLowerCase()}’s coat.`)
       }
       this.committed = { colors, shares }
       // Your own colours on an animal's pattern: the ring is drawn as an outline, so it doesn't claim "this is a giraffe".

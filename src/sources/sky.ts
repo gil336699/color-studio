@@ -297,6 +297,8 @@ export class SkySource implements Source {
   }
 
   /** Main colours of the scene, with their share of the picture; the sun's glow joins as a small accent when in view. */
+  again() { this.palette(true) }
+
   private palette(commit: boolean) {
     if (!this.active) return
     // The palette is sampled from the light for this sun, not the last frame's (Space, a word or a tap move the sun
@@ -318,7 +320,9 @@ export class SkySource implements Source {
         samples.push({ lab, w: (y1 - y0) / innerHeight, a: 1 + (c / 0.03) ** 3 })
       }
     }
-    const k = this.air.mie > 0.04 ? 4 : 5
+    // The sun's glow is one more, so the sky itself gives one fewer than the number asked for.
+    const asked = this.frame.count
+    const k = asked ? Math.max(1, asked - (this.sunEl > -0.5 ? 1 : 0)) : this.air.mie > 0.04 ? 4 : 5
     const main = mainColours(samples, k)
     let colors = main.map((m) => oklabToOklch(m.lab))
     let shares = main.map((m) => m.share)

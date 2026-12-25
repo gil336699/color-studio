@@ -127,3 +127,35 @@ describe('step-scene: the scene changes under the same colours', () => {
     expect(step(s, 1, 2, 2).palette.fromScene).toBe(true)
   })
 })
+
+describe('the number of colours a person chose', () => {
+  const three = [{ l: 0.9, c: 0.03, h: 80 }, { l: 0.6, c: 0.1, h: 40 }, { l: 0.3, c: 0.05, h: 260 }], four = [...three, { l: 0.5, c: 0.1, h: 150 }]
+  const eq = (n: number) => Array.from({ length: n }, () => 1 / n)
+  const set = (s: StudioState, colors: typeof three, more: object = {}) => reducer(s, { type: 'set-palette', colors, shares: eq(colors.length), at: 1, text: 'x', close: true, ...more })
+  it('belongs to the palette: later changes keep it, Undo takes it back, Redo brings it again', () => {
+    const a = set(initialState(), three)
+    expect(a.palette.counted).toBe(false)
+    const b = set(a, four, { counted: true })
+    expect(set(b, three).palette.counted).toBe(true)
+    const undone = reducer(b, { type: 'undo', at: 2 })
+    expect(undone.palette.counted).toBe(false)
+    expect(reducer(undone, { type: 'redo', at: 3 }).palette.counted).toBe(true)
+  })
+  it('is kept even when the colours were already that many (typing "4 colours")', () => {
+    const a = set(initialState(), four)
+    const b = set(a, four, { counted: true })
+    expect(b.palette.counted).toBe(true)
+    expect(b.past).toHaveLength(a.past.length)
+  })
+  it('can be given back without touching the colours or the undo history', () => {
+    const b = set(initialState(), four, { counted: true })
+    const c = reducer(b, { type: 'free-count' })
+    expect(c.palette).toEqual({ ...b.palette, counted: false })
+    expect(c.past).toBe(b.past)
+  })
+  it('does not turn a scene’s own colours into an edit', () => {
+    const b = set(initialState(), four, { counted: true, scene: { source: 'sky', knobs: { el: 3 } } })
+    expect(b.palette.fromScene).toBe(true)
+    expect(reducer(b, { type: 'free-count' }).palette.fromScene).toBe(true)
+  })
+})

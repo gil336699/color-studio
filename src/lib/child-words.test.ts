@@ -5,6 +5,7 @@ describe('child words', () => {
   it('lands a child’s first words on the nearest real scene', () => {
     expect(childWord('pink')?.to).toBe('sunset')
     expect(childWord('Ocean')?.to).toBe('midday')
+    expect(childWord('beach')?.to).toBe('midday')
     expect(childWord('purple')?.to).toBe('dusk')
     expect(childWord('brown')?.to).toBe('late autumn')
     expect(childWord('yellow')?.to).toBe('ginkgo autumn')

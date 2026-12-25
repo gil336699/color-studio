@@ -235,6 +235,8 @@ export class GlowSource implements Source {
   scene() { return { T: this.T } }
   restore(k: Readonly<Record<string, number>>) { if (typeof k.T === 'number' && Number.isFinite(k.T)) this.T = clamp(k.T, 1000, 12000) }
 
+  again() { this.palette(true) }
+
   private palette(commit: boolean) {
     if (!this.active) return
     const T = this.T, thing = thingAt(T)

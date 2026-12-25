@@ -13,7 +13,8 @@ const SHORTCUTS: [string, string][] = [
   ['+ − 0', 'On Skin, with the scene selected: shrink the marks, grow them back, full size'],
   ['Space, or New', 'A new scene (or, on Skin and in Look inside, a new palette from the chosen rule)'],
   ['Tap a check', 'Reads in grey shows everything in grey; Red–green safe shows it as a colour-blind eye may see it'],
-  ['/', 'Type a word (dusk, autumn, candle, now), a rule or a hex code'],
+  ['/', 'Type a word (dusk, candle, now), a job (festival, diagram), a colour idea (triad, hue), “6 colours”, a rule or a hex code'],
+  ['− and + under the palette', 'One colour fewer or one more; the next scenes and rules give as many'],
   ['Click a colour', 'Its card: values, hex, copy, lock, look inside'],
   ['L', 'Lock or unlock the open colour'],
   ['Delete', 'Remove the open colour (Undo brings it back)'],
@@ -61,6 +62,14 @@ export function HelpDialog(props: { version: string; onClose: () => void; mode?:
       <p className="note">From most ground to least. The first line is the one a child sees; the second is behind Why?.</p>
       <table className="defs animals"><tbody>
         {PATH.map((a) => <tr key={a.id}><td>{a.name}<br /><i>{a.latin}</i>, {a.pattern}</td><td>{a.kid}<br /><span className="dim">{a.adult}</span></td></tr>)}
+      </tbody></table>
+      <h3 className="sec">Words you can type</h3>
+      <table className="defs"><tbody>
+        <tr><td>Scenes</td><td>dusk, sunrise, golden hour, night, mist, summer, autumn, ginkgo, candle, lamp, star, and any animal’s name</td></tr>
+        <tr><td>Jobs</td><td>festival, poster, app, brand, diagram, protein, chart, heat map, before and after, colour blind, wedding, children. They open In use, where you see the colours at work.</td></tr>
+        <tr><td>Colour ideas</td><td>complementary, split complementary, triad, square, analogous, monochrome, hue, value, chroma, primary, secondary, afterimage</td></tr>
+        <tr><td>Changes</td><td>warmer, cooler, calmer, bolder, lighter, deeper, contrast</td></tr>
+        <tr><td>Together</td><td>“6 colours”, “7 colours for a diagram”, “blue app”, “autumn palette”</td></tr>
       </tbody></table>
       <h3 className="sec">The words</h3>
       <table className="defs"><tbody>
