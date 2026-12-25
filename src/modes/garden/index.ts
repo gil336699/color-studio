@@ -6,6 +6,7 @@
 //   Every flower is vector (SVG), so it stays sharp at any zoom. Shapes are separated by gaps, never outlines.
 import './garden.css'
 import { equalShares, normalShares, paletteHarmony, rgbToOklab, sharesLabel, type Oklab, type Oklch } from '../../engine'
+import { keepLocked } from '../../state'
 import type { Insets, ModeInfo, ModeState, MountMode } from '../types'
 import { clamp, el, hexOf } from '../shared/kit'
 import { paint, polyPath, s, type Look } from './draw'
@@ -147,8 +148,15 @@ export const mount: MountMode = (stage, host, state0) => {
   const dropHint = el('div', 'drop-hint', 'Drop a photo to plant its colours')
 
   // ---- The palette and its children ----
+  // A locked colour stays, exactly, in every child, ancestor and split: what a flower shows is what a tap gives.
+  const lockIn = (p: Pal): Pal => {
+    if (!st.locked.some(Boolean)) return p
+    const k = keepLocked(p.cols, p.shares, st)
+    return { cols: k.list.map(saneHue), shares: normalShares(k.shares ?? p.shares) }
+  }
+  const locked = (list: Child[]): Child[] => list.map((ch) => ({ ...ch, p: lockIn(ch.p) }))
   let parent: Pal = palOf(st)
-  let children: Child[] = sprout(parent, rand, fit())
+  let children: Child[] = locked(sprout(parent, rand, fit()))
   let blooms: Bloom[] = []
   let pending: Pending | null = null
   let animating = false
@@ -319,7 +327,7 @@ export const mount: MountMode = (stage, host, state0) => {
   }
 
   // ---- The app's palette changed ----
-  function newChildren(bloomIn: boolean) { children = sprout(parent, rand, fit()); draw(bloomIn) }
+  function newChildren(bloomIn: boolean) { children = locked(sprout(parent, rand, fit())); draw(bloomIn) }
   function accept(p: Pending, incoming: Pal) {
     clearTimeout(grace)
     memo.redo = []
@@ -385,7 +393,7 @@ export const mount: MountMode = (stage, host, state0) => {
     if (big) newChildren(true)
     else {
       // Same rules, same random draws: the children follow the edit instead of jumping.
-      children = regrowChildren(children, parent, fit())
+      children = locked(regrowChildren(children, parent, fit()))
       if (!colsSame && children.some((ch) => samePal(ch.p, parent))) newChildren(true)
       else refill()
     }
@@ -488,8 +496,9 @@ export const mount: MountMode = (stage, host, state0) => {
   }
   function goBack(idx: number): boolean {
     if (mode === 'mutate') {
-      const p = memo.lineage[idx]
-      if (!p || animating) return false
+      const old = memo.lineage[idx]
+      if (!old || animating) return false
+      const p = lockIn(old)
       pending = { kind: 'back', pal: p, idx }
       host.setPalette(p.cols, p.shares, `Garden: back to generation ${idx + 1}`)
       return true
@@ -503,7 +512,7 @@ export const mount: MountMode = (stage, host, state0) => {
   }
   const back = () => goBack((mode === 'mutate' ? memo.lineage.length : memo.splitLine.length) - 1)
   function takeLeaves() {
-    const p = fitLeaves(leafPal())
+    const p = lockIn(fitLeaves(leafPal()))
     pending = { kind: 'leaves', pal: p }
     host.setPalette(p.cols, p.shares, `Garden split: ${p.cols.length} leaves`)
   }
@@ -570,8 +579,9 @@ export const mount: MountMode = (stage, host, state0) => {
       const px: Oklab[] = []
       // Clear pixels have no colour to plant.
       for (let i = 0; i + 3 < d.length; i += 4) if ((d[i + 3] ?? 255) >= 128) px.push(rgbToOklab([(d[i] ?? 0) / 255, (d[i + 1] ?? 0) / 255, (d[i + 2] ?? 0) / 255]))
-      const p = mainColours(px, fit())
-      if (!p.cols.length) { host.status('That photo has no colours to plant.'); return }
+      const found = mainColours(px, fit())
+      if (!found.cols.length) { host.status('That photo has no colours to plant.'); return }
+      const p = lockIn(found)
       pending = { kind: 'plant', pal: p }
       host.setPalette(p.cols, p.shares, 'Garden: planted from a photo')
     } catch {
@@ -606,7 +616,7 @@ export const mount: MountMode = (stage, host, state0) => {
       const wallChanged = prev.wall.label !== next.wall.label || prev.gamut !== next.gamut
       const incoming = palOf(next)
       if (!samePal(incoming, parent)) onPalette(incoming)
-      else if (wallChanged) { children = regrowChildren(children, parent, fit()); refill() }
+      else if (wallChanged || prev.locked.join() !== next.locked.join()) { children = locked(regrowChildren(children, parent, fit())); refill() }
       if (wallChanged) split.regrow()
       if (lookChanged) {
         hideCard()

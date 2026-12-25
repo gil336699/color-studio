@@ -22,6 +22,7 @@ const WORDS: readonly (readonly [RegExp, ChildWord])[] = [
   [/^(gold)$/, { to: 'golden hour', line: 'Gold: the sun low in the sky, an hour before sunset.' }],
   [/^(green|lime|grass|plant|plants|tree|trees)$/, { to: 'summer', line: 'Leaves look green because they use the red and blue light and send green back.' }],
   [/^(blue|sky|sky blue|sunny|sun)$/, { to: 'midday', line: 'The sky is blue because air bounces blue light all around.' }],
+  [/^(why|how come)\b.*\bsky\b.*\bblue$/, { to: 'midday', line: 'The sky is blue because air bounces blue light all around.' }],
   [/^(sea|ocean|water|lake|river)$/, { to: 'midday', line: 'The sea mirrors a blue sky like this one, and water soaks up red light.' }],
   [/^(purple|violet|lilac|indigo)$/, { to: 'dusk', colour: '#8A5CC4', line: 'Purple! Here it is as an animal pattern. A faint purple can glow high up after sunset.' }],
   [/^(brown|tan|beige|chocolate)$/, { to: 'late autumn', line: 'Old leaves turn brown when their colours break down.' }],

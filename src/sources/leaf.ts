@@ -9,6 +9,7 @@ import { spectrumSvg } from './chart'
 import { FORMS, leafForm, ribbon, type Pt } from './leaf-shapes'
 import { leafSeason } from '../nature/sun-position'
 import type { Place } from '../nature/place'
+import { hasWord } from '../lib/words'
 
 const g = (l: number, mu: number, s: number) => Math.exp(-0.5 * ((l - mu) / s) ** 2)
 /**
@@ -367,11 +368,11 @@ export class LeafSource implements Source {
     const at = (season: number, sp: number | null, line: string) => { if (sp !== null && sp !== this.sp) { this.sp = sp; this.layout() } this.season = season; if (this.active) this.recolour(true); return line }
     // The full name first ("sugar maple" is not "red maple"), then the last word alone ("maple" means red maple).
     const full = SPECIES.findIndex((x) => w.includes(x.name.toLowerCase()))
-    const species = full >= 0 ? full : SPECIES.findIndex((x) => w.includes(x.name.toLowerCase().split(' ').pop()!))
-    if (/winter|late autumn|late fall|november|brown/.test(w)) return at(1.0, species >= 0 ? species : null, 'Late autumn: the pigments break down; brown tannins and other oxidised compounds are left.')
-    if (/autumn|fall\b|october|harvest/.test(w)) { const r = at(0.68, species >= 0 ? species : null, ''); void r; return SPECIES[this.sp]!.red > 0.4 ? `${SPECIES[this.sp]!.name} in autumn: the chlorophyll is gone, the carotenoids show, and this tree makes new red anthocyanins.` : `${SPECIES[this.sp]!.name} in autumn: the chlorophyll is gone and the carotenoids show. This tree makes no red, so it turns gold.` }
-    if (/spring/.test(w)) return at(0.0, species >= 0 ? species : null, 'Spring and summer: chlorophyll absorbs red and blue, so leaves reflect green. (This model does not show the paler green of new spring leaves.)')
-    if (/summer|green|forest|leaf|leaves|jungle/.test(w)) return at(0.08, species >= 0 ? species : null, 'Summer: chlorophyll absorbs red and blue, so leaves reflect green.')
+    const species = full >= 0 ? full : SPECIES.findIndex((x) => hasWord(w, x.name.toLowerCase().split(' ').pop()!))
+    if (hasWord(w, 'winter|late autumn|late fall|november|brown')) return at(1.0, species >= 0 ? species : null, 'Late autumn: the pigments break down; brown tannins and other oxidised compounds are left.')
+    if (hasWord(w, 'autumn|fall|october|harvest')) { const r = at(0.68, species >= 0 ? species : null, ''); void r; return SPECIES[this.sp]!.red > 0.4 ? `${SPECIES[this.sp]!.name} in autumn: the chlorophyll is gone, the carotenoids show, and this tree makes new red anthocyanins.` : `${SPECIES[this.sp]!.name} in autumn: the chlorophyll is gone and the carotenoids show. This tree makes no red, so it turns gold.` }
+    if (hasWord(w, 'spring|springtime')) return at(0.0, species >= 0 ? species : null, 'Spring and summer: chlorophyll absorbs red and blue, so leaves reflect green. (This model does not show the paler green of new spring leaves.)')
+    if (hasWord(w, 'summer|summertime|green|evergreen|forest|leaf|leafy|leaves|jungle')) return at(0.08, species >= 0 ? species : null, 'Summer: chlorophyll absorbs red and blue, so leaves reflect green.')
     if (species >= 0) return at(0.62, species, `${SPECIES[species]!.name} in autumn.`)
     return null
   }

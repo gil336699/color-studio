@@ -21,9 +21,13 @@ export function InsideBar(props: { view: InsideId; onView: (v: InsideId) => void
   const bar = useRef<HTMLDivElement>(null)
   // Opening Look inside moves focus to its tabs, so the keyboard lands where the eye does.
   useEffect(() => { bar.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], select')?.focus({ preventScroll: true }) }, [])
+  // The number keys change the view from anywhere: when the bar has the focus, it moves to the new tab with the ring.
+  useEffect(() => {
+    if (bar.current?.querySelector('[role="tablist"]')?.contains(document.activeElement)) bar.current.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true })
+  }, [props.view])
   return (
     <div className="f-inside-bar glass pill" ref={bar}>
-      <div className="seg" role="tablist" aria-label="Look inside" onKeyDown={(e) => arrowTo(e, (i) => { const x = INSIDE[i]; if (x) props.onView(x.id) })}>
+      <div className="seg" role="tablist" aria-label="Look inside" onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') arrowTo(e, (i) => { const x = INSIDE[i]; if (x) props.onView(x.id) }) }}>
         {INSIDE.map((x, i) => (
           <button key={x.id} type="button" role="tab" aria-selected={props.view === x.id} tabIndex={props.view === x.id ? 0 : -1} data-tip={x.tip} data-key={String(i + 1)} onClick={() => props.onView(x.id)}>{x.label}</button>
         ))}

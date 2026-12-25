@@ -138,3 +138,10 @@
 .mode-explore .x-note.quiet:hover p, .mode-explore .x-note.quiet:focus-visible p { display: block; }
 .mode-explore .x-note.quiet:hover, .mode-explore .x-note.quiet:focus-visible { padding: 12px 14px; opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .mode-explore .x-note { transition: none; } }
+
+/* ---- A phone held sideways: the knives' panel at the bottom left, the solid between it and the app's dock ---- */
+.mode-explore .x-sideways .x-dock { left: var(--x-left); right: auto; bottom: 10px; transform: none; width: 244px; max-width: none; border-radius: 22px; }
+.mode-explore .x-sideways .x-dock > * { flex: none; }
+.mode-explore .x-sideways .x-dock .seg { order: -1; display: flex; flex: 1 0 100%; }
+.mode-explore .x-sideways .x-dock .seg button { flex: 1 1 0; padding: 0 4px; }
+.mode-explore .x-sideways .x-pop { left: var(--x-left); transform: none; bottom: calc(var(--x-dock-h, 106px) + 18px); width: min(440px, calc(100% - var(--x-left) - var(--x-side))); max-height: calc(100% - var(--x-top) - var(--x-dock-h, 106px) - 26px); overflow-y: auto; }

@@ -39,7 +39,7 @@ Every push to `main` is built and published to GitHub Pages by `.github/workflow
 - **A colour's card:** its value, chroma and hue, its share, its contrast as text on white and on black, nine steps of the same colour from light to dark, its hex, Copy, Lock, Look inside and Remove.
 - **Look inside:** the deeper views, with Done to come back: **Solid** (the colour solid as Voronoi cells, in seven models, with knives that move through it), **Garden** (palettes that grow, mutate and split), **Room** (one colour all around you), **Grow** (living patterns), **In use** (gradient, painting, interface, chart, contrast grid, print) and **Values** (each colour's value series).
 
-On a phone the sources and Look inside's views become menus, the word field, Look inside, Your picture and Help move into ⋯, the variations scroll sideways, and every control is at least 44 points.
+On a phone the sources and Look inside's views become menus, the word field becomes a search button (and is in ⋯), Look inside, Your picture and Help move into ⋯, the variations scroll sideways, and every control is at least 44 points. Between a phone and a full window the top bar gives up room in steps: at 820 points and under (an upright iPad) the word field becomes a search button, at 760 the sources become a menu, and at 640 Look inside, Your picture and Help move into ⋯. On a phone held sideways, the dock sits on the right and Solid's knives at the bottom left, with the colour solid beside them.
 
 ## Help in the app
 
@@ -49,7 +49,7 @@ The first visit starts without reading: a ghost fingertip shows the first drag, 
 
 1. **Find a scene.** Drag the sun, the season or the heat until the palette feels right, or type a word: dusk, autumn, candle. Plain colour words work too (pink, ocean, rainbow), and picture buttons under the field (Sunset, Blue sky, Night, Autumn leaf, Candle, Star) need no typing at all.
 2. **Hold to learn.** Hold still on the sky, a leaf or the flame to see why it has that colour.
-3. **Vary it.** Hover a variation to preview it; click to keep it. On a scene, a kept variation stays on as a chip, so the next drag keeps it too. Lock a colour you love in its card and new scenes keep it.
+3. **Vary it.** Hover a variation to preview it; click to keep it. On a scene, a kept variation stays on as a chip, so the next drag keeps it too. Lock a colour you love in its card, and new scenes, variations and Garden's flowers keep it.
 4. **Set the shares.** Drag the seams between colours in the strip.
 5. **Check it.** Tap Reads in grey or Red–green safe to see the whole screen that way; a weak check has a fix you can preview.
 6. **Use your own colour.** Type a hex code and Skin builds palettes around it.
@@ -91,7 +91,7 @@ Warmer and Cooler turn hues and keep every value; Calmer and Bolder change chrom
 | View | What you do there |
 | --- | --- |
 | Solid | Turn the colour solid in seven models. Knives: Whole, Level, Page, Lens. Look: Cells, Smooth or Blocks, with value lines. Maps: three wheels, Level (one click to the same value, or even steps), the distance web, a hue slice, CIE xy |
-| Garden | Mutate grows children from a parent palette; Split halves one colour into 2, 4, 8 and up to 64 by value, warmth and chroma, as the I Ching's lines do |
+| Garden | Mutate grows children from a parent palette; Split halves one colour into 2, 4, 8 and up to 64 by value, warmth and chroma, as the I Ching's lines do. Locked colours stay in every flower |
 | Room | The afterimage, one chip in two rooms, Which is lighter? (Esc leaves each), Keep a copy |
 | Grow | Reaction–diffusion, line growth, slime mould, flow lines, veins and pebbles, each painting with your palette at its shares |
 | In use | Gradient (four blends), harmony and feeling tiles, painting, interface, chart, pattern, contrast grid, print |
@@ -164,7 +164,7 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | The scene | Full window | Drag to change it: the sun, the season, the heat; on Skin, draw a line that the coat heals back into its pattern, and scroll or pinch to change Size |
 | Sky, Leaf, Glow, Skin | Top left (a menu on phones) | The four sources |
 | New | Top left | Another scene of the same kind: another sky, tree or light; on Skin, a new palette from the rule |
-| Word field | Top left (in ⋯ on phones) | Words (dusk, autumn, warm, pastel, candle), plain colour and nature words (pink, ocean, rainbow, fire), rule names, variation names or a hex code; while it has focus, six picture buttons sit under it |
+| Word field | Top left (a search button on tablets and phones, and in ⋯ on phones) | Words (dusk, autumn, warm, pastel, candle), plain colour and nature words (pink, ocean, rainbow, fire), rule names, variation names or a hex code; while it has focus, six picture buttons sit under it |
 | Undo | Top left | Appears when there is history; the whisper names what it undid |
 | Look inside, ? and Make | Top right (Look inside and ? in ⋯ on phones) | The deeper views; Help; export, links, Save picture and Open |
 | Your picture | Top right (in ⋯ on phones) | A drawing or photo in the palette's colours. Use mine opens a file (or drop or paste one; Escape closes the card), Keep light and dark changes only hue and vividness, Take its colours makes a palette from it, the arrow saves a PNG, press and hold shows it as it was |
@@ -191,7 +191,7 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘O, ⌘S, ⌘E | Open, save the palette file, Make |
 | ⌘V | Paste hex codes, a palette file, a Coolors link or a picture |
-| Esc | Close the bubble, then the card, then Look inside |
+| Esc | Close Make or Help; otherwise the bubble, then the card, then Look inside |
 | ? | Help |
 
 In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → its hue by 5°, Shift + ↑ ↓ its chroma; 1 to 6 pick a view; S squints; V the next colour-vision look. Solid: M next model, K next knife, C cells or smooth, I value lines, G maps, `,` and `.` move the knife, N scan. Garden: M mutate or split, U use the leaves. Room: A afterimage, C two rooms, W which is lighter, K keep.
@@ -238,6 +238,8 @@ In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → 
 - The sun stops at 6° below the horizon (the end of civil twilight). The sky has no clouds, and refraction only flattens the low sun's disc (the sky itself is not bent); a real low sun is also redder along its lower edge, whose light crosses more air, but the drawn disc keeps one colour from top to bottom; leaves use simple pigment bands placed at their living-leaf positions, not measured spectra; daylight is a 6500 K blackbody, not the CIE D65 table.
 - Procreate swatches are written to the format other tools use; they have not been tried on a real iPad yet.
 - On a wide-gamut (Display P3) screen the sky and the glow are drawn in P3, but their palettes are taken in sRGB, so the most saturated sunset and flame colours in the strip can be a little duller than on screen.
+- A reload keeps your palette, but it turns off the kept-variation chips and Reads in grey.
+- The word field knows scenes, colours, rules and variations. It does not know most job words (festival, diagram) or colour-theory words (complementary, triad) yet.
 - The accent set does not yet keep a typed brand colour as its main colour; it is kept, locked, among the others.
 - The card's value steps (92 to 12) and the Values view's series (95 down) are two ladders that do not line up yet.
 - Tested in Chrome on macOS, with phone and tablet sizes emulated. Safari, Firefox, real touch devices and VoiceOver are not yet checked.

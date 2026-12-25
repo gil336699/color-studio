@@ -150,7 +150,8 @@ function saved(): Saved | null {
   } catch { return null /* a broken save starts fresh */ }
 }
 
-interface Boot extends Saved { opened: string | null }
+/** `fresh`: nothing was saved and nothing was opened, so the first scene may set the palette. */
+interface Boot extends Saved { opened: string | null; fresh?: boolean }
 // Pure, so React may call it twice: the link is taken off the address bar in an effect after the first paint.
 function boot(): Boot {
   const before = saved()
@@ -166,9 +167,13 @@ function boot(): Boot {
       return { state: { ...s, mode: before?.state.mode ?? s.mode, past }, source: PICTURE, rule: before?.rule ?? 'natural', path: before?.path ?? null, seen: true, opened: `Opened a shared palette: ${titleOf(shared.name)}${cutNote(f.cut)}${before ? '. ⌘Z brings back yours.' : ''}` }
     }
   } catch { /* a broken link opens what was saved */ }
-  return before ? { ...before, opened: before.older ? 'Your palette from before, painted. Choose Sky, Leaf or Glow at the top for the scenes.' : null } : { state: initialState(), source: 0, rule: 'natural', path: null, seen: false, opened: null }
+  return before ? { ...before, opened: before.older ? 'Your palette from before, painted. Choose Sky, Leaf or Glow at the top for the scenes.' : null } : { state: initialState(), source: 0, rule: 'natural', path: null, seen: false, opened: null, fresh: true }
 }
 
+/** Focus a control on the next frame, once it is drawn. Not while a dialog is open: focus would land behind it. */
+const focusSoon = (selector: string) => {
+  requestAnimationFrame(() => { if (!document.querySelector('.dialog')) document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true }) })
+}
 const watch = (q: string) => (typeof matchMedia === 'undefined' ? null : matchMedia(q))
 /** A media query as state (dark mode, reduced motion), following the system setting live. */
 function useMedia(q: string): boolean {
@@ -442,7 +447,8 @@ export function App() {
     if (mine) target.restore?.(sc.knobs)
     emitted.current = sc
     // A first visit opens on a computed sky, so the strip starts with its colours.
-    if (!b.seen && !b.opened && b.source === 0 && !sc) { st.source?.show(false); st.source?.show(true); dispatch({ type: 'clear-history' }) }
+    // Only then: a saved palette with no scene is the person's own (typed, pasted, from a rule), and a reload keeps it.
+    if (b.fresh) { st.source?.show(false); st.source?.show(true); dispatch({ type: 'clear-history' }) }
     return () => { st.destroy(); stage.current = null }
   }, [frame, sources, go, tipDone])
 
@@ -637,7 +643,7 @@ export function App() {
     if (r) { setRule(r.id); go(PICTURE, true); generate(r.id); return true }
     const v = (Object.keys(VAR) as VarId[]).find((k) => w === VAR[k].name.toLowerCase() || w === k || (k === 'contrast' && /contrast/.test(w))) ?? SYNONYMS.find(([re]) => re.test(w))?.[1]
     if (v) { keep({ id: v, name: VAR[v].name, lesson: VAR[v].lesson, pal: withLocks(vary(pal, v, gamut)) }); return true }
-    say('Try a picture below, or a time of day (sunset, night), a season (autumn), a light (candle), a colour (pink, blue) or a code like #E4572E.')
+    say('Try a picture under the search box, or a time of day (sunset, night), a season (autumn), a light (candle), a colour (pink, blue) or a code like #E4572E.')
     return false
   }, [yourColour, say, go, generate, keep, pal, gamut, withLocks, runNow, landOn, openLink])
   const asked = useCallback((raw: string) => { const ok = onAsk(raw); if (ok) tipDone('type'); return ok }, [onAsk, tipDone])
@@ -645,7 +651,13 @@ export function App() {
   // ---- Make opens on the format for where it was opened from (the gradient bar: the CSS gradient).
   const [makeFrom, setMakeFrom] = useState<Format | null>(null)
   const closeYours = useCallback(() => setYours(null), [])
-  const openMake = useCallback((from: Format | null = null) => { setMakeFrom(from); setExporting(true); tipDone('make') }, [tipDone])
+  /** A dialog takes over from an open card: the card closes, and its colour gets the focus back when the dialog closes. */
+  const leaveCard = useCallback(() => {
+    document.querySelector<HTMLElement>('.f-seg[aria-expanded="true"]')?.focus({ preventScroll: true })
+    setCard(null)
+  }, [])
+  const openMake = useCallback((from: Format | null = null) => { leaveCard(); setMakeFrom(from); setExporting(true); tipDone('make') }, [leaveCard, tipDone])
+  const openHelp = useCallback(() => { leaveCard(); setHelp(true) }, [leaveCard])
 
   // ---- Files: open, paste, drop, save, share (as in 0.2). Opened colours show on the Picture.
   const fileInput = useRef<HTMLInputElement>(null)
@@ -782,7 +794,7 @@ export function App() {
     setModeInfo(null)
     wakeScene()
     // Back on the scene: focus returns to the colour that was selected.
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('.f-seg[aria-current="true"], .f-seg')?.focus({ preventScroll: true }))
+    focusSoon('.f-seg[aria-current="true"], .f-seg')
   }, [wakeScene])
 
   // Layout: the dock's top edge, so views inside keep their controls clear of it.
@@ -826,7 +838,7 @@ export function App() {
     },
     end: (_i, text) => dispatch({ type: 'end', at: now(), text }),
     setColor: (i, lch, text) => dispatch({ type: 'set-color', index: i, lch: fitPrint ? fitPrint(lch) : lch, at: now(), text }),
-    setPalette: (c, sh, text, group) => dispatch({ type: 'set-palette', colors: c, shares: sh, at: now(), text, ...(group ? { group } : {}), ...(fitPrint ? { fit: fitPrint } : {}) }),
+    setPalette: (c, sh, text, group) => dispatch({ type: 'set-palette', colors: c, shares: sh, at: now(), text, keepLocked: true, ...(group ? { group } : {}), ...(fitPrint ? { fit: fitPrint } : {}) }),
     setShares: (sh, text, group) => dispatch({ type: 'shares', shares: sh, ratio: null, at: now(), text, ...(group ? { group } : {}) }),
     keep: (lch, text) => { if (latestColors.current.length >= MAX_COLORS) status(`A palette holds ${MAX_COLORS} colours. Remove one first (open its card in the strip).`); else dispatch({ type: 'keep', lch, at: now(), text, ...(fitPrint ? { fit: fitPrint } : {}) }) },
     achieved: () => {},
@@ -849,7 +861,7 @@ export function App() {
   }, [s.log, s.past.length, s.future.length, say])
 
   // ---- The colour card's focus and removal (the keyboard uses them too).
-  const focusSeg = useCallback((i: number) => { requestAnimationFrame(() => document.querySelector<HTMLElement>(`.f-seg[data-i="${i}"]`)?.focus({ preventScroll: true })) }, [])
+  const focusSeg = useCallback((i: number) => { focusSoon(`.f-seg[data-i="${i}"]`) }, [])
   const closeCard = useCallback((restore: boolean) => { if (card && restore) focusSeg(card.i); setCard(null) }, [card, focusSeg])
   const removeColour = useCallback((i: number) => {
     const name = colors[i]?.name ?? 'The colour'
@@ -917,9 +929,9 @@ export function App() {
       }
       // Space on a button reached with Tab presses it; otherwise Space always makes a new one.
       if (e.key === ' ' && !(onButton && tabbed.current && t?.matches(':focus-visible'))) { e.preventDefault(); renew(); return }
-      if (e.key === '?') { setHelp(true); return }
+      if (e.key === '?') { openHelp(); return }
       if (!inside) {
-        if (e.key === '/') { e.preventDefault(); ask.current?.focus(); return }
+        if (e.key === '/') { e.preventDefault(); if (ask.current?.offsetParent) ask.current.focus(); else setAskOpen(true); return }
         if (onButton && t?.closest('[role="slider"], [role="tab"], [role="radio"]')) return
         const at = stage.current?.index ?? sourceIndex
         if (e.key === 'ArrowRight') { go(at + 1); return }
@@ -934,7 +946,7 @@ export function App() {
       // Inside: 0.2's keys for the selected colour, then the view's own keys.
       const sel = colors[selected]
       const arrow = e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight'
-      if (arrow && sel && !t?.closest('input[type="range"], [role="radiogroup"], [role="tablist"], [role="slider"]')) {
+      if (arrow && sel && !t?.closest('input[type="range"], [role="radiogroup"], [role="tablist"]:not(.f-inside-bar *), [role="slider"]')) {
         e.preventDefault()
         if (nudge.current === undefined) dispatch({ type: 'begin' }); else clearTimeout(nudge.current)
         const p = sel.lch, h = Number.isFinite(p.h) ? p.h : 0
@@ -960,7 +972,7 @@ export function App() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [help, exporting, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, closeInside, closeCard, closeYours, yours, removeColour, openMake])
+  }, [help, exporting, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, closeInside, closeCard, closeYours, yours, removeColour, openMake, openHelp])
 
   // ---- The colour card, opened from the strip.
   const openCard = useCallback((i: number) => {
@@ -1182,7 +1194,7 @@ export function App() {
             <span className="f-inside-label">Your picture</span>
           </button>
         ) : null}
-        <button type="button" className="icon glass f-help" aria-label="Help" data-tip="Help and shortcuts" data-key="?" onClick={() => setHelp(true)}>?</button>
+        <button type="button" className="icon glass f-help" aria-label="Help" data-tip="Help and shortcuts" data-key="?" onClick={openHelp}>?</button>
         <button type="button" className="icon glass f-more" aria-label="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((m) => !m)}>
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="4.5" cy="10" r="1.6" fill="currentColor" /><circle cx="10" cy="10" r="1.6" fill="currentColor" /><circle cx="15.5" cy="10" r="1.6" fill="currentColor" /></svg>
         </button>
@@ -1196,7 +1208,7 @@ export function App() {
           {!inside ? <button type="button" role="menuitem" onClick={() => { setMore(false); openInside('explore') }}>Look inside</button> : null}
           <button type="button" role="menuitemcheckbox" aria-checked={readAloud} onClick={() => { setMore(false); setReadAloud((r) => { if (!r) speak('I will read the short lines aloud.'); return !r }) }}>{readAloud ? 'Read to me: on' : 'Read to me'}</button>
           <button type="button" role="menuitem" onClick={() => { setMore(false); fileInput.current?.click() }}>Open a palette…</button>
-          <button type="button" role="menuitem" onClick={() => { setMore(false); setHelp(true) }}>Help</button>
+          <button type="button" role="menuitem" onClick={() => { setMore(false); openHelp() }}>Help</button>
         </div>
       ) : null}
 

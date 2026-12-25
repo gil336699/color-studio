@@ -9,6 +9,7 @@ import type { Frame, Knob, Source, Why } from '../frame'
 import { program, type Prog } from '../modes/grow/patterns/gl'
 import { LAMBDA, blackbody, planck, toXyz, xyzToLinear } from '../nature/spectral'
 import { noGl, spectrumSvg } from './chart'
+import { hasWord } from '../lib/words'
 
 const VS = `#version 300 es
 out vec2 vUv;
@@ -265,13 +266,13 @@ export class GlowSource implements Source {
 
   tune(w: string): string | null {
     const set = (T: number, line: string) => { this.T = T; if (this.active) this.palette(true); return line }
-    if (/candle|wax/.test(w)) return set(1900, 'Candle: glowing soot with the colour of a 1,900 K glow, and a blue base of glowing molecules.')
-    if (/ember|coal|lava|forge/.test(w)) return set(1150, 'Embers at about 1,150 K glow orange-red. Hot things first glow a dull red at about 800 K.')
-    if (/fire|camp|hearth|fireplace/.test(w)) return set(1500, 'A wood fire: its coals and flames glow around 1,500 K.')
-    if (/bulb|tungsten|incandescent|warm white|lamp/.test(w)) return set(2700, 'A tungsten bulb: its filament glows at about 2,700 K.')
-    if (/studio|halogen/.test(w)) return set(3200, 'A studio lamp at 3,200 K.')
-    if (/daylight|sun\b|white/.test(w)) return set(5800, 'The Sun\u2019s surface: about 5,800 K. Glowing things this hot look white.')
-    if (/star|blue/.test(w)) return set(9500, 'A blue-white star near 9,500 K, like Vega.')
+    if (hasWord(w, 'candle|candlelight|wax')) return set(1900, 'Candle: glowing soot with the colour of a 1,900 K glow, and a blue base of glowing molecules.')
+    if (hasWord(w, 'ember|coal|lava|forge')) return set(1150, 'Embers at about 1,150 K glow orange-red. Hot things first glow a dull red at about 800 K.')
+    if (hasWord(w, 'fire|campfire|bonfire|wildfire|camp|hearth|fireplace')) return set(1500, 'A wood fire: its coals and flames glow around 1,500 K.')
+    if (hasWord(w, 'bulb|light ?bulb|tungsten|incandescent|warm white|lamp|lamplight')) return set(2700, 'A tungsten bulb: its filament glows at about 2,700 K.')
+    if (hasWord(w, 'studio|halogen')) return set(3200, 'A studio lamp at 3,200 K.')
+    if (hasWord(w, 'daylight|sun|sunlight|white hot|white light')) return set(5800, 'The Sun\u2019s surface: about 5,800 K. Glowing things this hot look white.')
+    if (hasWord(w, 'star|starry|starlight|blue[- ]white')) return set(9500, 'A blue-white star near 9,500 K, like Vega.')
     return null
   }
 

@@ -881,6 +881,9 @@ export const mount: MountMode = (root, host, state0) => {
     root.style.setProperty('--x-right', `${ins.right}px`)
     root.style.setProperty('--x-bottom', `${ins.bottom}px`)
     root.style.setProperty('--x-left', `${ins.left}px`)
+    // A phone held sideways: the dock is a column on the right, so the knives go to the bottom left (see explore.css).
+    root.classList.toggle('x-sideways', !!ins.side)
+    root.style.setProperty('--x-side', `${ins.side ?? 0}px`)
     root.style.setProperty('--x-gap', S.dark ? 'rgb(51, 51, 51)' : 'rgb(230, 230, 230)')
   }
   /** How far back the camera stands, in stage heights, for the solid to fill the free height. */
@@ -891,6 +894,7 @@ export const mount: MountMode = (root, host, state0) => {
     camera.aspect = w / h
     // A narrow screen needs the camera farther back so the solid's width still fits.
     const ins = S.insets
+    if (ins.side) { resizeSideways(w, h, ins.side); return }
     // On a phone the knives' panel sits across the stage, above the dock: the solid lives in what is left above it.
     const under = w > 700 ? 0 : dock.offsetHeight + 16
     const free = Math.max(140, h - ins.top - ins.bottom - under)
@@ -901,6 +905,19 @@ export const mount: MountMode = (root, host, state0) => {
     const drawerW = !drawer.hidden && w > 900 ? 448 : 0
     const ox = (ins.left - ins.right - drawerW) / 2, oy = (ins.top - ins.bottom - under) / 2
     camera.setViewOffset(w, h, -ox, -oy, w, h)
+    camera.updateProjectionMatrix()
+  }
+  /** On a phone held sideways the solid takes the bigger free room: beside the knives' panel, or above it. */
+  function resizeSideways(w: number, h: number, side: number) {
+    const ins = S.insets, edge = 10
+    const beside = { l: ins.left + dock.offsetWidth + edge, t: ins.top, r: w - side, b: h - edge }
+    const above = { l: ins.left, t: ins.top, r: w - side, b: h - edge - dock.offsetHeight - edge }
+    const size = (r: typeof beside) => Math.min(r.r - r.l, r.b - r.t)
+    const room = size(beside) >= size(above) ? beside : above
+    const want = Math.min(controls.maxDistance, (FIT * h) / Math.max(90, size(room)))
+    if (Math.abs(camera.position.length() - want) > 0.3 && !resized) camera.position.setLength(want)
+    resized = true
+    camera.setViewOffset(w, h, (w - room.l - room.r) / 2, (h - room.t - room.b) / 2, w, h)
     camera.updateProjectionMatrix()
   }
   const ro = new ResizeObserver(() => { resized = false; resize() })

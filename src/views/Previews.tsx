@@ -148,7 +148,7 @@ function Grid({ colors, look, gamut, onPick }: Props) {
 
 function Print({ colors, look, gamut, print }: Props) {
   if (!print) {
-    return <div className="print-empty">In <b>Make</b>, choose <b>For print</b> to see each colour as ink percentages and which ones a press cannot print.</div>
+    return <div className="print-empty"><p>In <b>Make</b>, choose <b>For print</b> to see each colour as ink percentages and which ones a press cannot print.</p></div>
   }
   return (
     <div className="print-list">

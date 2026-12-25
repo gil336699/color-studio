@@ -20,6 +20,10 @@ describe('child words', () => {
     expect(childWord('pattern')?.to).toBe('leopard')
     expect(childWord('camouflage')?.to).toBe('leopard')
   })
+  it('answers the question the sky is there for', () => {
+    expect(childWord('Why is the sky blue?')?.to).toBe('midday')
+    expect(childWord('why is the ocean cold')).toBeNull()
+  })
   it('forgives capitals, spaces and an excited ending', () => {
     expect(childWord('  RAINBOW!! ')?.to).toBe('golden hour')
     expect(childWord('blue?')?.to).toBe('midday')

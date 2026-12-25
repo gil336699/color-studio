@@ -184,7 +184,7 @@ const changed = (p: Palette): number => (p.changes ?? 0) + 1
  * Fit locked colours into a new list: each locked colour takes the place of the nearest new colour (OKLab distance),
  * keeping that place's share; locked colours with no place left are added at the end with an average share.
  */
-export function keepLocked(list: readonly Oklch[], shares: readonly number[] | null, old: Palette): { list: Oklch[]; shares: number[] | null; fixed: (Swatch | null)[] } {
+export function keepLocked(list: readonly Oklch[], shares: readonly number[] | null, old: Pick<Palette, 'colors' | 'locked'>): { list: Oklch[]; shares: number[] | null; fixed: (Swatch | null)[] } {
   const out = [...list]
   const fixed: (Swatch | null)[] = list.map(() => null)
   let sh = shares ? [...shares] : null

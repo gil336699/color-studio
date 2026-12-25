@@ -1,4 +1,5 @@
 // Sky: drag the sun, and the physics of light in air makes the palette. Hold to see why.
+import { hasWord } from '../lib/words'
 import { SPACES, oklabToOklch, rgbToOklab, type Oklch } from '../engine'
 import { GAMUT, clamp } from '../modes/shared/kit'
 import { mainColours, type Frame, type Knob, type Source, type Why } from '../frame'
@@ -379,17 +380,17 @@ export class SkySource implements Source {
 
   tune(w: string): string | null {
     const set = (el: number, mie: number | null, line: string, mist = AIR.mist) => { this.sunEl = clamp(el, SUN_MIN, SUN_MAX); this.sunAz = 4; if (mie !== null) this.air.mie = mie; this.air.mist = mist; this.changed(); if (this.active) this.palette(true); return line }
-    if (/mist|fog/.test(w)) return set(2.5, 0.012, 'Morning mist: cold air settles in the valleys overnight and its water condenses into droplets. They scatter every colour, so each valley glows pale behind the ridge in front.', 0.35)
-    if (/sunrise|dawn|morning/.test(w)) return set(1.2, 0.01, 'Sunrise: the sun just up behind the hills, through clean morning air, with mist in the valleys.', 0.18)
-    if (/golden/.test(w)) return set(6, 0.016, 'Golden hour: the sun 6° up, its light through 9× the air.')
-    if (/afternoon/.test(w)) return set(22, 0.016, 'Afternoon: the sun 22° up.')
-    if (/\bnoon|midday|day\b|summer sky|blue sky/.test(w)) return set(34, 0.01, 'Midday: a short path through the air, white sun, blue sky.')
-    if (/sunset|evening/.test(w)) return set(0.6, 0.02, 'Sunset: the sun 0.6° up, its light through 28× the air.')
-    if (/dusk|twilight|blue hour/.test(w)) return set(-5, 0.012, 'Blue hour: the sun 5° below the horizon. Only the higher air is still in sunlight.')
-    if (/night/.test(w)) return set(SUN_MIN, 0.012, 'Nightfall: the sun 6° below, where civil twilight ends. The sky overhead goes dark first; the last glow stays low where the sun went down. The model stops here.')
-    if (/haz|smog|dust|fog|mist/.test(w)) return set(Math.max(this.sunEl, 8), 0.07, 'Hazy air: droplets and dust scatter all colours about equally, so the sky turns milky.')
-    if (/clear|crisp|mountain air/.test(w)) return set(Math.max(this.sunEl, 12), 0.004, 'Crystal-clear air: almost only molecules scatter. Deep blue.')
-    if (/mountain|hill|distance|far/.test(w)) return set(14, 0.02, 'Hold on a far ridge: air between you and it makes it paler; with the sun high or behind you, it also turns blue.')
+    if (hasWord(w, 'mist|misty|fog|foggy')) return set(2.5, 0.012, 'Morning mist: cold air settles in the valleys overnight and its water condenses into droplets. They scatter every colour, so each valley glows pale behind the ridge in front.', 0.35)
+    if (hasWord(w, 'sunrise|dawn|morning')) return set(1.2, 0.01, 'Sunrise: the sun just up behind the hills, through clean morning air, with mist in the valleys.', 0.18)
+    if (hasWord(w, 'golden')) return set(6, 0.016, 'Golden hour: the sun 6° up, its light through 9× the air.')
+    if (hasWord(w, 'afternoon')) return set(22, 0.016, 'Afternoon: the sun 22° up.')
+    if (hasWord(w, 'noon|midday|day|summer sky|blue sky')) return set(34, 0.01, 'Midday: a short path through the air, white sun, blue sky.')
+    if (hasWord(w, 'sunset|evening')) return set(0.6, 0.02, 'Sunset: the sun 0.6° up, its light through 28× the air.')
+    if (hasWord(w, 'dusk|twilight|blue hour')) return set(-5, 0.012, 'Blue hour: the sun 5° below the horizon. Only the higher air is still in sunlight.')
+    if (hasWord(w, 'night|midnight|nightfall|night-time|nighttime')) return set(SUN_MIN, 0.012, 'Nightfall: the sun 6° below, where civil twilight ends. The sky overhead goes dark first; the last glow stays low where the sun went down. The model stops here.')
+    if (hasWord(w, 'haze|hazy|smog|dust|dusty')) return set(Math.max(this.sunEl, 8), 0.07, 'Hazy air: droplets and dust scatter all colours about equally, so the sky turns milky.')
+    if (hasWord(w, 'clear|crisp|mountain air')) return set(Math.max(this.sunEl, 12), 0.004, 'Crystal-clear air: almost only molecules scatter. Deep blue.')
+    if (hasWord(w, 'mountain|hill|distance|far')) return set(14, 0.02, 'Hold on a far ridge: air between you and it makes it paler; with the sun high or behind you, it also turns blue.')
     return null
   }
 

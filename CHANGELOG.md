@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.3 2026-12-24
+
+Twelve fixes from two rounds of testing: your palette and your locks stay put, and every button can be reached on tablets and on phones held sideways.
+
+- **A reload keeps your own palette.** If you typed a colour, picked a rule or pasted codes and had never dragged the sky, reloading the page replaced your palette with the sky's colours.
+- **Garden keeps locked colours.** Growing, splitting, going back or planting a photo could change a locked colour and unlock it. Now every flower holds your locked colours, and so does the palette you take.
+- **Undo is in reach on tablets.** On an upright iPad, Look inside sat on top of Undo, so a tap on Undo opened the wrong thing. The top bar now gives up room in steps as the window narrows.
+- **Escape closes Make and Help.** If a colour's card was open first, Escape did nothing. The card now closes when Make or Help opens, and Tab stays inside them.
+- **Solid is in view on a phone held sideways.** Its knives sit in the bottom left corner, and the colour solid has the space beside them. Before, the controls covered it.
+- **Drag from the tip.** A drag that started on "Drag the sun" selected its text. Now it moves the sun.
+- **Words match as whole words.** "Why is the sky blue" gave a star, and "campus" a wood fire. The first now opens a midday sky, and a word hidden inside another one no longer counts.
+- **Number keys in Look inside.** 1 to 6 changed the view but left the focus on the old tab, and ↑ ↓ did nothing there. The focus now follows, and ↑ ↓ change the selected colour's value.
+- **Print reads as one paragraph.** In use's print tile broke one sentence into five lines.
+- **Bigger buttons on a phone held sideways.** The variations are 44 points tall (they were 36), in one row that scrolls.
+- **Easier to read on a first visit.** The names of the resting variations now have at least 4.5 : 1 contrast (it was 4.05 : 1 in light mode).
+- **Clearer help when a word is not known.** It said "Try a picture below", but the pictures are above that line. It now says they are under the search box. The / key also works where the word field is a button.
+
 ## 0.7.2 2026-12-23
 
 Three more fixes found while filming.

@@ -137,7 +137,9 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
     const main = (focusSel ? el?.querySelector<HTMLElement>(focusSel) : null) ?? el?.querySelector<HTMLElement>('.actions button:last-child') ?? el?.querySelector<HTMLElement>('.dialog-done')
     ;(main ?? first[first.length - 1] ?? el)?.focus({ preventScroll: true })
     if (el) el.scrollTop = 0
+    // Heard on the whole page, so the keys still work if focus ends up behind the dialog. Only the top dialog answers.
     const key = (e: KeyboardEvent) => {
+      if (Array.from(document.querySelectorAll('.dialog')).at(-1) !== el) return
       if (e.key === 'Escape') {
         e.stopPropagation()
         onClose()
@@ -148,15 +150,15 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
         if (e.shiftKey && i <= 0) {
           e.preventDefault()
           f[f.length - 1].focus()
-        } else if (!e.shiftKey && i === f.length - 1) {
+        } else if (!e.shiftKey && (i < 0 || i === f.length - 1)) {
           e.preventDefault()
           f[0].focus()
         }
       }
     }
-    el?.addEventListener('keydown', key)
+    document.addEventListener('keydown', key)
     return () => {
-      el?.removeEventListener('keydown', key)
+      document.removeEventListener('keydown', key)
       prev?.focus?.()
     }
   }, [onClose, focusSel])
