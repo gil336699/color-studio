@@ -14,6 +14,8 @@ const SHORTCUTS: [string, string][] = [
   ['Space, or New', 'A new scene (or, on Skin and in Look inside, a new palette from the chosen rule)'],
   ['Tap a check', 'Reads in grey shows everything in grey; Red–green safe shows it as a colour-blind eye may see it'],
   ['/', 'Type a word (dusk, candle, now), a job (festival, diagram), a colour idea (triad, hue), “6 colours”, a rule or a hex code'],
+  ['F, or the bookmark', 'Keep the palette on your shelf; again takes it off'],
+  ['⇧F, or Shelf', 'Your shelf: every kept palette side by side, in the same picture'],
   ['− and + under the palette', 'One colour fewer or one more; the next scenes and rules give as many'],
   ['Click a colour', 'Its card: values, hex, copy, lock, look inside'],
   ['L', 'Lock or unlock the open colour'],

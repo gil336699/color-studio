@@ -57,6 +57,11 @@ export function Dock(props: {
   fewest: number
   most: number
   onCount: (n: number) => void
+  /** The palette on screen is on the shelf, and how many are there. */
+  kept: boolean
+  shelf: number
+  onShelve: () => void
+  onShelf: () => void
   /** The gradient row's label ("The sky's gradient"). */
   gradientLabel?: string
   /** The pointer is over the whisper, or Why? opened it: hold it on screen. */
@@ -218,6 +223,17 @@ export function Dock(props: {
               style={{ background: `linear-gradient(90deg in oklab, ${grad.map((c) => css(c, props.gamut)).join(', ')})` }} onClick={props.onGradient} />
             {/* How many colours: right under the strip, whose colours it adds to and takes from. At an end the button stays
                 focusable and says why it cannot go further. */}
+            {/* Keep it for later, and the shelf where the kept ones stand side by side (there once something is kept). */}
+            {props.shelf ? (
+              <button type="button" className="f-shelf" aria-label={`Shelf, ${props.shelf} ${props.shelf === 1 ? 'palette' : 'palettes'}`} data-tip="Your shelf: every palette you kept, side by side" data-key="⇧F" onClick={props.onShelf}>
+                <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3 16.5h14M5 13.5v-9M8.7 13.5v-9M12 13.2l2.6-8.4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+                <span className="f-shelf-w">Shelf </span>{props.shelf}
+              </button>
+            ) : null}
+            <button type="button" className={props.kept ? 'f-keep on' : 'f-keep'} aria-pressed={props.kept} aria-label="Keep this palette on the shelf" data-key="F"
+              data-tip={props.kept ? 'On your shelf. Press to take it off.' : 'Keep this palette on your shelf, to compare it with others and come back to it'} onClick={props.onShelve}>
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M5.5 3.5h9v13L10 13l-4.5 3.5z" fill={props.kept ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
+            </button>
             <div className="f-count" role="group" aria-label="How many colours">
               <button type="button" aria-label="One colour fewer" aria-disabled={atLeast} onClick={() => props.onCount(n - 1)}
                 data-tip={!atLeast ? 'One colour fewer: of the two closest, one goes' : props.fewest > 2 ? `${props.fewest} colours are locked, so ${props.fewest} is the fewest` : 'A palette needs at least 2 colours'}><span aria-hidden="true">−</span></button>

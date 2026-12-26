@@ -35,7 +35,7 @@ Every push to `main` is built and published to GitHub Pages by `.github/workflow
 - **Top left:** the four sources by name, **New** (another scene of the same kind), a field for words (dusk, candle, warm), jobs (festival, diagram), colour ideas (triad, hue), “6 colours” or a hex code, and Undo when there is history.
 - **Top right:** **Look inside**, **Your picture**, **?** for help and **Make** for export, the only tinted button.
 - **Your picture:** a card over the scene that shows a drawing or photo in the palette's colours, live: drag the sun and the picture changes with it. It starts on Hokusai's Great Wave, so there is something to play with first. Open, drop or paste a file of your own; it stays on your device.
-- **Bottom:** one glass panel: six variations, the palette strip (each colour as wide as its share; drag the seams; click a colour for its card), the gradient (click it to export), **− 6 colours +** and three checks you can tap. The whisper above it says what just happened, and why.
+- **Bottom:** one glass panel: six variations, the palette strip (each colour as wide as its share; drag the seams; click a colour for its card), the gradient (click it to export), a bookmark that keeps the palette on your **shelf**, **− 6 colours +** and three checks you can tap. The whisper above it says what just happened, and why.
 - **A colour's card:** its value, chroma and hue, its share, its contrast as text on white and on black, nine steps of the same colour from light to dark, its hex, Copy, Lock, Look inside and Remove.
 - **Look inside:** the deeper views, with Done to come back: **Solid** (the colour solid as Voronoi cells, in seven models, with knives that move through it), **Garden** (palettes that grow, mutate and split), **Room** (one colour all around you), **Grow** (living patterns), **In use** (gradient, painting, interface, chart, contrast grid, print) and **Values** (each colour's value series).
 
@@ -52,7 +52,8 @@ The first visit starts without reading: a ghost fingertip shows the first drag, 
 3. **Choose how many.** Press + or − under the strip. On a scene, the colours are read again from the same sky or leaf; anywhere else the others stay as they are and one is added or taken. A new colour is a step between two of yours, or, for charts and diagrams, one far from all of them. The number stays on for the next scenes and rules (its chip above the strip turns that off), and locked colours are never the ones that go.
 4. **Vary it.** Hover a variation to preview it; click to keep it. On a scene, a kept variation stays on as a chip, so the next drag keeps it too. Lock a colour you love in its card, and new scenes, variations and Garden's flowers keep it.
 5. **Set the shares.** Drag the seams between colours in the strip.
-6. **Check it.** Tap Reads in grey or Red–green safe to see the whole screen that way; a weak check has a fix you can preview.
+6. **Keep it and compare.** Press the bookmark (or F), change the palette, and keep another. The shelf (⇧F) shows them all side by side in the same picture, in colour, in grey or as a colour-blind eye may see them. Use brings one back.
+7. **Check it.** Tap Reads in grey or Red–green safe to see the whole screen that way; a weak check has a fix you can preview.
 6. **Use your own colour.** Type a hex code and Skin builds palettes around it.
 7. **Look inside** for the colour solid, Garden, Room, Grow, the palette in use and each colour's values.
 8. **Try it on a drawing.** Your picture shows your own art in the palette's colours; press and hold to see it as it was. **Take its colours** goes the other way: a palette from the picture, each colour at the room it takes.
@@ -155,6 +156,7 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | Gradient picture | .gradient.png | The gradient as a 300 dpi picture, for any app |
 | SVG gradient | .gradient.svg | A real-size bar; extra stops hold the blend in apps that only blend sRGB |
 | SVG card / PNG card | .svg / .png | A real-size swatch card with hex, OKLCH, Lab and inks; PNG at 300 dpi |
+| Shelf file | .json | Every kept palette with its name, recipe, locks and scene; saved and opened in the shelf |
 | Palette file | .json | Opens again with its recipe, locks and the animal you made |
 | Text | .txt | Hex codes and names |
 
@@ -166,6 +168,9 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | Sky, Leaf, Glow, Skin | Top left (a menu on phones) | The four sources |
 | New | Top left | Another scene of the same kind: another sky, tree or light; on Skin, a new palette from the rule |
 | Word field | Top left (a search button on tablets and phones, and in ⋯ on phones) | Words (dusk, autumn, warm, pastel, candle), plain colour and nature words (pink, ocean, rainbow, fire), jobs, colour ideas, a number of colours, rule names, variation names or a hex code; while it has focus, six picture buttons and six words sit under it. See the next table |
+| Bookmark | Under the strip, right | Keeps the palette on the shelf; filled when it is there, and pressing again takes it off |
+| Shelf | Beside the bookmark, once something is kept | Every kept palette as a card. Colours, Painting, Interface, Chart or Pattern changes the picture on all of them at once; In grey and Red–green change how all are seen. Use brings a palette back with its room, locks and scene (one Undo returns); the name can be typed over and exports use it; × takes it off, with Undo |
+| Save the shelf, Open… | In the shelf | One file with every palette. Opening it adds what is missing and replaces nothing |
 | − 6 colours + | Under the strip, right | One colour fewer or one more, from 2 to 12. At an end the button says why |
 | Undo | Top left | Appears when there is history; the whisper names what it undid |
 | Look inside, ? and Make | Top right (Look inside and ? in ⋯ on phones) | The deeper views; Help; export, links, Save picture and Open |
@@ -199,6 +204,7 @@ A locked colour leads: the wheel ideas and Harmony are built on its hue, and it 
 | + − 0 (Skin, scene selected) | Shrink the marks, grow them back, full size |
 | Space | A new scene; on Skin and in Look inside, a new palette from the rule |
 | / | Type a word, a job, a colour idea, “6 colours”, a rule or a hex code; in Look inside it goes back to the scene first |
+| F, ⇧F | Keep the palette on the shelf (again takes it off); open the shelf |
 | L | Lock or unlock the open colour |
 | Delete | Remove the open colour |
 | ⌘Z, ⇧⌘Z | Undo, redo |
@@ -237,7 +243,7 @@ In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → 
 | --- | --- |
 | Building a print model the first time CMYK mode needs it | about 180 ms (Apple silicon), on the main thread |
 | Separating one colour into inks | about 2–5 ms (two starts per black level, so dark colours get black ink) |
-| App size | 260 kB gzip for the first screen, plus 24 kB for Skin's plates, 134 kB for three.js and 8–30 kB for each view, loaded when first shown |
+| App size | 267 kB gzip for the first screen, plus 24 kB for Skin's plates, 134 kB for three.js and 8–30 kB for each view, loaded when first shown |
 | Print data | 3 Fogra files, 240 kB together, each loaded the first time it is picked |
 
 - CMYK is not a printer profile. Your own `.icc` profiles, GRACoL and Japan Color are planned.
@@ -251,6 +257,7 @@ In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → 
 - The sun stops at 6° below the horizon (the end of civil twilight). The sky has no clouds, and refraction only flattens the low sun's disc (the sky itself is not bent); a real low sun is also redder along its lower edge, whose light crosses more air, but the drawn disc keeps one colour from top to bottom; leaves use simple pigment bands placed at their living-leaf positions, not measured spectra; daylight is a 6500 K blackbody, not the CIE D65 table.
 - Procreate swatches are written to the format other tools use; they have not been tried on a real iPad yet.
 - On a wide-gamut (Display P3) screen the sky and the glow are drawn in P3, but their palettes are taken in sRGB, so the most saturated sunset and flame colours in the strip can be a little duller than on screen.
+- The shelf holds 60 palettes and lives in this browser only: clearing the browser's data clears it. Save it as a file to keep it safe or to take it to another device.
 - A reload keeps your palette and its number of colours, but it turns off the kept-variation chips and Reads in grey.
 - The word field matches words, it does not understand sentences: a line with two jobs in it uses the first in its list (an event, then a chart or a diagram, then a poster, then an app). Jobs are starting points made from colour rules, not from studies of festivals or weddings.
 - With many colours, a scene runs out of its own: the rest are steps between them, so the number is always the one you asked for.
@@ -277,8 +284,8 @@ src/
   nature/              spectral colour (CIE observer, Planck, daylight, tone map), the sky model and the flock
   components/          dock (whisper, variations, strip, checks), colour card, Look inside bar, Mood pad, Make, help
   modes/               Explore (three.js solid, Voronoi cells, maps), Garden, Room, Grow, each plain TypeScript
-  views/               Previews, the Gradient tile, Bench, pixel painting
-  lib/                 walls, print conditions, gradient settings, value text, Voronoi, downloads
+  views/               Previews, the four pictures that wear a palette, the Gradient tile, Bench, pixel painting
+  lib/                 the shelf, typed words, walls, print conditions, gradient settings, value text, Voronoi, downloads
 vendor/color-engine/   the shared engine, a git submodule: spaces, gamut, differences, colour blindness,
                        contrast, generators (mood flow, chord), composition, scores, files, exports, print
 vendor/voronoi-studio/ Voronoi Studio's engine, a git submodule (MIT)

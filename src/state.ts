@@ -216,8 +216,8 @@ export function clampToWall(lch: Oklch, wall: Pick<Wall, 'cMax'>): { lch: Oklch;
   return c > w ? { lch: { l, c: w, h }, atWall: true } : { lch: { l, c, h: c < 1e-4 && !Number.isFinite(lch.h) ? NaN : h }, atWall: false }
 }
 
-/** Actions that never count as editing the colours: the scene's hand-over, history, the gamut and the press mode. */
-const NOT_EDITS = new Set<Action['type']>(['set-palette', 'step-scene', 'undo', 'redo', 'gamut', 'mode', 'lock', 'select', 'rename', 'vision', 'squint', 'view', 'free-count', 'clear-history', 'begin', 'cancel'])
+/** Actions that never count as editing the colours: the scene's hand-over, a palette loaded whole (it says itself where it is from), history, the gamut and the press mode. */
+const NOT_EDITS = new Set<Action['type']>(['set-palette', 'load', 'step-scene', 'undo', 'redo', 'gamut', 'mode', 'lock', 'select', 'rename', 'vision', 'squint', 'view', 'free-count', 'clear-history', 'begin', 'cancel'])
 
 export function reducer(s: StudioState, a: Action): StudioState {
   const t = reduce(s, a)

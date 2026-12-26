@@ -118,7 +118,7 @@ export function TooltipLayer() {
 }
 
 /** A modal dialog that traps focus and closes on Escape. */
-export function Dialog(props: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean; focus?: string }) {
+export function Dialog(props: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean; focus?: string; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   // Kept in a ref so a parent's new inline onClose on every render does not re-run the focus effect, which would pull
   // focus out of a text field after each key.
@@ -165,7 +165,7 @@ export function Dialog(props: { title: string; onClose: () => void; children: Re
 
   return (
     <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} className="dialog glass" role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1} style={props.wide ? { width: 'min(720px, 100%)' } : undefined}>
+      <div ref={ref} className={props.className ? `dialog glass ${props.className}` : 'dialog glass'} role="dialog" aria-modal="true" aria-label={props.title} tabIndex={-1} style={props.wide ? { width: 'min(720px, 100%)' } : undefined}>
         <div className="dialog-head">
           <h2>{props.title}</h2>
           <button type="button" className="dialog-done" onClick={onClose} data-tip="Close" data-key="Esc">Done</button>

@@ -5,8 +5,8 @@
 // One reducer holds the palette and its undo history, as in 0.2; the sources only ever hand it new palettes.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
-  cMax, CVD_MATRICES, docShares, docSwatches, lightnessFor, makeSwatch, nameOf, parseHex, parsePalette, parseShare, renamed, rgbToOklch, scorePalette, shareHash, toDoc, toHex, valueOf,
-  type CmykOf, type HarmonyModel, type Oklch, type PaletteDoc, type PrintModel, type Reason, type Station, type Swatch, type Vision, fitted, oklabToOklch,
+  cMax, CVD_MATRICES, lightnessFor, makeSwatch, nameOf, parseHex, parsePalette, parseShare, renamed, rgbToOklch, scorePalette, shareHash, toDoc, toHex, valueOf,
+  type CmykOf, type HarmonyModel, type Oklch, type PrintModel, type Reason, type Station, type Swatch, type Vision, fitted, oklabToOklch,
 } from './engine'
 import { ExportDialog, type Format } from './components/ExportDialog'
 import { Tip, type TipSpec } from './components/Tip'
@@ -28,6 +28,10 @@ import { Previews } from './views/Previews'
 import { Bench } from './views/Bench'
 import { screenP3, type Look } from './views/raster'
 import { cutNote, fitDoc } from './lib/open-doc'
+import { CHECKS, passes } from './lib/checks'
+import { isScene, paletteFromDoc } from './lib/palette-doc'
+import { addKept, colourLabel, dropKept, findKept, isShelf, mergeShelf, putBack, readShelf, renameKept, samePalette, SHELF_KEY, writeShelf, type Kept } from './lib/shelf'
+import { Shelf, SHELF_VIEWS, type ShelfView } from './components/Shelf'
 import { exactPlace, guessPlace, type Place } from './nature/place'
 import { animalFor, PATH } from './nature/coat-path'
 import { fetchWeather, weatherAir, weatherLine, type Weather } from './nature/weather'
@@ -51,6 +55,7 @@ import { GlowSource } from './sources/glow'
 import { PictureSource } from './sources/picture'
 
 const SAVE_KEY = 'color-studio/state/v1'
+const SHELF_VIEW_KEY = 'color-studio/shelf-view/v1'
 const VISION_CYCLE: Vision[] = ['normal', 'deutan', 'protan', 'tritan']
 const SOURCE_IDS = ['sky', 'leaf', 'glow', 'picture'] as const
 const PICTURE = SOURCE_IDS.indexOf('picture')
@@ -122,17 +127,7 @@ function SeeingFilters() {
 }
 
 
-function paletteFromDoc(doc: PaletteDoc, opened = true): Palette {
-  const colors = docSwatches(doc)
-  return { colors, locked: doc.colors.map((c) => !!c.locked), recipe: doc.recipe ?? { rule: 'value-plan', seed: newSeed(), n: colors.length }, name: doc.name === UNTITLED ? '' : doc.name, shares: docShares(doc), ratio: null, ...(opened ? { opened: true } : {}) }
-}
-
 interface Saved { state: StudioState; source: number; rule: RuleId; path: Station[] | null; seen: boolean; older?: boolean }
-const isScene = (x: unknown): x is SceneRef => {
-  if (!x || typeof x !== 'object') return false
-  const o = x as { source?: unknown; knobs?: unknown }
-  return typeof o.source === 'string' && !!o.knobs && typeof o.knobs === 'object' && Object.values(o.knobs as object).every((v) => typeof v === 'number' && Number.isFinite(v))
-}
 /** The autosaved palette, its scene, the source on screen and the Picture rule, if there is a good save. */
 function saved(): Saved | null {
   try {
@@ -141,7 +136,7 @@ function saved(): Saved | null {
     const j = JSON.parse(raw) as { doc: unknown; mode?: unknown; scene?: unknown; fromScene?: unknown; counted?: unknown; source?: unknown; rule?: unknown; path?: unknown; seen?: unknown }
     const p = parsePalette(JSON.stringify(j.doc))
     if (!p.ok) return null
-    const pal = paletteFromDoc(p.doc, false)
+    const pal = paletteFromDoc(p.doc, newSeed(), false)
     // A save from before 0.3 has no source: open it on the Picture, so the sky does not replace the palette.
     const older = j.source === undefined
     const source = older ? PICTURE : Math.max(0, SOURCE_IDS.indexOf(j.source as (typeof SOURCE_IDS)[number]))
@@ -166,7 +161,7 @@ function boot(): Boot {
     if (f && !f.ok) return before ? { ...before, opened: f.error } : { state: initialState(), source: 0, rule: 'natural', path: null, seen: false, opened: f.error }
     if (f?.ok) {
       const shared = f.doc
-      const s = initialState({ ...paletteFromDoc(shared), scene: sceneFromHash(location.hash) }, shared.gamut)
+      const s = initialState({ ...paletteFromDoc(shared, newSeed()), scene: sceneFromHash(location.hash) }, shared.gamut)
       const past = before ? [{ palette: before.state.palette, gamut: before.state.gamut }] : []
       // A shared palette opens on the Picture, so the scene on screen does not replace it.
       return { state: { ...s, mode: before?.state.mode ?? s.mode, past }, source: PICTURE, rule: before?.rule ?? 'natural', path: before?.path ?? null, seen: true, opened: `Opened a shared palette: ${titleOf(shared.name)}${cutNote(f.cut)}${before ? '. ⌘Z brings back yours.' : ''}` }
@@ -206,13 +201,14 @@ const FIXES: Partial<Record<Reason['id'], readonly VarId[]>> = {
   'red-green': ['contrast', 'fewer', 'calmer'],
   contrast: ['contrast', 'deeper', 'lighter'],
 }
-/** A check passes unless weak; value steps pass only when good, since a middling step's sentence says the two colours merge in grey. */
-const passes = (id: Reason['id'], verdict: Reason['verdict'] | undefined) => !verdict || (id === 'value-steps' ? verdict === 'good' || verdict === 'info' : verdict !== 'weak')
-const CHECKS: readonly { id: Reason['id']; label: string; short?: string }[] = [
-  { id: 'value-steps', label: 'Reads in grey', short: 'In grey' },
-  { id: 'red-green', label: 'Red–green safe', short: 'Red–green' },
-  { id: 'contrast', label: 'Text contrast' },
-]
+/** The shelf stored in this browser. If part of it is damaged, the text is set aside before anything is written over it. */
+function readShelfHere(): readonly Kept[] {
+  try {
+    const raw = localStorage.getItem(SHELF_KEY), { list, bad } = readShelf(raw)
+    if (raw && (bad || (!list.length && !isShelf(raw)))) localStorage.setItem(`${SHELF_KEY}/damaged`, raw)
+    return list
+  } catch { return [] }
+}
 
 export function App() {
   const [start] = useState(boot)
@@ -256,6 +252,7 @@ export function App() {
   useLayoutEffect(() => { insideRef.current = inside })
   const [exporting, setExporting] = useState(false)
   const [help, setHelp] = useState(false)
+  const [shelfOpen, setShelfOpen] = useState(false)
   // Phones: the search, Look inside and Help live in a ⋯ menu; the search opens as a full-width field.
   const [more, setMore] = useState(false)
   // Your picture: open, and the file dropped, pasted or picked (null: the sample print).
@@ -297,7 +294,7 @@ export function App() {
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t) }, [toast])
   // One voice: messages use the whisper; only while a dialog covers it do they show as a toast above the dialog.
   const covered = useRef(false)
-  useEffect(() => { covered.current = exporting || help })
+  useEffect(() => { covered.current = exporting || help || shelfOpen })
   const status = useCallback((text: string) => { if (covered.current) setToast({ text, at: now() }); else setWhisper({ text, at: now() }) }, [])
   const coarse = useMedia('(pointer: coarse)')
 
@@ -704,7 +701,7 @@ export function App() {
     if (!shared) return false
     const f = fitDoc(shared, 'This link')
     if (!f.ok) { status(f.error); return true }
-    dispatch({ type: 'load', palette: { ...paletteFromDoc(f.doc), scene: sceneFromHash(hash) }, gamut: f.doc.gamut, at: now(), text: `Opened a shared palette: ${titleOf(f.doc.name)}` })
+    dispatch({ type: 'load', palette: { ...paletteFromDoc(f.doc, newSeed()), scene: sceneFromHash(hash) }, gamut: f.doc.gamut, at: now(), text: `Opened a shared palette: ${titleOf(f.doc.name)}` })
     go(PICTURE, true)
     say(`Opened a shared palette: ${titleOf(f.doc.name)}${cutNote(f.cut)}. ⌘Z brings back yours.`)
     return true
@@ -785,6 +782,70 @@ export function App() {
   const openMake = useCallback((from: Format | null = null) => { leaveCard(); setMakeFrom(from); setExporting(true); tipDone('make') }, [leaveCard, tipDone])
   const openHelp = useCallback(() => { leaveCard(); setHelp(true) }, [leaveCard])
 
+  // ---- The shelf: palettes kept in this browser, side by side. Written as each one is kept, not later, so a closed tab
+  // loses nothing; another tab's shelf arrives here through the storage event.
+  const [shelf, setShelf] = useState<readonly Kept[]>(readShelfHere)
+  const [removed, setRemoved] = useState<{ k: Kept; index: number } | null>(null)
+  const [shelfView, setShelfView] = useState<ShelfView>(() => { let v: string | null = null; try { v = localStorage.getItem(SHELF_VIEW_KEY) } catch { /* storage blocked */ } return SHELF_VIEWS.find((x) => x === v) ?? 'painting' })
+  useEffect(() => {
+    const f = (e: StorageEvent) => { if (e.key === SHELF_KEY) setShelf(readShelf(e.newValue).list) }
+    window.addEventListener('storage', f)
+    return () => window.removeEventListener('storage', f)
+  }, [])
+  /** Shows and stores a new shelf. False when the browser would not store it: it then lasts as long as this page. */
+  const changeShelf = useCallback((list: readonly Kept[]): boolean => {
+    setShelf(list)
+    try { localStorage.setItem(SHELF_KEY, writeShelf(list)); return true } catch { return false }
+  }, [])
+  const NOT_STORED = 'This browser could not store it, so it lasts until you close the page. Save the shelf as a file to keep it.'
+  const kept = useMemo(() => findKept(shelf, palette) ?? null, [shelf, palette])
+  /** A name for the palette on screen: yours, the scene's own words, the rule that just made it, or its two strongest colours. */
+  const nameNow = useCallback((): string => {
+    if (palette.name.trim()) return palette.name.trim()
+    const src = stage.current?.source
+    if (palette.fromScene && palette.scene) {
+      const said = src?.id === palette.scene.source ? src.knob?.()?.text : undefined
+      // "Glow, 1900 kelvin, Candle flame": what it glows with is for the caption, not for a name.
+      return src && said ? (src.id === 'picture' ? said : sceneWords(src, said).split(':')[0]!) : stage.current?.sources.find((x) => x.id === palette.scene?.source)?.name ?? colourLabel(palette)
+    }
+    return RULES.find((r) => r.name === s.log[0]?.text)?.name ?? colourLabel(palette)
+  }, [palette, s.log])
+  const takeOff = useCallback((id: string) => {
+    const index = shelf.findIndex((k) => k.id === id), k = shelf[index]
+    if (!k) return
+    setRemoved({ k, index })
+    changeShelf(dropKept(shelf, id))
+  }, [shelf, changeShelf])
+  const undoRemove = useCallback(() => {
+    if (!removed) return
+    changeShelf(putBack(shelf, removed.k, removed.index))
+    setRemoved(null)
+  }, [removed, shelf, changeShelf])
+  const keepNow = useCallback(() => {
+    tipDone('keep')
+    if (kept) { takeOff(kept.id); status(`${kept.label} is off the shelf. Press again to put it back.`); return }
+    // The one just taken off goes back to its own place, with its name.
+    if (removed && samePalette(removed.k.palette, palette)) { undoRemove(); status(`${removed.k.label} is back on the shelf.`); return }
+    const r = addKept(shelf, { id: `k${now().toString(36)}${newSeed().toString(36)}`, at: now(), label: nameNow(), palette, gamut, rule })
+    if (r.error) { status(r.error); return }
+    setRemoved(null)
+    const stored = changeShelf(r.list), n = r.list.length, name = r.list[0]!.label
+    status(!stored ? NOT_STORED : n === 1 ? `Kept: ${name}. Change the palette and keep another, then open the shelf to see them side by side.` : `Kept: ${name}. ${n} palettes are on your shelf.`)
+  }, [kept, removed, palette, shelf, gamut, rule, nameNow, takeOff, undoRemove, changeShelf, status, tipDone])
+  const shelfCards = useMemo(() => shelf.map((k) => ({ ...k, shares: sharesOf(k.palette) })), [shelf])
+  /** The name the palette on screen would get, read when the shelf opens. */
+  const [shelfName, setShelfName] = useState('')
+  const openShelf = useCallback(() => { leaveCard(); setPreview(null); setRemoved(null); setShelfName(nameNow()); setShelfOpen(true) }, [leaveCard, nameNow])
+  const takeShelfFile = useCallback((text: string, from: string) => {
+    const r = readShelf(text), m = mergeShelf(shelf, r.list)
+    const left = r.bad + m.full
+    if (!r.list.length) { status(`${from} is a shelf with no palette Color Studio can read. Nothing was changed.`); return }
+    const stored = changeShelf(m.list)
+    openShelf()
+    const words = [m.added ? `${m.added} ${m.added === 1 ? 'palette' : 'palettes'} from ${from} joined your shelf.` : m.same ? `Every palette in ${from} is already on your shelf.` : '', m.added && m.same ? `${m.same} ${m.same === 1 ? 'was' : 'were'} already here.` : '', left ? `${left} could not be added.` : '', stored ? '' : NOT_STORED]
+    setToast({ text: words.filter(Boolean).join(' '), at: now() })
+  }, [shelf, changeShelf, openShelf, status])
+
   // ---- Files: open, paste, drop, save, share (as in 0.2). Opened colours show on the Picture.
   const fileInput = useRef<HTMLInputElement>(null)
   const loadText = useCallback((text: string, from: string) => {
@@ -792,6 +853,7 @@ export function App() {
     // A pasted Color Studio link opens as the link itself would, not as a text with hex codes in it.
     const link = linkHash(t)
     if (link && openLink(link)) return
+    if (isShelf(t)) { takeShelfFile(t, from); return }
     if ((t.startsWith('{') || t.startsWith('[')) && /color-studio\/palette/.test(t)) {
       try { JSON.parse(t) } catch { status('This palette file is damaged (it may have been cut short). Nothing was changed.'); return }
     }
@@ -800,10 +862,10 @@ export function App() {
     const f = fitDoc(p.doc, from)
     if (!f.ok) { status(f.error); return }
     const n = f.doc.colors.length
-    dispatch({ type: 'load', palette: { ...paletteFromDoc(f.doc), scene: sceneFromText(text) }, gamut: f.doc.gamut, at: now(), text: `Opened ${from}: ${n} colours` })
+    dispatch({ type: 'load', palette: { ...paletteFromDoc(f.doc, newSeed()), scene: sceneFromText(text) }, gamut: f.doc.gamut, at: now(), text: `Opened ${from}: ${n} colours` })
     go(PICTURE, true)
     say(`Opened ${from}: ${n} colours${cutNote(f.cut)}. Undo brings back the last palette.${p.note ? ` ${p.note}` : ''}`)
-  }, [status, go, say, openLink])
+  }, [status, go, say, openLink, takeShelfFile])
   /** Wake the scene after Look inside. It keeps the palette it finds, instead of writing its own over it. */
   const wakeScene = useCallback(() => {
     mounted.current = null
@@ -833,6 +895,20 @@ export function App() {
     download(new Blob([`${JSON.stringify(docWithScene(docNow(), palette.scene), null, 2)}\n`], { type: 'application/json' }), name)
     status(`Saved ${name}`)
   }, [docNow, palette.name, palette.scene, status])
+  const saveShelf = useCallback(() => {
+    download(new Blob([`${JSON.stringify(JSON.parse(writeShelf(shelf)), null, 2)}\n`], { type: 'application/json' }), 'color-studio-shelf.json')
+    status('Saved color-studio-shelf.json')
+  }, [shelf, status])
+  /** Back to a kept palette: its colours, room, locks and scene, as one step Undo can take back. */
+  const bringBack = useCallback((id: string) => {
+    const k = shelf.find((x) => x.id === id)
+    if (!k) return
+    setShelfOpen(false)
+    dispatch({ type: 'load', palette: k.palette, gamut: k.gamut, at: now(), text: `${k.label}, from the shelf` })
+    // A palette without a scene is worn by Skin, as an opened file is, and New goes on with its rule.
+    if (!k.palette.scene) { setRule(k.rule); go(PICTURE, true) }
+    say(`${k.label}, from your shelf. Undo returns to the palette you had.`)
+  }, [shelf, go, say])
   const share = useCallback(() => {
     const url = `${location.origin}${location.pathname}#${withScene(shareHash(docNow()), palette.scene)}`
     navigator.clipboard.writeText(url).then(() => status('Link copied: it opens this palette with its shares.'), () => status('The browser did not allow copying the link.'))
@@ -1016,12 +1092,12 @@ export function App() {
     window.addEventListener('pointerdown', down, true)
     return () => window.removeEventListener('pointerdown', down, true)
   }, [])
-  useEffect(() => { if (!exporting && !help) tabbed.current = false }, [exporting, help])
+  useEffect(() => { if (!exporting && !help && !shelfOpen) tabbed.current = false }, [exporting, help, shelfOpen])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null
       if (e.key === 'Tab') tabbed.current = true
-      if (help || exporting || (t && t.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable], .dialog'))) return
+      if (help || exporting || shelfOpen || (t && t.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable], .dialog'))) return
       const mod = e.metaKey || e.ctrlKey
       if (mod) {
         const k = e.key.toLowerCase()
@@ -1047,6 +1123,8 @@ export function App() {
       // Space on a button reached with Tab presses it; otherwise Space always makes a new one.
       if (e.key === ' ' && !(onButton && tabbed.current && t?.matches(':focus-visible'))) { e.preventDefault(); renew(); return }
       if (e.key === '?') { openHelp(); return }
+      if (e.key === 'F' && e.shiftKey) { openShelf(); return }
+      if (e.key === 'f' || e.key === 'F') { keepNow(); return }
       if (!inside) {
         if (e.key === '/') { e.preventDefault(); if (ask.current?.offsetParent) ask.current.focus(); else setAskOpen(true); return }
         if (onButton && t?.closest('[role="slider"], [role="tab"], [role="radio"]')) return
@@ -1091,7 +1169,7 @@ export function App() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [help, exporting, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, closeInside, closeCard, closeYours, yours, removeColour, openMake, openHelp])
+  }, [help, exporting, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, closeInside, closeCard, closeYours, yours, removeColour, openMake, openHelp, shelfOpen, openShelf, keepNow])
 
   // ---- The colour card, opened from the strip.
   const openCard = useCallback((i: number) => {
@@ -1136,7 +1214,7 @@ export function App() {
   const narrow = useMedia('(max-width: 1100px)')
 
   // ---- The one tip on screen now, and where it points.
-  const tipBusy = !!inside || !!card || !!hold || help || exporting || more || askOpen || !!nowCard || !!previewOffer || !!yours
+  const tipBusy = !!inside || !!card || !!hold || help || exporting || shelfOpen || more || askOpen || !!nowCard || !!previewOffer || !!yours
   const tip = nextTip(tipMem, { source: source?.id ?? '', busy: tipBusy, returning, today, sinceDrag: clock.sinceDrag, idle: clock.idle, drags, snoozed, showing: shownTip })
   // A new tip came on screen: a returning visit counts it against its one a day.
   if (tip && tip !== shownTip) { setShownTip(tip); if (returning) setTipMem((m) => noteShown(m, true, today)) }
@@ -1163,6 +1241,7 @@ export function App() {
     : tip === 'seam' ? { text: 'Drag a line to give a colour more room', at: '.f-seam', side: 'above' }
     : tip === 'picture' ? { text: 'Grow it as animal patterns: Skin', at: '.f-sources [role="tab"]:nth-child(4), .f-source-pick', side: 'below' }
     : tip === 'yours' ? { text: 'Try them on a drawing', at: '.f-yours-btn, .f-more', side: 'below' }
+    : tip === 'keep' ? { text: 'Keep it, and compare it later', at: '.f-keep', side: 'above' }
     : { text: 'Take it out: Make', at: '.f-make', side: 'below' }
   const tipText = tipSpec?.text ?? ''
   useEffect(() => {
@@ -1388,6 +1467,7 @@ export function App() {
           gradient={gradLine} gradientTip={gradTip} gradientLabel={natural && natural.length > 1 && source ? GRAD_LABEL[source.id] ?? 'The scene’s gradient' : 'Light to dark'}
           offers={offers} showVariations={!inside} quietVariations={quietVariations} checks={checks} calmChecks={calmChecks} whisper={card === null ? whisper?.text ?? null : null}
           chips={inside ? [] : [...chips.map((id) => ({ id, name: VAR[id].name })), ...(count ? [{ id: 'count', name: `${count} colours`, tip: 'Turn this off: the next scene or rule chooses its own number of colours' }] : [])]}
+          kept={!!kept} shelf={shelf.length} onShelve={keepNow} onShelf={openShelf}
           count={colors.length} fewest={Math.max(MIN_COUNT, lockedCount)} most={MAX_COUNT} onCount={(n) => setCount(n)}
           onChipOff={(id) => { if (id === 'count') { dispatch({ type: 'free-count' }); say('The number is free again. The next scene or rule chooses its own.'); return } setChips((c) => c.filter((x) => x !== id)); const v = VAR[id as VarId]; if (v) say(`${v.name} is off. The next drag gives the scene’s own colours.`) }}
           natural={!!palette.fromScene} onWhisperHold={(h) => setWhisperHeld(h ? whisper?.text ?? null : null)} onWhy={() => setWhisper((w) => (w ? { ...w, at: now(), why: true } : w))}
@@ -1445,6 +1525,13 @@ export function App() {
               <button type="button" onClick={() => fileInput.current?.click()} data-tip="Open a palette file, CSS, a GIMP palette or hex codes (⌘O)">Open…</button>
             </div>
           } />
+      ) : null}
+      {shelfOpen ? (
+        <Shelf list={shelfCards} now={{ colors, shares, gamut, natural: !!palette.fromScene, label: shelfName }} nowId={kept?.id ?? null} look={look} harmony={harmony} view={shelfView} removed={removed ? { id: removed.k.id, label: removed.k.label } : null}
+          onView={(v) => { setShelfView(v); try { localStorage.setItem(SHELF_VIEW_KEY, v) } catch { /* storage blocked */ } }}
+          onGrey={() => dispatch({ type: 'squint', on: !s.squint })} onColourBlind={() => dispatch({ type: 'vision', vision: s.vision === 'normal' ? 'deutan' : 'normal' })}
+          onKeep={keepNow} onUse={bringBack} onRemove={takeOff} onUndo={undoRemove} onRename={(id, label) => changeShelf(renameKept(shelf, id, label))}
+          onSave={saveShelf} onOpen={() => fileInput.current?.click()} onClose={() => setShelfOpen(false)} />
       ) : null}
       {help ? <HelpDialog version={__APP_VERSION__} readAloud={readAloud} onReadAloud={(on) => { setReadAloud(on); if (on) speak('I will read the short lines aloud.') }} mode={inside && inside !== 'previews' && inside !== 'bench' ? modeInfo : null} onClose={() => setHelp(false)}
         onTipsAgain={() => { setTipMem(freshMemory()); setReturning(false); setSnoozed(new Set()); setShownTip(null); firstDrag.current = null; setHelp(false) }} /> : null}

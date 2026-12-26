@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0 2026-12-26
+
+**The shelf**: keep palettes, and see them side by side.
+
+- **Keep a palette.** The bookmark under the palette (or F) puts it on your shelf, from any scene and from Look inside. It gets a name by itself: "Sky, sun 7° up", "Festival", "Zebra". Press again to take it off.
+- **Compare them.** The shelf (⇧F) shows every kept palette in the same picture: colours, a painting, an interface, a chart or a pattern. One tap turns them all grey, or shows them as a red–green colour-blind eye may see them. The palette on screen stands with them.
+- **Go back to one.** Use brings it back with its room, its locks and its scene. One Undo returns to the palette you had.
+- **Name it.** Type over the name on a card; files and exports use it too.
+- **Save the shelf as a file,** to keep it safe or to take it to another device. Opening one adds the palettes you don't have and replaces nothing.
+- **Nothing is lost quietly.** Taking a palette off has an Undo, a full shelf (60) says so, one damaged palette does not take the others with it, and the app tells you if the browser cannot store the shelf.
+
 ## 0.8.1 2026-12-26
 
 Three fixes from the daily test.

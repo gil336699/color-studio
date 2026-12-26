@@ -52,7 +52,8 @@ describe('tips: one gesture at a time', () => {
     const m = doneWith('drag', 'hold', 'vary', 'grey', 'sources', 'card', 'seam')
     expect(nextTip(m, ctx())).toBe('picture')
     expect(nextTip(markDone(m, 'picture'), ctx())).toBe('yours')
-    expect(nextTip(markDone(markDone(m, 'picture'), 'yours'), ctx())).toBe('make')
+    expect(nextTip(markDone(markDone(m, 'picture'), 'yours'), ctx())).toBe('keep')
+    expect(nextTip(markDone(markDone(markDone(m, 'picture'), 'yours'), 'keep'), ctx())).toBe('make')
   })
   it('never shows a tip while something covers the screen', () => {
     expect(nextTip(freshMemory(), ctx({ busy: true }))).toBe(null)
