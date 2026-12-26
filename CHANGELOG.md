@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1 2026-12-26
+
+Three fixes from the daily test.
+
+- **"Warm tones" is warm.** Tones after another word opened the Value lesson, in a random colour. Now warm, pastel, autumn and sunset tones work like the word alone. "Tone" by itself still explains value.
+- **Keys 1 to 6 work after a click in Look inside.** They stopped once you had pressed a button there.
+- **An animal's name has its own place on Skin.** Long names ran over the ring around the chosen animal. The ring is now a circle, with the name below it.
+
 ## 0.8.0 2026-12-25
 
 Say what the palette is for, and how many colours it needs.

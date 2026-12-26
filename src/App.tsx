@@ -1057,9 +1057,9 @@ export function App() {
         if ((e.key === 'Delete' || e.key === 'Backspace') && card && colors.length > 2) { removeColour(card.i); return }
         return
       }
-      // Inside, 1 to 6 pick a view, in the order of the bar (also while the bar's own tab has focus, as it does when
-      // Look inside opens).
-      if (/^[1-6]$/.test(e.key) && (!onButton || t?.closest('.f-inside-bar'))) { const v = INSIDE_IDS[Number(e.key) - 1]; if (v) { setInside(v); return } }
+      // Inside, 1 to 6 pick a view, in the order of the bar. Also while a button has the focus, as it does after a click:
+      // a number does nothing on a button.
+      if (/^[1-6]$/.test(e.key)) { const v = INSIDE_IDS[Number(e.key) - 1]; if (v) { setInside(v); return } }
       // The word field is on the scene's bar: / goes back there to type the next word.
       if (e.key === '/') { e.preventDefault(); closeInside('ask'); return }
       // Inside: 0.2's keys for the selected colour, then the view's own keys.

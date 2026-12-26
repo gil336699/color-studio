@@ -109,8 +109,9 @@
 .cg-dice span { font-size: 17px; line-height: 1; }
 @media (pointer: coarse) { .cg-gene, .cg-dice { height: 34px; } }
 .coatwalk.mine .cw-ring { background: transparent; box-shadow: inset 0 0 0 2px var(--label-2, rgba(60, 60, 67, .6)); }
-.cw-ring { position: absolute; top: 0; bottom: 0; width: calc(100% / var(--n, 9)); transition: opacity .3s; transform: translateX(-50%); margin-left: 0; border-radius: 16px; background: var(--selected); box-shadow: var(--selected-shadow); }
-@media (pointer: coarse) { .coatwalk { height: 60px; } .cw-chip i { width: 30px; height: 30px; } }
+/* A circle round the swatch, with the name below it: a long name (Guineafowl) is wider than any slot. */
+.cw-ring { position: absolute; top: 1px; width: 32px; height: 32px; transition: opacity .3s; transform: translateX(-50%); border-radius: 50%; background: var(--selected); box-shadow: var(--selected-shadow); }
+@media (pointer: coarse) { .coatwalk { height: 60px; } .cw-chip i { width: 30px; height: 30px; } .cw-ring { width: 36px; height: 36px; } }
 .coat-back { position: absolute; z-index: 4; transform: translateX(-50%); min-height: 36px; padding: 0 16px; font: 500 14px/1 var(--font); color: var(--label); }
 .coat-back[hidden] { display: none; }
 @media (pointer: coarse) { .coat-back { min-height: 44px; } }

@@ -38,12 +38,12 @@ const IDEAS: readonly (readonly [string, Idea | RoomWord])[] = [
   ['triad|triadic', { rule: 'triad' }],
   ['tetrad|tetradic|square', { rule: 'square' }],
   ['analogous|neighbou?r', { rule: 'analogous' }],
-  ['monochrome|monochromatic|one hue|single hue|tints and shades|shades and tints', { rule: 'value-series', line: 'One hue, from light to dark. Tints are lighter, shades are darker. The steps in value do all the work.' }],
+  ['monochrome|monochromatic|tone[ -]on[ -]tone|one hue|single hue|tints and shades|shades and tints', { rule: 'value-series', line: 'One hue, from light to dark. Tints are lighter, shades are darker. The steps in value do all the work.' }],
   ['primary|primaries', { rule: 'primary' }],
   ['secondary|secondaries', { rule: 'secondary' }],
   ['chroma|saturation|intensity|colou?rfulness', { rule: 'chroma' }],
   ['hue|colou?r wheel|wheel', { rule: 'hue' }],
-  ['value|tone|tonal|greyscale|grayscale|lightness|light and dark|dark and light', { rule: 'value-series', line: VALUE }],
+  ['value|tonal|greyscale|grayscale|lightness|light and dark|dark and light', { rule: 'value-series', line: VALUE }],
   ['golden angle|golden ratio', { rule: 'sunflower' }],
   ['afterimage|after[ -]image|illusion|simultaneous contrast', { room: true, line: 'Three small experiments with your own eyes: stare for the afterimage, put one colour on two grounds, or guess which is lighter.' }],
 ]
@@ -51,7 +51,8 @@ const IDEAS: readonly (readonly [string, Idea | RoomWord])[] = [
 /** The first job or idea named anywhere in the text, or null. */
 export function ideaFor(text: string): Idea | RoomWord | null {
   for (const [list, idea] of IDEAS) if (hasWord(text, list)) return idea
-  return null
+  // "Tone" alone is value. After another word it only means colours: "warm tones" is warm.
+  return hasWord(text, 'tone') && !plainWord(text) ? { rule: 'value-series', line: VALUE } : null
 }
 
 const NUMBERS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
@@ -76,5 +77,6 @@ export function hueIn(text: string): number | null {
   return null
 }
 
-/** What a person adds around a word the scenes know: "autumn palette", "warm colours", "colours of a sunset". */
-export const plainWord = (text: string): string => tidy(text.replace(/\b(?:colou?rs?|palettes?|schemes?|swatch(?:es)?)\b/g, ' '))
+/** What a person adds around a word the scenes know: "autumn palette", "warm colours", "sunset tones". "Skin tones" stays
+ *  whole: those are people's colours, and "skin" alone opens the animals. */
+export const plainWord = (text: string): string => tidy(text.replace(/\b(?:colou?rs?|palettes?|schemes?|swatch(?:es)?|(?<!\bskin[ -])tones?)\b/g, ' '))

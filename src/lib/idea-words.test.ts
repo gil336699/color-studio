@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { childWord } from './child-words'
 import { countIn, hueIn, ideaFor, plainWord } from './idea-words'
 
 const rule = (t: string) => { const i = ideaFor(t); return i && 'rule' in i ? i.rule : i ? 'room' : null }
@@ -31,6 +32,12 @@ describe('job words', () => {
   })
   it('leaves the scenes, the animals and the variations their own words', () => {
     for (const w of ['sunset', 'dusk', 'night', 'summer', 'autumn', 'ginkgo', 'candle', 'star', 'campfire', 'zebra', 'leopard', 'warm', 'soft', 'pastel', 'contrast', 'dark', 'pink', 'ocean', 'rainbow', 'mist', 'shoes']) expect(rule(w), w).toBeNull()
+  })
+  it('reads "tone" as value only when it stands alone', () => {
+    for (const w of ['tone', 'tones', 'the tone', 'tone palette', 'tonal values', 'light and dark tones']) expect(rule(w), w).toBe('value-series')
+    expect(rule('tone on tone')).toBe('value-series')
+    for (const w of ['warm tones', 'pastel tones', 'autumn tones', 'sunset tones', 'earth tones', 'jewel tones', 'skin tones', 'skin tone palette']) expect(rule(w), w).toBeNull()
+    expect(rule('warm tones for a poster')).toBe('poster')
   })
   it('matches whole words only', () => {
     for (const w of ['graphite', 'webbed', 'mapping', 'cellar', 'signal', 'planted', 'department', 'evaluate']) expect(rule(w), w).toBeNull()
@@ -65,5 +72,10 @@ describe('the words around a word', () => {
     expect(plainWord('warm colours')).toBe('warm')
     expect(plainWord('colours of the sunset')).toBe('sunset')
     expect(plainWord('palette')).toBe('')
+    expect(plainWord('warm tones')).toBe('warm')
+    expect(plainWord('sunset tone palette')).toBe('sunset')
+  })
+  it('keeps "skin tones" whole, so it never opens the animals', () => {
+    for (const w of ['skin tones', 'skin tone palette', 'skin-tones']) expect(childWord(plainWord(w)), w).toBeNull()
   })
 })
