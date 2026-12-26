@@ -25,6 +25,7 @@ const SHORTCUTS: [string, string][] = [
   ['Your picture', 'A drawing or photo in your colours; press and hold it to see it as it was. Drop or paste one to open it'],
   ['⌘V', 'Paste hex codes, a palette file, a Coolors link or a picture'],
   ['Esc', 'Close the card; in Look inside, leave an experiment, then Look inside'],
+  ['The browser’s Back', 'Close Look inside, the shelf, Make or this help, one at a time; Forward opens it again'],
   ['?', 'This help'],
 ]
 

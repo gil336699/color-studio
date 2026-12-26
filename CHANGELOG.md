@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.1 2026-12-26
+
+The Back button works as you expect, and messages stay out of the way.
+
+- **The browser's Back button closes Look inside.** It used to leave the app. Back, or the swipe on a phone, now closes whatever covers the scene, one thing at a time: Make, Help or the shelf first, then Look inside. Forward opens it again. From the scene, Back leaves as before.
+- **Done and Escape leave nothing behind,** so one Back is always one step.
+- **A shared link pasted into the address bar while you are in Look inside** now opens on Skin, where you see the new palette worn.
+- **Messages no longer block buttons in Look inside.** After F, Space, + or Undo, the message lay over Solid's knives, Grow's patterns and Room's colours, and stayed while the mouse rested there, so clicks did nothing. It now stands above those controls, and clicks go through it.
+
 ## 0.9.0 2026-12-26
 
 **The shelf**: keep palettes, and see them side by side.

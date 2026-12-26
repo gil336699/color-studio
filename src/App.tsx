@@ -19,6 +19,7 @@ import { countIn, hueIn, ideaFor, plainWord } from './lib/idea-words'
 import { READ_KEY, speak, stopSpeaking } from './lib/read-aloud'
 import { TooltipLayer } from './components/Overlay'
 import { undoTarget } from './lib/undo-name'
+import { LOW_CONTROLS, restingBox, whisperLift } from './lib/whisper-lift'
 import { docWithScene, linkHash, sceneFromHash, sceneFromText, withScene } from './lib/scene-link'
 import { Dock, type Check, type Offer } from './components/Dock'
 import { ColourCard } from './components/ColourCard'
@@ -28,6 +29,7 @@ import { Previews } from './views/Previews'
 import { Bench } from './views/Bench'
 import { screenP3, type Look } from './views/raster'
 import { cutNote, fitDoc } from './lib/open-doc'
+import { BackSteps, type Layer } from './lib/back'
 import { CHECKS, passes } from './lib/checks'
 import { isScene, paletteFromDoc } from './lib/palette-doc'
 import { addKept, colourLabel, dropKept, findKept, isShelf, mergeShelf, putBack, readShelf, renameKept, samePalette, SHELF_KEY, writeShelf, type Kept } from './lib/shelf'
@@ -990,6 +992,32 @@ export function App() {
     else focusSoon('.f-seg[aria-current="true"], .f-seg')
   }, [wakeScene])
 
+  // ---- The browser's Back button closes what covers the scene, one layer at a time, and Forward opens it again.
+  const layers = useMemo<readonly Layer[]>(() => [...(inside ? ['inside' as const] : []), ...(shelfOpen ? ['shelf' as const] : []), ...(exporting ? ['make' as const] : []), ...(help ? ['help' as const] : [])], [inside, shelfOpen, exporting, help])
+  const lastInside = useRef<InsideId>('explore')
+  const showLayers = (to: readonly Layer[]) => {
+    if (!to.includes('help')) setHelp(false)
+    if (!to.includes('make')) setExporting(false)
+    if (!to.includes('shelf')) setShelfOpen(false)
+    if (inside && !to.includes('inside')) closeInside()
+    if (!inside && to.includes('inside')) openInside(lastInside.current)
+    if (!shelfOpen && to.includes('shelf')) openShelf()
+    if (!exporting && to.includes('make')) openMake()
+    if (!help && to.includes('help')) openHelp()
+  }
+  const showLayersNow = useRef(showLayers)
+  useLayoutEffect(() => { showLayersNow.current = showLayers; if (inside) lastInside.current = inside })
+  const backSteps = useRef<BackSteps | null>(null)
+  useEffect(() => {
+    const steps = new BackSteps(window.history, (to) => showLayersNow.current(to))
+    const moved = (e: PopStateEvent) => steps.moved(e.state)
+    backSteps.current = steps
+    window.addEventListener('popstate', moved)
+    steps.start()
+    return () => { window.removeEventListener('popstate', moved); steps.stop(); backSteps.current = null }
+  }, [])
+  useEffect(() => { backSteps.current?.now(layers) }, [layers])
+
   // Layout: the dock's top edge, so views inside keep their controls clear of it.
   const dockRef = useRef<HTMLDivElement>(null)
   const [insets, setInsets] = useState<Insets>({ top: 76, right: 12, bottom: 160, left: 12 })
@@ -1011,6 +1039,24 @@ export function App() {
     window.addEventListener('resize', measure)
     return () => { ro.disconnect(); window.removeEventListener('resize', measure) }
   }, [])
+  // In Look inside, the whisper stands above the view's own controls (Solid's knives, Grow's patterns, Room's colours).
+  // It is placed when it appears, when the view or the window changes, and after a click in the view (which can open or
+  // fold the controls).
+  useLayoutEffect(() => {
+    const dock = dockRef.current?.querySelector<HTMLElement>('.f-dock')
+    if (!dock) return
+    const view = inside ? document.querySelector<HTMLElement>('.f-inside') : null
+    const place = () => {
+      const low = view?.querySelector<HTMLElement>(LOW_CONTROLS)
+      dock.style.setProperty('--whisper-lift', `${whisperLift(low ? restingBox(low) : null, dock.getBoundingClientRect(), window.innerHeight)}px`)
+    }
+    let raf = 0
+    const soon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(place) }
+    place()
+    soon()
+    view?.addEventListener('click', soon)
+    return () => { cancelAnimationFrame(raf); view?.removeEventListener('click', soon) }
+  }, [inside, modeInfo, insets, win, whisper])
 
   // The host 0.2's modes use: every call becomes the same undoable action the frame uses.
   const latestColors = useRef(colors)

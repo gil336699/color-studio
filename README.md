@@ -211,6 +211,7 @@ A locked colour leads: the wheel ideas and Harmony are built on its hue, and it 
 | ⌘O, ⌘S, ⌘E | Open, save the palette file, Make |
 | ⌘V | Paste hex codes, a palette file, a Coolors link or a picture |
 | Esc | Close Make or Help; otherwise the bubble, then the card, then Look inside |
+| The browser's Back | Closes Look inside, the shelf, Make or Help, one at a time, and leaves the app only from the scene. Forward opens it again |
 | ? | Help |
 
 In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → its hue by 5°, Shift + ↑ ↓ its chroma; 1 to 6 pick a view; S squints; V the next colour-vision look. Solid: M next model, K next knife, C cells or smooth, I value lines, G maps, `,` and `.` move the knife, N scan. Garden: M mutate or split, U use the leaves. Room: A afterimage, C two rooms, W which is lighter, K keep.
@@ -262,7 +263,7 @@ In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → 
 - The word field matches words, it does not understand sentences: a line with two jobs in it uses the first in its list (an event, then a chart or a diagram, then a poster, then an app). Jobs are starting points made from colour rules, not from studies of festivals or weddings.
 - With many colours, a scene runs out of its own: the rest are steps between them, so the number is always the one you asked for.
 - The card's value steps (92 to 12) and the Values view's series (95 down) are two ladders that do not line up yet.
-- Tested in Chrome on macOS, with phone and tablet sizes emulated. Safari, Firefox, real touch devices and VoiceOver are not yet checked.
+- Tested in Chrome on macOS, with phone and tablet sizes emulated, and the main paths in Safari's engine (WebKit, headless). Safari itself, Firefox, real touch devices and VoiceOver are not yet checked.
 
 ## Development
 
@@ -285,7 +286,7 @@ src/
   components/          dock (whisper, variations, strip, checks), colour card, Look inside bar, Mood pad, Make, help
   modes/               Explore (three.js solid, Voronoi cells, maps), Garden, Room, Grow, each plain TypeScript
   views/               Previews, the four pictures that wear a palette, the Gradient tile, Bench, pixel painting
-  lib/                 the shelf, typed words, walls, print conditions, gradient settings, value text, Voronoi, downloads
+  lib/                 the shelf, typed words, the Back button's steps, walls, print conditions, gradient settings, value text, Voronoi, downloads
 vendor/color-engine/   the shared engine, a git submodule: spaces, gamut, differences, colour blindness,
                        contrast, generators (mood flow, chord), composition, scores, files, exports, print
 vendor/voronoi-studio/ Voronoi Studio's engine, a git submodule (MIT)

@@ -124,7 +124,7 @@ canvas.coat { position: absolute; inset: 0; width: 100%; height: 100%; touch-act
    surround never tints the swatches (simultaneous contrast would shift how the palette looks from scene to scene). */
 .f-panel.glass { background: var(--glass-dense); -webkit-backdrop-filter: blur(26px) saturate(0); backdrop-filter: blur(26px) saturate(0); }
 @media (prefers-reduced-transparency: reduce) { .f-panel.glass { -webkit-backdrop-filter: none; backdrop-filter: none; } }
-.f-whisper { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translate(-50%, 6px); width: max-content; max-width: min(600px, calc(100vw - 32px)); padding: 9px 16px; border-radius: 18px; background: rgba(22, 22, 24, .74); color: #fff; font: 500 13px/1.4 var(--font); text-align: center; opacity: 0; transition: opacity .35s, transform .35s; pointer-events: none; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.f-whisper { position: absolute; left: 50%; bottom: calc(100% + 10px + var(--whisper-lift, 0px)); transform: translate(-50%, 6px); width: max-content; max-width: min(600px, calc(100vw - 32px)); padding: 9px 16px; border-radius: 18px; background: rgba(22, 22, 24, .74); color: #fff; font: 500 13px/1.4 var(--font); text-align: center; opacity: 0; transition: opacity .35s, transform .35s; pointer-events: none; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .f-whisper.show { opacity: 1; transform: translate(-50%, 0); }
 /* While a hold explains, the whisper steps aside: one explanation at a time. */
 .holding .f-whisper.show { opacity: 0; }
@@ -404,6 +404,8 @@ canvas.coat { position: absolute; inset: 0; width: 100%; height: 100%; touch-act
 @media (pointer: coarse) { .f-whisper .f-why::after { inset: -15px -14px; } }
 /* A mouse resting on it keeps it up. A finger goes through to the scene, so a drag that starts there still drags. */
 @media (hover: hover) { .f-whisper.show { pointer-events: auto; } }
+/* In Look inside it can lie over a view's buttons and tiles: clicks go through it too, and only Why? catches them. */
+.studio.inside .f-whisper.show { pointer-events: none; }
 /* The first and last colours are never thinner than their round ends. */
 .f-strip > .f-seg:first-child, .f-strip > .f-seg:last-child { min-width: min(32px, var(--even)); }
 
@@ -480,7 +482,7 @@ body:has(.f-words) .tooltip { display: none; }
 /* A phone on its side: the walk clears the top bar, the rule picker clears the walk, and the whisper sits to the left
    of the dock instead of over Inside, Help and Make. */
 @media (max-height: 500px) {
-  .f-whisper { left: auto; right: calc(100% + 10px); bottom: 0; transform: translateY(6px); max-width: min(420px, calc(100vw - min(330px, 44vw) - 40px)); }
+  .f-whisper { left: auto; right: calc(100% + 10px); bottom: var(--whisper-lift, 0px); transform: translateY(6px); max-width: min(420px, calc(100vw - min(330px, 44vw) - 40px)); }
   .f-whisper.show { transform: none; }
 }
 @media (max-height: 500px) and (pointer: coarse) {
