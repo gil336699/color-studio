@@ -1039,7 +1039,8 @@ export function App() {
     window.addEventListener('resize', measure)
     return () => { ro.disconnect(); window.removeEventListener('resize', measure) }
   }, [])
-  // In Look inside, the whisper stands above the view's own controls (Solid's knives, Grow's patterns, Room's colours).
+  // In Look inside, the whisper stands above the view's own controls (Solid's knives, Grow's patterns, Room's colours,
+  // Split's panel on a phone).
   // It is placed when it appears, when the view or the window changes, and after a click in the view (which can open or
   // fold the controls).
   useLayoutEffect(() => {

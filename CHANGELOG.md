@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.4 2026-12-27
+
+Three small fixes from the daily check.
+
+- **Values: the steps are easy to tap.** On touch screens each step was 28 px tall, so a finger could pick the one beside it. They are now 44. With a mouse they are as before.
+- **Garden's Split: messages stay off the buttons.** On a phone held upright, a message lay over "Use these 8 colours", Even and Golden for about 5 seconds. It now stands above the panel.
+- **Invent calls dark brown brown.** Some very dark brown animals were named "dark red", for example "Dark red stripes on tan". They are now "Dark brown stripes on tan".
+
 ## 0.9.3 2026-12-27
 
 Garden and Room fit a phone held sideways.

@@ -319,8 +319,8 @@ button.linkish { background: none; padding: 0 2px; min-height: var(--target); co
 .bench-chip:hover:not(:disabled) { filter: brightness(1.02); }
 .bench-name { font-weight: 650; font-size: 14px; }
 .bench-facts { display: grid; gap: 1px; font-size: 11px; color: #5f5f64; }
-.series { display: grid; grid-template-rows: repeat(9, 28px); gap: 2px; }
-.step { min-height: 0; height: 28px; border-radius: 6px; justify-content: flex-start; padding: 0 8px; font-size: 10px; font-weight: 600; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .06); }
+.series { display: grid; grid-template-rows: repeat(9, var(--target)); gap: 2px; }
+.step { height: var(--target); border-radius: 6px; justify-content: flex-start; padding: 0 8px; font-size: 10px; font-weight: 600; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .06); }
 .step span { background: rgba(255, 255, 255, .78); color: #1d1d1f; padding: 0 5px; border-radius: 4px; }
 .step.near { outline: 2px solid #1d1d1f; outline-offset: 1px; }
 

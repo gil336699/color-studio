@@ -1,9 +1,9 @@
-// Where the whisper stands in Look inside. It floats just above the dock, and so do Solid's knives, Grow's patterns and
-// Room's colours. So it rises above whichever of them is there, instead of lying over their buttons.
+// Where the whisper stands in Look inside. It floats just above the dock, and so do Solid's knives, Grow's patterns,
+// Room's colours and, on an upright phone, the panel of Garden's Split. So it rises above whichever of them is there, instead of lying over their buttons.
 interface Box { readonly top: number; readonly bottom: number }
 
 /** The controls that sit right above the dock, one per view at most. */
-export const LOW_CONTROLS = '.x-dock, .g-dock, .room-doors'
+export const LOW_CONTROLS = '.x-dock, .g-dock, .room-doors, .garden-root.phone[data-mode="split"] .split-panel'
 
 const GAP = 10
 

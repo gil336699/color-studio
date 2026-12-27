@@ -328,7 +328,8 @@ export const remixName = (animal: string, was: Family, now: Family) => (was === 
 export function colourWord(hex: string): string {
   const [l, a, b] = hexOklab(hex)
   const c = Math.hypot(a, b), h = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360
-  if (l < 0.3) return c > 0.06 && l > 0.2 ? (h < 75 || h > 330 ? 'dark red' : h < 200 ? 'dark green' : 'dark blue') : 'black'
+  // Dark orange is brown, from the same hue (45) as in the lighter rules below.
+  if (l < 0.3) return c > 0.06 && l > 0.2 ? (h < 45 || h > 330 ? 'dark red' : h < 85 ? 'dark brown' : h < 200 ? 'dark green' : 'dark blue') : 'black'
   if (c < 0.035) return l > 0.88 ? 'white' : l > 0.6 ? 'pale grey' : 'grey'
   if (l > 0.88 && c < 0.07) return 'cream'
   // Skin, sand and straw: the hues of orange and yellow with little chroma are never called orange, yellow or green.

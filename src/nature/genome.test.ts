@@ -182,6 +182,12 @@ describe('words', () => {
   it('calls yellow yellow, and never calls sand or skin orange or green', () => {
     for (const [hex, word] of [['#dbc93e', 'yellow'], ['#f2cb1d', 'yellow'], ['#d4a25f', 'tan'], ['#8f4919', 'brown'], ['#ddd6b2', 'cream'], ['#2bb35a', 'green'], ['#e4572e', 'orange-red'], ['#ef8a22', 'orange']] as const) expect(colourWord(hex), hex).toBe(word)
   })
+  it('calls a dark brown brown, not red', () => {
+    for (const hex of ['#3c1d00', '#482000', '#402200']) expect(colourWord(hex), hex).toBe('dark brown')
+    for (const [hex, word] of [['#4a0808', 'dark red'], ['#0c3312', 'dark green'], ['#0a1a4a', 'dark blue'], ['#1c130c', 'black']] as const) expect(colourWord(hex), hex).toBe(word)
+    const g = { ...randomGenome(1, greys), family: 'stripes' as const, colours: ['#d4a25f', '#482000'] }
+    expect(nameOf(g)).toBe('Dark brown stripes on tan')
+  })
   it('keeps an animal’s name when a gene changes', () => {
     expect(remixName('Zebra', 'stripes', 'rings')).toBe('Zebra with ringed spots')
     expect(remixName('Zebra', 'stripes', 'maze')).toBe('Zebra with a maze')
