@@ -3,7 +3,7 @@
 // rule gives the same thing a source gives: colours with shares.
 // Jobs ("Festival", "Diagram") and colour ideas ("Triad", "Hue") are recipes with a name people type: the same engine,
 // with the settings that job or idea needs, and a line that says what it does.
-import { at, cusp, DEFAULT_PATH, generate, GOLDEN_ANGLE, RULE_NAMES, ruleNote, valueOf, type Gamut, type HarmonyScheme, type Oklch, type Recipe, type Rule, type Station, type Swatch } from '../engine'
+import { at, cusp, DEFAULT_PATH, generate, GOLDEN_ANGLE, RULE_NAMES, ruleNote, scorePalette, valueOf, type ChromaWall, type Gamut, type HarmonyScheme, type Oklch, type Recipe, type Rule, type Station, type Swatch } from '../engine'
 import { toCount } from './count'
 import { grow, museumShares, randomGenome, rng } from './generator'
 
@@ -156,10 +156,22 @@ export const RULE_GROUPS: readonly { readonly id: RuleInfo['group']; readonly na
   { id: 'rule', name: 'Rules' }, { id: 'job', name: 'For a job' }, { id: 'idea', name: 'Colour ideas' },
 ]
 
-/** Rules whose colours must stay far apart, so one more colour is picked far from the rest instead of between two of them. */
+/** Rules whose colours must stay far apart: each is picked far from the rest (the locked ones too), and so is one more. */
 export const keepsApart = (id: RuleId): boolean => id === 'data' || id === 'diagram'
 
-export interface Made { readonly colors: Oklch[]; readonly shares: number[]; readonly text: string }
+export interface Made {
+  readonly colors: Oklch[]
+  readonly shares: number[]
+  readonly text: string
+  /** Said instead of any other line: the locked colours break what the rule promises. */
+  readonly clash?: string
+}
+
+/** Two locked colours that fail the red–green check: the others can keep away from both, but only the person can change these two. */
+function clashOf(held: readonly Swatch[]): string | undefined {
+  const rg = scorePalette(held).find((r) => r.id === 'red-green'), [a, b] = rg?.pair?.map((i) => held[i]?.name) ?? []
+  return rg?.verdict === 'weak' && a && b ? `${a} and ${b} are locked, and red–green colour-blind eyes may not tell them apart. The other colours keep away from both. Unlock one of the two, or make it lighter or darker.` : undefined
+}
 
 export interface MakeOptions {
   /** How many colours, when the person chose; without it a job or idea starts with its own number. */
@@ -169,8 +181,13 @@ export interface MakeOptions {
   readonly path?: readonly Station[]
   /** The hue to build on ("blue app", or the colour on screen). A locked colour's hue comes first. */
   readonly hue?: number
-  /** The person's locked colours: the schemes are built on the most vivid one, and it becomes an accent set's main colour. */
+  /**
+   * The person's locked colours: the schemes are built on the most vivid one, and it becomes an accent set's main colour.
+   * Chart and diagram colours start with all of them, and the rest are picked far from them.
+   */
   readonly locked?: readonly Swatch[]
+  /** For print: the most chroma the press can make. Chart and diagram colours are picked inside it, so they stay apart on paper. */
+  readonly wall?: ChromaWall
 }
 
 /** The most vivid of these, if it has a hue at all. */
@@ -196,11 +213,14 @@ export function makeByRule(id: RuleId, seed: number, gamut: Gamut, o: MakeOption
   const base: Omit<Recipe, 'seed' | 'n'> = preset?.recipe ?? { rule: id as Rule, ...(id === 'harmony' ? { scheme: SCHEMES[Math.floor(r() * SCHEMES.length)]! } : {}) }
   // Only these are built on one hue; the others keep turning, and the locked colour takes its place among them.
   const onHue = base.rule === 'harmony' || base.rule === 'value-series' || base.rule === 'accent' || !!preset
-  const n = base.rule === 'accent' ? 5 : count ?? preset?.n ?? o.now ?? 5
+  const held = keepsApart(id) ? o.locked ?? [] : []
+  const n = base.rule === 'accent' ? 5 : Math.max(held.length, count ?? preset?.n ?? o.now ?? 5)
   const recipe: Recipe = { ...base, seed, n, ...(onHue && hue !== undefined ? { hue, ...wobble(base, r) } : {}), ...(base.rule === 'mood' ? { path: o.path ?? DEFAULT_PATH } : {}) }
   const text = preset?.line ?? ruleNote(recipe).sentence
-  const main = base.rule === 'accent' && lead ? [null, null, lead] : []
-  return finish(generate(recipe, gamut, main).map((s) => s.lch), preset?.even || id === 'data' ? 'even' : preset?.room ?? 'museum', text)
+  const main = base.rule === 'accent' && lead ? [null, null, lead] : held
+  const made = finish(generate(recipe, gamut, main, o.wall).map((s) => s.lch), preset?.even || id === 'data' ? 'even' : preset?.room ?? 'museum', text)
+  const clash = clashOf(held)
+  return clash ? { ...made, clash } : made
 
   function finish(colors: Oklch[], room: 'even' | 'museum' | ((colors: readonly Oklch[]) => number[]), line: string): Made {
     const shares = room === 'even' ? colors.map(() => 1 / colors.length) : room === 'museum' ? museumShares(colors) : room(colors)

@@ -1,6 +1,10 @@
 // Jobs and colour ideas do what their lines say.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { deltaEOK, makeSwatch, oklchToOklab, parseHex, rgbToOklch, simulate, fitted, rgbToOklab, valueOf, type Oklch } from '../engine'
+import { deltaEOK, makeSwatch, oklchToOklab, parseHex, printModel, rgbToOklch, scorePalette, simulate, fitted, rgbToOklab, valueOf, type Oklch, type Swatch } from '../engine'
+import { initialState, reducer } from '../state'
+import { toCount } from './count'
+import type { Pal } from './types'
 import { makeByRule, RULE_GROUPS, RULES, type RuleId } from './rules'
 
 const SEEDS = Array.from({ length: 25 }, (_, i) => i * 7 + 1)
@@ -54,9 +58,57 @@ describe('a locked colour leads', () => {
   it('is the main colour of an accent set', () => {
     for (const s of SEEDS) expect(makeByRule('accent', s, 'srgb', { locked: [pink] }).colors[2]).toEqual(pink.lch)
   })
+  it('comes first in a chart or a diagram, and the rest pass the red–green check with it', () => {
+    // As the app does it: made by the rule, then handed to the reducer, which keeps the locked colours.
+    for (const hex of ['#C8553D', '#E4572E', '#2E8B57', '#808080']) for (const id of ['diagram', 'data'] as const) for (const count of [null, 4, 9]) for (const s of SEEDS) {
+      const mine = makeSwatch(rgbToOklch(parseHex(hex)!))
+      const s0 = { ...initialState(), palette: { ...initialState().palette, colors: [pink, mine], locked: [false, true] } }
+      const m = makeByRule(id, s, 'srgb', { locked: [mine], count, now: 6 })
+      const p = reducer(s0, { type: 'set-palette', colors: m.colors, shares: m.shares, at: 1, text: id, keepLocked: true, close: true }).palette
+      expect(p.colors.length).toBe(count ?? 6)
+      expect(p.locked).toEqual(p.colors.map((_, i) => i === 0))
+      expect(p.colors[0]!.hex).toBe(mine.hex)
+      expect(scorePalette(p.colors).find((r) => r.id === 'red-green')!.verdict, `${hex} ${id} ${count} seed ${s}: ${p.colors.map((c) => c.hex).join(' ')}`).not.toBe('weak')
+      expect(m.clash).toBeUndefined()
+    }
+  })
+  it('two locked colours that look alike to colour-blind eyes are named, and nothing else is', () => {
+    const [brick, fern, blue] = ['#C8553D', '#41952C', '#336699'].map((h, i) => makeSwatch(rgbToOklch(parseHex(h)!), 'srgb', ['Brick', 'Fern', 'Blue'][i])) as [Swatch, Swatch, Swatch]
+    for (const id of ['diagram', 'data'] as const) {
+      expect(makeByRule(id, 5, 'srgb', { locked: [blue, brick, fern] }).clash).toMatch(/^Brick and Fern are locked, and red–green colour-blind eyes may not tell them apart\./)
+      expect(makeByRule(id, 5, 'srgb', { locked: [blue, brick] }).clash).toBeUndefined()
+    }
+    // Only the rules that promise it say so.
+    expect(makeByRule('triad', 5, 'srgb', { locked: [brick, fern] }).clash).toBeUndefined()
+  })
+  it('more locked colours than the job starts with all stay', () => {
+    const many = makeByRule('data', 2, 'srgb', { count: 8 }).colors.map((c) => makeSwatch(c))
+    expect(makeByRule('diagram', 5, 'srgb', { locked: many }).colors).toEqual(many.map((c) => c.lch))
+  })
   it('a grey has no hue to lead with', () => {
     const grey = makeSwatch({ l: 0.5, c: 0, h: NaN })
     expect(makeByRule('triad', 3, 'srgb', { locked: [grey] })).toEqual(makeByRule('triad', 3, 'srgb'))
+  })
+})
+
+describe('chart and diagram colours for print', () => {
+  const press = printModel(readFileSync(new URL('../../public/print-data/FOGRA51.txt', import.meta.url), 'latin1'), { name: 'FOGRA51', tacPercent: 300, maxKPercent: 96 })
+  const redGreen = (cs: readonly Swatch[]) => scorePalette(cs).find((r) => r.id === 'red-green')!
+  /** What the app does in print: hand the palette to the reducer, which fits every colour to the press. */
+  const handOver = (m: Pal, locked: readonly Swatch[]) => reducer({ ...initialState(), palette: { ...initialState().palette, colors: [pink, ...locked], locked: [false, ...locked.map(() => true)] } }, { type: 'set-palette', colors: m.colors, shares: m.shares, at: 1, text: '', keepLocked: true, close: true, fit: (p) => press.fit(p) }).palette.colors
+  it('pass the red–green check after the press has had its say, with and without a locked colour', () => {
+    const brick = makeSwatch(rgbToOklch(parseHex('#C8553D')!))
+    for (const locked of [[], [brick]]) for (const count of [null, 8, 12]) for (const s of SEEDS.slice(0, 6)) {
+      expect(redGreen(handOver(makeByRule('diagram', s, 'srgb', { locked, count, wall: press.cMax }), locked)).verdict, `${locked.length} locked, ${count}, seed ${s}`).not.toBe('weak')
+    }
+  })
+  it('one colour more does too, each time, up to twelve', () => {
+    let p: Pal = makeByRule('diagram', 3, 'srgb', { wall: press.cMax })
+    while (p.colors.length < 12) {
+      const cs = handOver(toCount(p, p.colors.length + 1, 'srgb', [], 'apart', press.cMax), [])
+      expect(redGreen(cs).verdict, `${cs.length} colours`).not.toBe('weak')
+      p = { colors: cs.map((c) => c.lch), shares: cs.map(() => 1 / cs.length) }
+    }
   })
 })
 

@@ -580,7 +580,7 @@ export function App() {
     const key = (hexes: readonly string[], sh: readonly number[]) => `${hexes.join()}|${sh.map((v) => v.toFixed(3)).join()}|${held}`
     if (ladder.current.at !== key(colors.map((c) => c.hex), shares)) ladder.current = { at: '', steps: new Map([[n, pal]]) }
     const how = keepsApart(rule) ? 'apart' as const : 'between' as const
-    const next = ladder.current.steps.get(want) ?? toCount(pal, want, gamut, palette.locked, how)
+    const next = ladder.current.steps.get(want) ?? toCount(pal, want, gamut, palette.locked, how, fitPrint && wall.cMax)
     ladder.current.steps.set(want, next)
     ladder.current.at = key(next.colors.map((c) => makeSwatch(fitPrint ? fitPrint(c) : c, gamut).hex), next.shares)
     dispatch({ type: 'set-palette', colors: next.colors, shares: next.shares, at: now(), text: `${want} colours`, keepLocked: true, close: true, counted: true, ...(fitPrint ? { fit: fitPrint } : {}) })
@@ -588,7 +588,7 @@ export function App() {
     const fresh = want === n + 1 ? next.colors.find((c) => !pal.colors.includes(c)) : undefined
     say(line ?? (want < n ? `${want} colours: ${n - want === 1 ? 'of the two closest, one went and the other took its room' : 'the closest ones became one'}.`
       : fresh ? `${want} colours: ${nameOf(fresh)} is ${how === 'apart' ? 'as far from the others as it can be, for colour-blind eyes too' : 'a step between two of yours'}.` : `${want} colours: the new ones are ${how === 'apart' ? 'as far from the others as they can be' : 'steps between yours'}.`))
-  }, [colors, shares, pal, palette, lockedCount, inside, rule, gamut, fitPrint, say])
+  }, [colors, shares, pal, palette, lockedCount, inside, rule, gamut, fitPrint, wall, say])
 
   const keep = useCallback((o: Offer) => {
     if (o.id === 'fewer') { tipDone('vary'); setCount(o.pal.colors.length, o.lesson); return }
@@ -612,11 +612,11 @@ export function App() {
     setNo.current = first ? 0 : setNo.current + 1
     const hue = first?.hue ?? (first && info?.group === 'idea' ? leadColour(colors)?.lch.h : undefined)
     const n = live.current.count
-    const made = makeByRule(r, sets ? setNo.current : newSeed(), gamut, { count: n, now: Math.max(3, Math.min(8, colors.length)), locked: colors.filter((_, i) => palette.locked[i]), ...(path ? { path } : {}), ...(hue !== undefined ? { hue } : {}) })
+    const made = makeByRule(r, sets ? setNo.current : newSeed(), gamut, { count: n, now: Math.max(3, Math.min(8, colors.length)), locked: colors.filter((_, i) => palette.locked[i]), ...(path ? { path } : {}), ...(hue !== undefined ? { hue } : {}), ...(fitPrint ? { wall: wall.cMax } : {}) })
     dispatch({ type: 'set-palette', colors: made.colors, shares: made.shares, at: now(), text: info?.name ?? 'New palette', keepLocked: true, close: true, scene: null, counted: !!n, ...(fitPrint ? { fit: fitPrint } : {}) })
     setPreview(null)
-    say(first?.line ?? made.text)
-  }, [rule, moodPath, gamut, colors, palette.locked, say, fitPrint])
+    say(made.clash ?? first?.line ?? made.text)
+  }, [rule, moodPath, gamut, colors, palette.locked, say, fitPrint, wall])
   // New swaps the whole picture: at most about twice a second, so mashing Space never flashes the screen (WCAG 2.3.1).
   const lastRenew = useRef(0)
   const renew = useCallback(() => {
@@ -660,7 +660,7 @@ export function App() {
     const lch = rgbToOklch([rgb[0], rgb[1], rgb[2]])
     const mine = makeSwatch(lch, gamut)
     const n = live.current.count
-    const made = makeByRule(rule === 'mood' ? 'natural' : rule, newSeed(), gamut, { count: n, locked: [mine] })
+    const made = makeByRule(rule === 'mood' ? 'natural' : rule, newSeed(), gamut, { count: n, locked: [mine], ...(fitPrint ? { wall: wall.cMax } : {}) })
     const v = valueOf(lch)
     let at = 0
     made.colors.forEach((c, i) => { if (Math.abs(valueOf(c) - v) < Math.abs(valueOf(made.colors[at]!) - v)) at = i })
@@ -670,7 +670,7 @@ export function App() {
     dispatch({ type: 'load', palette: next, at: now(), text: `Your colour ${hex}` })
     go(PICTURE, true)
     say(line ?? `Your colour ${hex} is locked. Space builds new palettes around it, and the scenes keep it too.`)
-  }, [rule, gamut, fitPrint, palette.recipe, palette.name, go, say])
+  }, [rule, gamut, fitPrint, wall, palette.recipe, palette.name, go, say])
 
   const squintRef = useRef(s.squint)
   useLayoutEffect(() => { squintRef.current = s.squint })
@@ -736,12 +736,12 @@ export function App() {
     const v = (Object.keys(VAR) as VarId[]).find((k) => w === VAR[k].name.toLowerCase() || w === k || (k === 'contrast' && /contrast/.test(w))) ?? SYNONYMS.find(([re]) => re.test(w))?.[1]
     if (v) {
       const n = live.current.count
-      const from = n && n !== colors.length ? toCount(pal, n, gamut, palette.locked, keepsApart(rule) ? 'apart' : 'between') : pal
+      const from = n && n !== colors.length ? toCount(pal, n, gamut, palette.locked, keepsApart(rule) ? 'apart' : 'between', fitPrint && wall.cMax) : pal
       keep({ id: v, name: VAR[v].name, lesson: VAR[v].lesson, pal: withLocks(vary(from, v, gamut, palette.locked)) })
       return true
     }
     return false
-  }, [say, go, generate, keep, pal, colors.length, palette.locked, rule, gamut, withLocks, landOn, openInside])
+  }, [say, go, generate, keep, pal, colors.length, palette.locked, rule, gamut, fitPrint, wall, withLocks, landOn, openInside])
   /** The words as typed, then without what people put around them: "autumn palette", "warm colours". */
   const find = useCallback((w: string): boolean => {
     if (findExact(w)) return true

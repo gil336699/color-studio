@@ -1,6 +1,6 @@
 // How many colours. "One more" and "one fewer" for any palette (a scene's, a rule's, pasted, edited): the others stay
 // exactly as they are, and locked colours are never the one that goes. Pure, so it is tested.
-import { at, deltaEOK, fitted, normalShares, oklchToOklab, rgbToOklab, simulate, valueOf, type Gamut, type Oklab, type Oklch } from '../engine'
+import { at, deltaEOK, fitted, normalShares, oklchToOklab, rgbToOklab, simulate, valueOf, type ChromaWall, type Gamut, type Oklab, type Oklch } from '../engine'
 import type { Pal } from './types'
 
 export const MIN_COUNT = 2
@@ -54,12 +54,15 @@ function between(pal: Pal, gamut: Gamut): Newcomer {
 /** A colour as three kinds of eye see it: normal, green-blind and red-blind. */
 const eyes = (p: Oklch): readonly Oklab[] => { const { rgb } = fitted(p, 'srgb'); return [rgbToOklab(rgb), rgbToOklab(simulate(rgb, 'deutan')), rgbToOklab(simulate(rgb, 'protan'))] }
 
-/** The chart rule's idea, for any palette: the colour farthest from all of these, for normal and red–green colour-blind eyes at once. */
-function apart(pal: Pal, gamut: Gamut): Newcomer {
+/**
+ * The chart rule's idea, for any palette: the colour farthest from all of these, for normal and red–green colour-blind eyes
+ * at once. For print, only among the colours the press can make (`wall`).
+ */
+function apart(pal: Pal, gamut: Gamut, wall?: ChromaWall): Newcomer {
   const seen = pal.colors.map(eyes)
   let best: Oklch = { l: 0.6, c: 0, h: 0 }, far = -1
   for (const v of [42, 55, 68, 80]) for (let h = 0; h < 360; h += 5) {
-    const lch = at(v, h, 0.85, gamut, undefined, 0.24), e = eyes(lch)
+    const full = at(v, h, 0.85, gamut, undefined, 0.24), lch = wall ? { ...full, c: Math.min(full.c, wall(full.l, full.h)) } : full, e = eyes(lch)
     const d = Math.min(...seen.map((s) => Math.min(...s.map((lab, k) => deltaEOK(lab, e[k]!))))) * (h > 70 && h < 138 && v < 60 ? 0.75 : 1)
     if (d > far) { far = d; best = lch }
   }
@@ -68,9 +71,9 @@ function apart(pal: Pal, gamut: Gamut): Newcomer {
 }
 
 /** One colour more. The others keep their exact colours and make a little room for it. */
-export function oneMore(pal: Pal, gamut: Gamut = 'srgb', how: Adding = 'between'): Pal {
+export function oneMore(pal: Pal, gamut: Gamut = 'srgb', how: Adding = 'between', wall?: ChromaWall): Pal {
   if (pal.colors.length >= MAX_COUNT || !pal.colors.length) return pal
-  const n = how === 'apart' ? apart(pal, gamut) : between(pal, gamut)
+  const n = how === 'apart' ? apart(pal, gamut, wall) : between(pal, gamut)
   const colors = [...pal.colors], shares = [...pal.shares]
   colors.splice(n.index, 0, n.lch)
   shares.splice(n.index, 0, Math.max(n.share, 0.02))
@@ -98,7 +101,7 @@ export function oneFewer(pal: Pal, locked: readonly boolean[] = []): Pal {
 }
 
 /** Exactly n colours, or as near as the locked ones allow: one at a time, up or down. */
-export function toCount(pal: Pal, n: number, gamut: Gamut = 'srgb', locked: readonly boolean[] = [], how: Adding = 'between'): Pal {
+export function toCount(pal: Pal, n: number, gamut: Gamut = 'srgb', locked: readonly boolean[] = [], how: Adding = 'between', wall?: ChromaWall): Pal {
   const want = Math.min(MAX_COUNT, Math.max(MIN_COUNT, Math.round(n)))
   let p = pal, lock = [...locked]
   while (p.colors.length > want) {
@@ -108,7 +111,7 @@ export function toCount(pal: Pal, n: number, gamut: Gamut = 'srgb', locked: read
     lock = lock.filter((_, i) => kept.has(p.colors[i]!))
     p = next
   }
-  while (p.colors.length && p.colors.length < want) p = oneMore(p, gamut, how)
+  while (p.colors.length && p.colors.length < want) p = oneMore(p, gamut, how, wall)
   return p
 }
 

@@ -193,7 +193,7 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | Eyes | afterimage, illusion | The experiments in Room |
 | Together | 6 colours; 7 colours for a protein diagram; blue app; sunset in 5 colours; autumn palette | The number, the hue and the word, in one line |
 
-A locked colour leads: the wheel ideas and Harmony are built on its hue, and it becomes the main colour of an app or brand set. Words match as whole words, so "campus" is not a camp fire.
+A locked colour leads: the wheel ideas and Harmony are built on its hue, and it becomes the main colour of an app or brand set. In a chart or a diagram it comes first, and the others are picked far from it, for red–green colour-blind eyes too (with For print on, among the colours the press can print); if two locked colours look alike to those eyes, the app names them. Words match as whole words, so "campus" is not a camp fire.
 
 ## Keyboard shortcuts
 

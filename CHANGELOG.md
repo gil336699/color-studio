@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.2 2026-12-26
+
+Colour-blind safe palettes keep their promise, with a locked colour and in print.
+
+- **Colour-blind safe stays safe when you lock a colour.** Chart, diagram and colour-blind palettes were made without looking at your locked colour, which then took the place of the nearest one. With brick or orange locked, about one in four failed the app's own Red–green check, while the line above said they were safe. Now the locked colour comes first and the others are picked far from it. On screen, palettes with nothing locked are the same as before.
+- **And when you print.** With For print on, chart and diagram colours were picked for the screen and then pulled into what the press can print, which moved them close together: about half of the 8-colour diagrams failed the same check, locked colour or not, and + could add the same blue again and again. They are now picked from what the press can print, on all three papers.
+- **Two locked colours that clash are named.** If red–green colour-blind eyes may not tell two of your locked colours apart, the app says which two and what you can do.
+
 ## 0.9.1 2026-12-26
 
 The Back button works as you expect, and messages stay out of the way.
