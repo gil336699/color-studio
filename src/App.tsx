@@ -5,7 +5,7 @@
 // One reducer holds the palette and its undo history, as in 0.2; the sources only ever hand it new palettes.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
-  cMax, CVD_MATRICES, lightnessFor, makeSwatch, nameOf, parseHex, parsePalette, parseShare, renamed, rgbToOklch, scorePalette, shareHash, toDoc, toHex, valueOf,
+  cMax, CVD_MATRICES, type CurveChannel, lightnessFor, makeSwatch, nameOf, parseHex, parsePalette, parseShare, renamed, rgbToOklch, scorePalette, shareHash, toDoc, toHex, valueOf,
   type CmykOf, type HarmonyModel, type Oklch, type PrintModel, type Reason, type Station, type Swatch, type Vision, fitted, oklabToOklch,
 } from './engine'
 import { ExportDialog, type Format } from './components/ExportDialog'
@@ -23,15 +23,18 @@ import { LOW_CONTROLS, restingBox, whisperLift } from './lib/whisper-lift'
 import { docWithScene, linkHash, sceneFromHash, sceneFromText, withScene } from './lib/scene-link'
 import { Dock, type Check, type Offer } from './components/Dock'
 import { ColourCard } from './components/ColourCard'
-import { INSIDE_IDS, InsideBar, type InsideId } from './components/InsideBar'
+import { InsideBar } from './components/InsideBar'
+import { nextStep, PATH_STEPS, stepOf, type InsideId, type StepId } from './lib/path'
 import { MoodPad } from './components/MoodPad'
 import { Previews } from './views/Previews'
 import { Bench } from './views/Bench'
+import { CurvesView } from './views/Curves'
 import { screenP3, type Look } from './views/raster'
 import { cutNote, fitDoc } from './lib/open-doc'
 import { BackSteps, type Layer } from './lib/back'
 import { CHECKS, passes } from './lib/checks'
 import { isScene, paletteFromDoc } from './lib/palette-doc'
+import { curvesFromHash, curvesFromText, curvesOut, giveCurves, withCurves } from './lib/curves-doc'
 import { addKept, colourLabel, dropKept, findKept, isShelf, mergeShelf, putBack, readShelf, renameKept, samePalette, SHELF_KEY, writeShelf, type Kept } from './lib/shelf'
 import { Shelf, SHELF_VIEWS, type ShelfView } from './components/Shelf'
 import { exactPlace, guessPlace, type Place } from './nature/place'
@@ -135,10 +138,10 @@ function saved(): Saved | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY)
     if (!raw) return null
-    const j = JSON.parse(raw) as { doc: unknown; mode?: unknown; scene?: unknown; fromScene?: unknown; counted?: unknown; source?: unknown; rule?: unknown; path?: unknown; seen?: unknown }
+    const j = JSON.parse(raw) as { doc: unknown; curves?: unknown; mode?: unknown; scene?: unknown; fromScene?: unknown; counted?: unknown; source?: unknown; rule?: unknown; path?: unknown; seen?: unknown }
     const p = parsePalette(JSON.stringify(j.doc))
     if (!p.ok) return null
-    const pal = paletteFromDoc(p.doc, newSeed(), false)
+    const pal = giveCurves(paletteFromDoc(p.doc, newSeed(), false), j.curves, p.doc.gamut)
     // A save from before 0.3 has no source: open it on the Picture, so the sky does not replace the palette.
     const older = j.source === undefined
     const source = older ? PICTURE : Math.max(0, SOURCE_IDS.indexOf(j.source as (typeof SOURCE_IDS)[number]))
@@ -163,7 +166,7 @@ function boot(): Boot {
     if (f && !f.ok) return before ? { ...before, opened: f.error } : { state: initialState(), source: 0, rule: 'natural', path: null, seen: false, opened: f.error }
     if (f?.ok) {
       const shared = f.doc
-      const s = initialState({ ...paletteFromDoc(shared, newSeed()), scene: sceneFromHash(location.hash) }, shared.gamut)
+      const s = initialState({ ...giveCurves(paletteFromDoc(shared, newSeed()), curvesFromHash(location.hash), shared.gamut), scene: sceneFromHash(location.hash) }, shared.gamut)
       const past = before ? [{ palette: before.state.palette, gamut: before.state.gamut }] : []
       // A shared palette opens on the Picture, so the scene on screen does not replace it.
       return { state: { ...s, mode: before?.state.mode ?? s.mode, past }, source: PICTURE, rule: before?.rule ?? 'natural', path: before?.path ?? null, seen: true, opened: `Opened a shared palette: ${titleOf(shared.name)}${cutNote(f.cut)}${before ? '. ⌘Z brings back yours.' : ''}` }
@@ -531,7 +534,7 @@ export function App() {
   // A check is something to see, not only read: tapping "Reads in grey" shows everything in grey, "Red–green safe" shows
   // it as a red–green colour-blind eye may see it. Tapping again goes back to normal vision.
   const explain = useCallback((c: Check) => {
-    const why = c.ok ? c.tip : c.fix ? `${c.tip} Fix tries ${c.fix.name}.` : `${c.tip} No one-step fix here: open a colour's card to move it, or Look inside → Values.`
+    const why = c.ok ? c.tip : c.fix ? `${c.tip} Fix tries ${c.fix.name}.` : `${c.tip} No one-step fix here: open a colour's card to move it, or space the values in Look inside → Shape.`
     if (c.id === 'value-steps') {
       const on = !s.squint
       dispatch({ type: 'squint', on })
@@ -674,15 +677,20 @@ export function App() {
 
   const squintRef = useRef(s.squint)
   useLayoutEffect(() => { squintRef.current = s.squint })
+  // Each step opens on the view last used in it, so stepping back finds things as they were left.
+  const [curveChannel, setCurveChannel] = useState<CurveChannel>('value')
+  const lastView = useRef<Partial<Record<StepId, InsideId>>>({})
+  const setView = useCallback((v: InsideId) => { lastView.current[stepOf(v).id] = v; setInside(v) }, [])
+  const goStep = useCallback((id: StepId) => { const st = PATH_STEPS.find((x) => x.id === id); if (st) setView(lastView.current[id] ?? st.views[0]!.id) }, [setView])
   // ---- Look inside: 0.2's views over the scene. The scene sleeps meanwhile and wakes without replacing the palette.
   const openInside = useCallback((v0: InsideId) => {
     // Seeing in grey asks about values: Look inside opens on Values then.
     const v = v0 === 'explore' && squintRef.current ? 'bench' : v0
     setCard(null)
     setWhisper(null)
-    setInside(v)
+    setView(v)
     stage.current?.sleep(true)
-  }, [])
+  }, [setView])
 
   // ---- "Say what you want": a colour code, a scene word, a rule or a variation.
   const ask = useRef<HTMLInputElement>(null)
@@ -703,7 +711,7 @@ export function App() {
     if (!shared) return false
     const f = fitDoc(shared, 'This link')
     if (!f.ok) { status(f.error); return true }
-    dispatch({ type: 'load', palette: { ...paletteFromDoc(f.doc, newSeed()), scene: sceneFromHash(hash) }, gamut: f.doc.gamut, at: now(), text: `Opened a shared palette: ${titleOf(f.doc.name)}` })
+    dispatch({ type: 'load', palette: { ...giveCurves(paletteFromDoc(f.doc, newSeed()), curvesFromHash(hash), f.doc.gamut), scene: sceneFromHash(hash) }, gamut: f.doc.gamut, at: now(), text: `Opened a shared palette: ${titleOf(f.doc.name)}` })
     go(PICTURE, true)
     say(`Opened a shared palette: ${titleOf(f.doc.name)}${cutNote(f.cut)}. ⌘Z brings back yours.`)
     return true
@@ -864,7 +872,7 @@ export function App() {
     const f = fitDoc(p.doc, from)
     if (!f.ok) { status(f.error); return }
     const n = f.doc.colors.length
-    dispatch({ type: 'load', palette: { ...paletteFromDoc(f.doc, newSeed()), scene: sceneFromText(text) }, gamut: f.doc.gamut, at: now(), text: `Opened ${from}: ${n} colours` })
+    dispatch({ type: 'load', palette: { ...giveCurves(paletteFromDoc(f.doc, newSeed()), curvesFromText(text), f.doc.gamut), scene: sceneFromText(text) }, gamut: f.doc.gamut, at: now(), text: `Opened ${from}: ${n} colours` })
     go(PICTURE, true)
     say(`Opened ${from}: ${n} colours${cutNote(f.cut)}. Undo brings back the last palette.${p.note ? ` ${p.note}` : ''}`)
   }, [status, go, say, openLink, takeShelfFile])
@@ -894,9 +902,9 @@ export function App() {
   const docNow = useCallback(() => toDoc(colors, { name: titleOf(palette.name), gamut, recipe: palette.recipe, locked: palette.locked, shares }), [colors, palette, gamut, shares])
   const saveFile = useCallback(() => {
     const name = `${fileStem(palette.name)}.json`
-    download(new Blob([`${JSON.stringify(docWithScene(docNow(), palette.scene), null, 2)}\n`], { type: 'application/json' }), name)
+    download(new Blob([`${JSON.stringify({ ...docWithScene(docNow(), palette.scene), curves: curvesOut(palette) }, null, 2)}\n`], { type: 'application/json' }), name)
     status(`Saved ${name}`)
-  }, [docNow, palette.name, palette.scene, status])
+  }, [docNow, palette, status])
   const saveShelf = useCallback(() => {
     download(new Blob([`${JSON.stringify(JSON.parse(writeShelf(shelf)), null, 2)}\n`], { type: 'application/json' }), 'color-studio-shelf.json')
     status('Saved color-studio-shelf.json')
@@ -912,9 +920,9 @@ export function App() {
     say(`${k.label}, from your shelf. Undo returns to the palette you had.`)
   }, [shelf, go, say])
   const share = useCallback(() => {
-    const url = `${location.origin}${location.pathname}#${withScene(shareHash(docNow()), palette.scene)}`
+    const url = `${location.origin}${location.pathname}#${withCurves(withScene(shareHash(docNow()), palette.scene), palette)}`
     navigator.clipboard.writeText(url).then(() => status('Link copied: it opens this palette with its shares.'), () => status('The browser did not allow copying the link.'))
-  }, [docNow, palette.scene, status])
+  }, [docNow, palette, status])
   // Make's first format: a postcard of the scene with its colours underneath.
   /** An untitled palette is named by the scene's own words: "Leopard", "Sky, sun 7° up", "Leaf, autumn". */
   const sceneTitle = (): string | null => {
@@ -975,7 +983,7 @@ export function App() {
       try {
         localStorage.setItem(SAVE_KEY, JSON.stringify({
           doc: toDoc(colors, { name: titleOf(palette.name), gamut, recipe: palette.recipe, locked: palette.locked, ...(palette.shares ? { shares: palette.shares } : {}) }),
-          mode, scene: palette.scene ?? null, fromScene: !!palette.fromScene, counted: !!palette.counted, source: SOURCE_IDS[sourceIndex], rule, path: moodPath, seen, version: 3,
+          curves: curvesOut(palette), mode, scene: palette.scene ?? null, fromScene: !!palette.fromScene, counted: !!palette.counted, source: SOURCE_IDS[sourceIndex], rule, path: moodPath, seen, version: 3,
         }))
       } catch { /* storage full or blocked */ }
     }, 300)
@@ -1087,7 +1095,9 @@ export function App() {
   const modeState: ModeState = useMemo(() => ({
     colors, shares, ratio: palette.ratio ?? null, selected, locked: palette.locked, gamut, wall, vision: s.vision, squint: s.squint, dark, reducedMotion, insets,
   }), [colors, shares, palette.ratio, palette.locked, selected, gamut, wall, s.vision, s.squint, dark, reducedMotion, insets])
-  const area = { x: insets.left, y: insets.top, w: Math.max(40, win.w - insets.left - insets.right), h: Math.max(40, win.h - insets.top - insets.bottom) }
+  // Beside the dock on a phone held sideways, above it everywhere else.
+  const area = insets.side ? { x: insets.left, y: insets.top, w: Math.max(40, win.w - insets.left - insets.side), h: Math.max(40, win.h - insets.top - 6) }
+    : { x: insets.left, y: insets.top, w: Math.max(40, win.w - insets.left - insets.right), h: Math.max(40, win.h - insets.top - insets.bottom) }
   const onMove = useCallback((i: number, lch: Oklch) => host.move(i, lch), [host])
   const onEnd = useCallback((i: number) => { const sw = latestColors.current[i]; dispatch({ type: 'end', at: now(), text: sw ? describeColor(sw) : 'Moved a colour' }) }, [])
 
@@ -1182,9 +1192,9 @@ export function App() {
         if ((e.key === 'Delete' || e.key === 'Backspace') && card && colors.length > 2) { removeColour(card.i); return }
         return
       }
-      // Inside, 1 to 6 pick a view, in the order of the bar. Also while a button has the focus, as it does after a click:
+      // Inside, 1 to 4 pick a step, in the order of the bar. Also while a button has the focus, as it does after a click:
       // a number does nothing on a button.
-      if (/^[1-6]$/.test(e.key)) { const v = INSIDE_IDS[Number(e.key) - 1]; if (v) { setInside(v); return } }
+      if (/^[1-4]$/.test(e.key)) { const st = PATH_STEPS[Number(e.key) - 1]; if (st) { goStep(st.id); return } }
       // The word field is on the scene's bar: / goes back there to type the next word.
       if (e.key === '/') { e.preventDefault(); closeInside('ask'); return }
       // Inside: 0.2's keys for the selected colour, then the view's own keys.
@@ -1216,7 +1226,7 @@ export function App() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [help, exporting, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, closeInside, closeCard, closeYours, yours, removeColour, openMake, openHelp, shelfOpen, openShelf, keepNow])
+  }, [help, exporting, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, goStep, closeInside, closeCard, closeYours, yours, removeColour, openMake, openHelp, shelfOpen, openShelf, keepNow])
 
   // ---- The colour card, opened from the strip.
   const openCard = useCallback((i: number) => {
@@ -1378,7 +1388,7 @@ export function App() {
           ) : null}
         </nav>
       ) : (
-        <InsideBar view={inside} onView={(v) => setInside(v)} onDone={() => closeInside()} />
+        <InsideBar view={inside} onStep={goStep} onView={setView} onDone={() => closeInside()} />
       )}
 
       {nowCard && !inside ? (
@@ -1436,7 +1446,7 @@ export function App() {
 
       <div className="f-top-right">
         {!inside ? (
-          <button type="button" className="glass f-inside-btn" onClick={() => openInside('explore')} data-tip="Look inside: where your colours sit among all colours, and five more ways to see them" aria-label="Look inside">
+          <button type="button" className="glass f-inside-btn" onClick={() => openInside('explore')} data-tip="Look inside: where your colours sit among all colours, then how to order them, feel them and use them" aria-label="Look inside">
             <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 2.5 17 6.3v7.4L10 17.5 3 13.7V6.3L10 2.5Zm0 0v7.6m0 0 7-3.8M10 10.1 3 6.3m7 3.8v7.4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>
             <span className="f-inside-label">Look inside</span>
             <span className="f-inside-short">Inside</span>
@@ -1486,11 +1496,14 @@ export function App() {
 
       {inside ? (
         <div className="f-inside">
-          {inside === 'previews' || inside === 'bench' ? (
-            <div className="overlay-view" style={{ left: area.x, top: area.y, width: area.w, height: area.h }}>
+          {inside === 'previews' || inside === 'bench' || inside === 'curves' ? (
+            <div className={inside === 'curves' ? 'overlay-view cv-view' : 'overlay-view'} style={{ left: area.x, top: area.y, width: area.w, height: area.h }}>
               {inside === 'previews'
                 ? <Previews colors={colors} look={look} gamut={gamut} print={print} onPick={(i) => dispatch({ type: 'select', index: i })} gradient={grad} onGradient={setGrad} harmony={harmony} onHarmony={setHarmony} wall={wall} onBegin={host.begin} onMove={onMove} onEnd={onEnd} />
-                : <Bench colors={colors} selected={selected} locked={palette.locked} look={look} gamut={gamut} onSelect={(i) => dispatch({ type: 'select', index: i })} onSwap={(i, lch, text) => dispatch({ type: 'set-color', index: i, lch: fitPrint ? fitPrint(lch) : lch, at: now(), text })} />}
+                : inside === 'curves' ? <CurvesView colors={colors} shares={shares} curves={palette.curves ?? null} locked={palette.locked} look={look} gamut={gamut} wall={wall.cMax} reads={checks.find((c) => c.id === 'value-steps')?.ok ?? true} phone={win.w < 700} channel={curveChannel} onChannel={setCurveChannel}
+                  onSelect={(i) => dispatch({ type: 'select', index: i })}
+                  onCurves={(set, text, group) => { setPreview(null); dispatch({ type: 'curves', set, text, at: now(), wall: wall.cMax, ...(group ? { group } : {}) }) }} />
+                : <Bench colors={colors} selected={selected} locked={palette.locked} look={look} gamut={gamut} law={palette.curves?.set.value ?? null} onSelect={(i) => dispatch({ type: 'select', index: i })} onSwap={(i, lch, text) => dispatch({ type: 'set-color', index: i, lch: fitPrint ? fitPrint(lch) : lch, at: now(), text })} />}
             </div>
           ) : (
             <ModeStage mode={inside} state={modeState} host={host} onView={(v, info) => { mounted.current = v; setModeInfo(info ? { label: info.label, keys: info.keys } : null) }} />
@@ -1512,6 +1525,8 @@ export function App() {
       <div ref={dockRef}>
         <Dock colors={shownColors} shares={shownShares} locked={preview ? [] : palette.locked} previewing={previewOffer?.id ?? null} open={card?.i ?? -1} selected={selected} look={look} gamut={gamut}
           gradient={gradLine} gradientTip={gradTip} gradientLabel={natural && natural.length > 1 && source ? GRAD_LABEL[source.id] ?? 'The scene’s gradient' : 'Light to dark'}
+          next={inside ? nextStep(inside, { grey: checks.find((c) => c.id === 'value-steps')?.ok ?? true, redGreen: checks.find((c) => c.id === 'red-green')?.ok ?? true, count: colors.length }) : null}
+          onNext={(to) => (to === 'make' ? openMake() : setView(to))}
           offers={offers} showVariations={!inside} quietVariations={quietVariations} checks={checks} calmChecks={calmChecks} whisper={card === null ? whisper?.text ?? null : null}
           chips={inside ? [] : [...chips.map((id) => ({ id, name: VAR[id].name })), ...(count ? [{ id: 'count', name: `${count} colours`, tip: 'Turn this off: the next scene or rule chooses its own number of colours' }] : [])]}
           kept={!!kept} shelf={shelf.length} onShelve={keepNow} onShelf={openShelf}
@@ -1542,7 +1557,7 @@ export function App() {
       {exporting ? (
         <ExportDialog title="Make" initial={makeFrom} postcard={makePostcard} suggested={scenePhrase ?? undefined} palette={{ name: palette.name, colors, gamut }} gradient={grad} recipe={palette.recipe} locked={palette.locked} shares={shares} {...(cmykOf ? { cmyk: cmykOf } : {})}
           natural={natural && natural.length > 1 && source ? { colors: natural, note: GRADIENT_NOTE[source.id] ?? '' } : null}
-          extra={makeExtra} scene={palette.scene ?? null}
+          extra={makeExtra} scene={palette.scene ?? null} curves={curvesOut(palette)}
           onRename={(name) => dispatch({ type: 'rename', name, at: now() })} onClose={() => setExporting(false)} onStatus={status}
           top={
             <div className="f-make-top">
@@ -1580,7 +1595,7 @@ export function App() {
           onKeep={keepNow} onUse={bringBack} onRemove={takeOff} onUndo={undoRemove} onRename={(id, label) => changeShelf(renameKept(shelf, id, label))}
           onSave={saveShelf} onOpen={() => fileInput.current?.click()} onClose={() => setShelfOpen(false)} />
       ) : null}
-      {help ? <HelpDialog version={__APP_VERSION__} readAloud={readAloud} onReadAloud={(on) => { setReadAloud(on); if (on) speak('I will read the short lines aloud.') }} mode={inside && inside !== 'previews' && inside !== 'bench' ? modeInfo : null} onClose={() => setHelp(false)}
+      {help ? <HelpDialog version={__APP_VERSION__} readAloud={readAloud} onReadAloud={(on) => { setReadAloud(on); if (on) speak('I will read the short lines aloud.') }} mode={inside && inside !== 'previews' && inside !== 'bench' && inside !== 'curves' ? modeInfo : null} onClose={() => setHelp(false)}
         onTipsAgain={() => { setTipMem(freshMemory()); setReturning(false); setSnoozed(new Set()); setShownTip(null); firstDrag.current = null; setHelp(false) }} /> : null}
       <TooltipLayer />
     </div>

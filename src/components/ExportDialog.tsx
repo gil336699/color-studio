@@ -8,6 +8,7 @@ import { titleOf } from '../state'
 import { download, fileStem, svgToPng } from '../lib/download'
 import { arrowTo } from '../lib/keys'
 import { docWithScene } from '../lib/scene-link'
+import type { CurvesDoc } from '../lib/curves-doc'
 import type { SceneRef } from '../state'
 
 export type Format = 'postcard' | 'css' | 'scss' | 'tw4' | 'tw3' | 'dtcg' | 'json' | 'ase' | 'aco' | 'procreate' | 'gpl' | 'svg' | 'png' | 'txt' | 'grad-css' | 'grad-svg' | 'grad-png'
@@ -54,6 +55,8 @@ export function ExportDialog(props: {
   extra?: readonly Swatch[]
   /** The animal (or another scene) a palette file takes along. */
   scene?: SceneRef | null
+  /** The curves on the palette, for its file. */
+  curves?: CurvesDoc | undefined
   /** Controls above the formats (screen or print, links, the picture). */
   top?: ReactNode
   /** The scene as a postcard (picture, colours underneath); without it there is no Postcard format. */
@@ -106,13 +109,13 @@ export function ExportDialog(props: {
       case 'tw4': return toTailwind4(p)
       case 'tw3': return toTailwind3(p)
       case 'dtcg': return toDtcg(p)
-      case 'json': return `${JSON.stringify(docWithScene(toDoc(p.colors, { name: p.name, gamut: p.gamut, recipe: props.recipe, locked: props.locked, ...(props.shares ? { shares: props.shares } : {}) }), props.scene), null, 2)}\n`
+      case 'json': return `${JSON.stringify({ ...docWithScene(toDoc(p.colors, { name: p.name, gamut: p.gamut, recipe: props.recipe, locked: props.locked, ...(props.shares ? { shares: props.shares } : {}) }), props.scene), curves: props.curves }, null, 2)}\n`
       case 'gpl': return toGpl(p)
       case 'svg': case 'png': return toSvgCard(p, props.cmyk ? { cmyk: props.cmyk } : {})
       case 'txt': return toText(p)
       default: return null
     }
-  }, [fmt, p, g, props.recipe, props.locked, props.shares, props.scene, props.cmyk, nat])
+  }, [fmt, p, g, props.recipe, props.locked, props.shares, props.scene, props.curves, props.cmyk, nat])
   const name = `${fileStem(p.name)}.${f.ext}`
   const save = async () => {
     if (fmt === 'postcard') {

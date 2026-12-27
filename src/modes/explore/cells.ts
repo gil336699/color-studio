@@ -6,6 +6,7 @@
 //   Stretched cells: the lightness axis is scaled before measuring, so lightness counts more (layers of value) or
 //   less (columns of hue).
 import * as THREE from 'three'
+import { UNROLL_GLSL } from './unroll'
 import { CVD_MATRICES, CVD_TRITAN_PLANE, type Rgb, type Vision } from '../../engine'
 
 export type V3 = [number, number, number]
@@ -121,6 +122,7 @@ vec3 rgbAtPos(vec3 p) {
 }`
 
 const vert = /* glsl */ `
+${UNROLL_GLSL}
 #ifndef PLANE
 attribute vec3 rgb;
 #endif
@@ -134,6 +136,9 @@ void main() {
 #endif
   vec4 w = modelMatrix * vec4(position, 1.0);
   vPos = w.xyz;
+#ifndef PLANE
+  w.xyz = unroll(w.xyz);
+#endif
   gl_Position = projectionMatrix * viewMatrix * w;
 }`
 const frag = /* glsl */ `
@@ -152,6 +157,7 @@ uniform float uCut;
 uniform vec4 uPlane;
 uniform float uSeamPx;
 uniform vec3 uGap;
+uniform float uGrid; // over 0: fine cells, one jittered seed in every box of a grid this wide
 // Colour-vision simulation, the engine's own maths (Viénot et al. 1999 for protan and deutan; Brettel's two planes for
 // tritan): 0 normal, 1 one matrix, 2 tritan, 3 luminance only.
 uniform int uVision;
@@ -192,6 +198,24 @@ vec3 measure(vec3 c, vec3 lin) {
   return oklab(lin);
 }
 ${GLSL_RGB_AT}
+// Fine cells: a pixel asks only the 27 boxes round it, so thirty thousand cells cost what thirty do.
+vec3 jitter(vec3 b) { vec3 q = vec3(dot(b, vec3(127.1, 311.7, 74.7)), dot(b, vec3(269.5, 183.3, 246.1)), dot(b, vec3(113.5, 271.9, 124.6))); return b + 0.5 + (fract(sin(q) * 43758.5453) - 0.5) * 0.75; }
+/** The screen colour at a place in the measure (outside 0..1 when no screen has it). */
+vec3 colourOf(vec3 m) {
+  if (uMetric == 0) return m.x * vec3(0.5773503) + m.y * 0.4082483 * vec3(2.0, -1.0, -1.0) + m.z * 0.7071068 * vec3(0.0, 1.0, -1.0);
+  if (uMetric == 1) { float s = length(m.yz), h = degrees(atan(m.z, m.y)); return pushOut(hsv2rgb(h < 0.0 ? h + 360.0 : h, min(s, 1.0), m.x), max(0.0, s - 1.0)); }
+  if (uMetric == 2) return toEncExt(labToLin(m * 100.0));
+  return toEncExt(linOfOklab(m));
+}
+float beyond(vec3 c) { return max(-min(min(c.r, c.g), c.b), max(max(c.r, c.g), c.b) - 1.0); }
+/** A seed just outside the solid shows the nearest colour toward grey that a screen has. */
+vec3 seedColour(vec3 s) {
+  vec3 m = s / vec3(uStretch, 1.0, 1.0);
+  m.x = clamp(m.x, 0.0, uMetric == 0 ? 1.7320508 : 1.0);
+  vec3 c = colourOf(m);
+  if (beyond(c) > 1e-3) { float lo = 0.0, hi = 1.0; for (int i = 0; i < 9; i++) { float t = 0.5 * (lo + hi); if (beyond(colourOf(vec3(m.x, m.yz * t))) > 1e-3) hi = t; else lo = t; } c = colourOf(vec3(m.x, m.yz * lo)); }
+  return clamp(c, 0.0, 1.0);
+}
 void main() {
 #ifdef PLANE
   vec3 raw = rgbAtPos(vPos);
@@ -212,6 +236,24 @@ void main() {
 #ifndef PLANE
   if (uCut > 0.5 && dot(vPos, uPlane.xyz) > uPlane.w) discard;
 #endif
+  vec3 fill;
+  float seam;
+  if (uGrid > 0.0) {
+    vec3 q = x / uGrid, b = floor(q), best = q, box = b;
+    float m = 1e9, wall = 1e9;
+    for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) for (int k = -1; k < 2; k++) { vec3 t = b + vec3(i, j, k), o = jitter(t), d = o - q; float e = dot(d, d); if (e < m) { m = e; best = o; box = t; } }
+    vec3 un = vec3(1.0, 0.0, 0.0);
+    for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) for (int k = -1; k < 2; k++) {
+      vec3 t = b + vec3(i, j, k);
+      if (t == box) continue;
+      vec3 o = jitter(t), n = normalize(o - best); float e = dot(0.5 * (best + o) - q, n);
+      if (e < wall) { wall = e; un = n; }
+    }
+    float px = max(1e-7, length(vec2(dot(xdx, un), dot(xdy, un))) / uGrid); // one screen pixel, in cells
+    // Seams give way when cells are a few pixels wide, or they would grey the picture.
+    seam = uSeams * (1.0 - smoothstep(uSeamPx, uSeamPx + 1.0, wall / px)) * (1.0 - smoothstep(0.07, 0.16, px));
+    fill = mix(c, seedColour(best * uGrid), uFlat);
+  } else {
   float p1 = 1e9, p2 = 1e9;
   int i1 = 0, i2 = 0;
   for (int i = 0; i < MAXS; i++) {
@@ -227,8 +269,9 @@ void main() {
   float wall = (p2 - p1) / (2.0 * len12);
   vec3 un = d12 / len12;
   float wpx = wall / max(1e-7, length(vec2(dot(xdx, un), dot(xdy, un))));
-  float seam = uSeams * (uCount > 1 ? 1.0 - smoothstep(uSeamPx, uSeamPx + 1.0, wpx) : 0.0);
-  vec3 fill = mix(c, uCol[i1], uFlat);
+  seam = uSeams * (uCount > 1 ? 1.0 - smoothstep(uSeamPx, uSeamPx + 1.0, wpx) : 0.0);
+  fill = mix(c, uCol[i1], uFlat);
+  }
   if (uVision > 0) {
     vec3 l = toLin(clamp(fill, 0.0, 1.0));
     vec3 o = l;
@@ -257,6 +300,7 @@ export function cellMaterial(plane: boolean): THREE.ShaderMaterial {
       uCount: { value: 0 }, uMetric: { value: 3 }, uModel: { value: 6 }, uStretch: { value: 1 }, uFlat: { value: 1 }, uSeams: { value: 1 }, uIso: { value: 0 },
       uSquint: { value: 0 }, uCut: { value: 0 }, uPlane: { value: new THREE.Vector4(0, 1, 0, 2) }, uSeamPx: { value: 0.95 },
       uGap: { value: new THREE.Vector3(0.9, 0.9, 0.9) },
+      uGrid: { value: 0 }, uUnroll: { value: 0 },
       uVision: { value: 0 },
       uVa0: { value: new THREE.Vector3(1, 0, 0) }, uVa1: { value: new THREE.Vector3(0, 1, 0) }, uVa2: { value: new THREE.Vector3(0, 0, 1) },
       uVb0: { value: new THREE.Vector3(1, 0, 0) }, uVb1: { value: new THREE.Vector3(0, 1, 0) }, uVb2: { value: new THREE.Vector3(0, 0, 1) },

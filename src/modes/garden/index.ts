@@ -448,7 +448,8 @@ export const mount: MountMode = (stage, host, state0) => {
     root.classList.toggle('sideways', !!ins.side)
     root.classList.toggle('small', !!ins.side && root.clientWidth < 700)
     // A short stage (a phone with the sheet open) has no room for the tags; the flowers keep it.
-    root.classList.toggle('cramped', !ins.side && root.clientHeight - ins.top - ins.bottom < 340)
+    // Under about 420 px the names of eight flowers lie over each other: they step aside, and a tap says the name.
+    root.classList.toggle('cramped', !ins.side && root.clientHeight - ins.top - ins.bottom < 420)
     root.style.setProperty('--in-t', `${ins.top}px`)
     root.style.setProperty('--in-r', `${ins.right}px`)
     root.style.setProperty('--in-b', `${ins.bottom}px`)

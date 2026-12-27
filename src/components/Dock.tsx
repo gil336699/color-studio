@@ -9,6 +9,7 @@ import { moveBorder, roundShares, sharesLabel, valueOf, type Gamut, type Oklch, 
 import { cssOf, type Look } from '../views/raster'
 import { css } from '../modes/shared/kit'
 import type { Pal } from '../frame/types'
+import type { NextStep } from '../lib/path'
 
 export interface Offer { readonly id: string; readonly name: string; readonly lesson: string; readonly pal: Pal }
 export interface Check {
@@ -42,6 +43,9 @@ export function Dock(props: {
   /** Checks whose view is on (grey, colour-blind): their buttons show pressed. */
   showing: Readonly<Record<string, boolean>>
   whisper: string | null
+  /** In Look inside: where the path leads from here, and why. */
+  next?: NextStep | null
+  onNext?: (to: NextStep['to']) => void
   /** The variations rest at 60 % (before the first hold). */
   quietVariations?: boolean
   /** No warning marks on the checks yet (nothing has been changed). */
@@ -261,6 +265,8 @@ export function Dock(props: {
             </span>
           ))}
         </div>
+
+        {props.next ? <div className="f-next"><span>{props.next.line}</span><button type="button" data-tip={props.next.line} onClick={() => props.next && props.onNext?.(props.next.to)}>{props.next.label}<span aria-hidden="true"> →</span></button></div> : null}
       </div>
     </div>
   )

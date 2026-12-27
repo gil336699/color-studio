@@ -16,6 +16,9 @@ import { cellMaterial, ColourMesh, evenSeeds, hueSkin, METRIC_INDEX, METRICS, me
 import { hslOf, hsvOf, inside, MODEL_INDEX, MODELS, posOf, rgbAt, type ModelId, type V3 } from './models'
 import { buildCellMap, type CellMap } from './cellmap'
 import { fieldLayer, loopPath, mapBox, s } from './svg'
+import { Cloud } from './cloud'
+import { cellSize } from './cloud-math'
+import { rollUp, unroll, wallGrid, WIDE } from './unroll'
 import { MAP_TABS, renderMap, seg, type MapTab } from './maps'
 
 export const info: ModeInfo = {
@@ -23,15 +26,19 @@ export const info: ModeInfo = {
   label: 'Explore',
   tip: 'Step inside colour: the solid of every colour in seven models.',
   about: `<p>Step inside the solid of every screen colour, in seven colour models.</p>
-<ul><li><b>Knives</b>: <b>Level</b> cuts one height, <b>Page</b> one hue and its opposite, <b>Lens</b> faces you and goes deeper as you scroll. <b>Scan</b> moves the knife for you.</li>
+<ul><li><b>Knives</b>: <b>Level</b> cuts one height, <b>Page</b> one hue and its opposite, <b>Lens</b> faces you and goes deeper as you scroll. <b>Scan</b> moves the knife for you. <b>Map</b> unrolls the solid like a globe.</li>
 <li><b>Hover</b> anywhere on the skin or the cut to read that exact colour; <b>click or tap</b> to pin it, then <b>Keep</b> adds it to your palette. <b>Drag a bead</b> to move a palette colour; it stops at the wall.</li>
 <li><b>Cells</b> are Voronoi cells in colour space. With <b>My palette</b>, each colour claims room sized by its share in the palette bar.</li>
 <li>The card shows the cut flat: <b>Cells</b> or <b>Classic</b> (true colours, value lines). All of it is vector or exact per pixel, so it stays sharp at any zoom.</li></ul>`,
-  keys: [['M', 'Next model (Shift+M back)'], ['K', 'Next knife'], ['C', 'Cells, Smooth or Blocks'], ['N', 'Scan on or off'], ['I', 'Value lines'], ['G', 'Maps'], [', .', 'Move the knife'], ['Enter', 'Keep the pinned colour'], ['Esc', 'Close the colour card, the maps and the cells settings']],
+  keys: [['M', 'Next model (Shift+M back)'], ['K', 'Next cut, then the map'], ['C', 'Cloud, Cells, Smooth or Blocks'], ['N', 'Scan on or off'], ['I', 'Value lines'], ['G', 'Charts'], [', .', 'Move the knife'], ['Enter', 'Keep the pinned colour'], ['Esc', 'Close the colour card, the charts and the look settings']],
 }
 
-type Look = 'cells' | 'smooth' | 'blocks'
-type Knife = 'off' | 'level' | 'page' | 'lens'
+type Look = 'cloud' | 'cells' | 'smooth' | 'blocks'
+type Knife = 'off' | 'level' | 'page' | 'lens' | 'map'
+const LOOKS: readonly Look[] = ['cloud', 'cells', 'smooth', 'blocks']
+const KNIVES: readonly Knife[] = ['off', 'level', 'page', 'lens', 'map']
+/** Above this many even seeds, cells come from a jittered grid, not a list. */
+const LISTED = 64
 type Card = 'cells' | 'classic'
 
 const STEPS = 12
@@ -59,19 +66,28 @@ const KNIFE_TIPS: Record<Knife, string> = {
   level: 'Level: every colour at one height. Drag the rail or press Scan.',
   page: 'Page: one hue and its opposite, light at the top. Scan turns the pages.',
   lens: 'Lens: the cut faces you. Turn the solid; scroll to go deeper.',
+  map: 'Map: the solid unrolled like a globe. Hue across, height as before, colourfulness toward you.',
 }
+
+/** How the space was left, so coming back finds it: the model, the look, the knife and the view. */
+let left: { st: object; camera: [number, number, number] } | null = null
 
 export const mount: MountMode = (root, host, state0) => {
   let S: ModeState = state0
   const st = {
     model: 'oklab' as ModelId,
-    look: 'cells' as Look,
-    knife: 'level' as Knife,
+    look: 'cloud' as Look,
+    knife: 'off' as Knife,
+    dots: 1000, near: 0.65,
     level: 0.18, page: 40, lens: 0,
     lines: false, scan: false,
     metric: 'oklab' as Metric, seeds: 'even' as 'even' | 'palette', count: 36, stretch: 1, fill: 'seed' as 'seed' | 'true',
-    card: 'cells' as Card,
+    card: 'classic' as Card,
+    ...(left?.st ?? {}),
   }
+  /** Fine cells have no list of seeds, so the flat card shows true colours for them. */
+  const fineCells = () => st.seeds === 'even' && st.count > LISTED
+  const cardCells = () => st.card === 'cells' && !fineCells()
   let pal: Oklch[] = S.colors.map((c) => c.lch)
   let palKey = ''
   let solvedW: number[] | null = null
@@ -93,16 +109,16 @@ export const mount: MountMode = (root, host, state0) => {
   stage.append(renderer.domElement)
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50)
-  camera.position.set(3.5, 2.7, 4.5)
+  if (left) camera.position.set(...left.camera); else camera.position.set(3.5, 2.7, 4.5)
   const controls = new OrbitControls(camera, renderer.domElement)
   controls.enableDamping = true
   controls.enablePan = false
   controls.minDistance = 2.6
-  controls.maxDistance = 14
+  controls.maxDistance = 30
   controls.autoRotate = !reduced()
   controls.autoRotateSpeed = 0.45
   let camMoved = true
-  let glide: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null
+  let glide: { from: THREE.Vector3; to: THREE.Vector3; t: number; d0: number; d1: number } | null = null
   controls.addEventListener('start', () => { controls.autoRotate = false; glide = null })
   controls.addEventListener('change', () => { camMoved = true })
 
@@ -114,7 +130,23 @@ export const mount: MountMode = (root, host, state0) => {
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 3.8), planeMat)
   plane.frustumCulled = false
   scene.add(plane)
-  const mats = [skin.mat, planeMat]
+  // The map's paper: the solid's wall, cut at the back and unrolled. Made for a model the first time it is a map.
+  const wallMat = cellMaterial(false)
+  const wallGeo = new Map<ModelId, THREE.BufferGeometry>()
+  const wall = new THREE.Mesh(new THREE.BufferGeometry(), wallMat)
+  wall.frustumCulled = false; wall.visible = false
+  scene.add(wall)
+  function wallOf(m: ModelId): THREE.BufferGeometry {
+    let g = wallGeo.get(m)
+    if (!g) { const w = wallGrid(m); g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(w.pos, 3)); g.setAttribute('rgb', new THREE.BufferAttribute(w.rgb, 3)); g.setIndex(new THREE.BufferAttribute(w.index, 1)); wallGeo.set(m, g) }
+    return g
+  }
+  const cloud = new Cloud()
+  scene.add(cloud.points)
+  const mats = [skin.mat, planeMat, wallMat]
+  // 0 the solid, 1 the flat map; it moves between them when Map is picked.
+  let flat = st.knife === 'map' ? 1 : 0, flatT = flat
+  const isMap = () => st.knife === 'map'
   const U = (m: THREE.ShaderMaterial, k: string) => m.uniforms[k] as THREE.IUniform
 
   // Blocks: 1,728 sRGB colours, the textbook picture.
@@ -135,8 +167,8 @@ export const mount: MountMode = (root, host, state0) => {
   let evenCache: Rgb[] = [], evenKey = ''
   function seedList(): Seed[] {
     if (st.seeds === 'palette') return pal.map((p) => ({ rgb: rgbOfP(p), pull: 0 }))
-    const key = `${st.metric}|${st.count}`
-    if (key !== evenKey) { evenCache = evenSeeds(CANDS3, st.metric, st.count); evenKey = key }
+    const n = Math.min(LISTED, st.count), key = `${st.metric}|${n}`
+    if (key !== evenKey) { evenCache = evenSeeds(CANDS3, st.metric, n); evenKey = key }
     return evenCache.map((rgb) => ({ rgb, pull: 0 }))
   }
   /** Palette seeds get weights that make each colour's territory in colour space match its share of the picture. */
@@ -165,13 +197,27 @@ export const mount: MountMode = (root, host, state0) => {
       U(m, 'uIso').value = st.lines ? 1 : 0
       U(m, 'uSquint').value = S.squint ? 1 : 0
       ;(U(m, 'uGap').value as THREE.Vector3).set(...gapRgb())
+      U(m, 'uGrid').value = st.look === 'cells' && fineCells() ? cellSize(st.metric, st.stretch, st.count) : 0
       U(m, 'uSeamPx').value = 0.95 * renderer.getPixelRatio() // about 2 CSS pixels of gap on any screen
       setVision(m, S.vision)
     }
-    skin.mesh.visible = st.look !== 'blocks'
-    blocks.visible = st.look === 'blocks'
+    cloud.fill(st.dots, (c) => posOf(st.model, c))
+    cloud.paint(look)
+    swell()
+    showSurface()
     colourBlocks()
     updateKnife(true)
+  }
+
+  const swell = () => cloud.near(pal.map(rgbOfP), st.near)
+  function showSurface() {
+    const skinned = st.look === 'cells' || st.look === 'smooth'
+    skin.mesh.visible = skinned && flat === 0
+    wall.visible = skinned && flat > 0
+    if (wall.visible) wall.geometry = wallOf(st.model)
+    cloud.points.visible = st.look === 'cloud'
+    blocks.visible = st.look === 'blocks'
+    for (const m of [skin.mat, wallMat, cloud.mat]) U(m, 'uUnroll').value = flat
   }
 
   // ---- The knife ----
@@ -192,14 +238,14 @@ export const mount: MountMode = (root, host, state0) => {
     return { n: new THREE.Vector3(0, 1, 0), w: st.level, c: new THREE.Vector3(0, st.level, 0), e1: new THREE.Vector3(1, 0, 0), e2: new THREE.Vector3(0, 0, 1) }
   }
   let morphing = false
-  const cutOn = () => st.knife !== 'off' && !morphing
+  const cutOn = () => st.knife !== 'off' && !isMap() && !morphing && flat === 0
   const zAxis = new THREE.Vector3(0, 0, 1)
   function updateKnife(fine: boolean) {
     // Turning the solid (or a new model) changes how deep the Lens may go; keep it inside.
     if (st.knife === 'lens') { const [a, b] = lensRange(); st.lens = clamp(st.lens, a, b) }
     const kp = knifePlane()
     const on = cutOn()
-    for (const m of mats) { U(m, 'uCut').value = on ? 1 : 0; (U(m, 'uPlane').value as THREE.Vector4).set(kp.n.x, kp.n.y, kp.n.z, kp.w) }
+    for (const m of [...mats, cloud.mat]) { U(m, 'uCut').value = on ? 1 : 0; (U(m, 'uPlane').value as THREE.Vector4).set(kp.n.x, kp.n.y, kp.n.z, kp.w) }
     plane.visible = on && st.look !== 'blocks'
     plane.position.copy(kp.c)
     plane.quaternion.setFromUnitVectors(zAxis, kp.n)
@@ -208,8 +254,14 @@ export const mount: MountMode = (root, host, state0) => {
       const p = beadsNow[i]
       const solid = i === dragging || !on || !p || p[0] * kp.n.x + p[1] * kp.n.y + p[2] * kp.n.z <= kp.w + 0.03
       const [core, halo] = g.children
-      if (core) core.visible = solid
-      if (halo) halo.visible = solid
+      // Nothing hides a colour in the cloud or on the map, so it is drawn whole there; the ghost is for what a skin covers.
+      const open = st.look === 'cloud' || isMap()
+      if (core) core.visible = solid || open
+      if (halo) halo.visible = solid || open
+      g.children.forEach((m, j) => {
+        const mat = (m as THREE.Mesh).material as THREE.MeshBasicMaterial
+        if (j < 2) { mat.depthTest = !open; mat.transparent = open; m.renderOrder = open ? 20 + i * 2 + (j ? 0 : 1) : 0 } else m.visible = !open
+      })
     })
     drawRail(kp)
     scheduleCard(fine)
@@ -223,7 +275,7 @@ export const mount: MountMode = (root, host, state0) => {
     for (let i = 0; i < SAMPLES.length; i++) {
       for (let a = 0; a < 3; a++) bNow[i * 3 + a] = lerp(bFrom[i * 3 + a] as number, bTo[i * 3 + a] as number, e)
       const x = bNow[i * 3] as number, y = bNow[i * 3 + 1] as number, z = bNow[i * 3 + 2] as number
-      tmp.position.set(x, y, z)
+      tmp.position.set(...unroll([x, y, z], flat))
       tmp.scale.setScalar(on && x * kp.n.x + y * kp.n.y + z * kp.n.z > kp.w ? 0 : 1)
       tmp.updateMatrix()
       blocks.setMatrixAt(i, tmp.matrix)
@@ -240,10 +292,13 @@ export const mount: MountMode = (root, host, state0) => {
   }
   function morph(m: ModelId) {
     if (m === st.model && !morphing) return
+    unpin()
     bFrom.set(bNow)
     st.model = m
     targetBlocks()
     skin.aim((rgb) => posOf(m, rgb), reduced())
+    cloud.aim((rgb) => posOf(m, rgb), reduced())
+    if (wall.visible) wall.geometry = wallOf(m)
     beadsFrom = beadsNow.map((p) => [...p] as V3)
     beadsTo = pal.map((p) => posOf(m, rgbOfP(p)))
     morphT = reduced() ? 1 : 0
@@ -293,11 +348,10 @@ export const mount: MountMode = (root, host, state0) => {
   }
 
   // ---- Camera glides (so a new knife is seen from where it makes sense) ----
-  function glideTo(dir: THREE.Vector3) {
-    const d = camera.position.length()
+  function glideTo(dir: THREE.Vector3, d = camera.position.length()) {
     const to = dir.clone().normalize().multiplyScalar(d)
     if (reduced()) { camera.position.copy(to); camMoved = true; return }
-    glide = { from: camera.position.clone(), to, t: 0 }
+    glide = { from: camera.position.clone(), to, t: 0, d0: camera.position.length(), d1: d }
   }
 
   // ---- Glass controls ----
@@ -346,8 +400,8 @@ export const mount: MountMode = (root, host, state0) => {
   const lstar = (c: Rgb) => valueOf(rgbToOklch(clamp3(c)))
   let railKey = ''
   function drawRail(kp: Kp) {
-    rail.hidden = st.knife === 'off'
-    if (st.knife === 'off') return
+    rail.hidden = st.knife === 'off' || isMap()
+    if (rail.hidden) return
     const [a, b] = railRange()
     const t = (knifeValue() - a) / (b - a)
     // Page turns all the way round, so its track runs top to bottom; the others rise from bottom to top.
@@ -394,19 +448,19 @@ export const mount: MountMode = (root, host, state0) => {
   })
   let scanDir = 1
   function stopScan() { st.scan = false; railScan.classList.remove('on'); railScan.textContent = 'Scan' }
-  function toggleScan() { if (st.knife === 'off') setKnife('level'); st.scan = !st.scan; railScan.classList.toggle('on', st.scan); railScan.textContent = st.scan ? 'Stop' : 'Scan' }
+  function toggleScan() { if (st.knife === 'off' || isMap()) setKnife('level'); st.scan = !st.scan; railScan.classList.toggle('on', st.scan); railScan.textContent = st.scan ? 'Stop' : 'Scan' }
   railScan.addEventListener('click', toggleScan)
 
   // The dock: the few controls that matter. The palette and its shares are the app's, in the bar below.
   const dock = el('div', 'x-glass x-dock')
-  const knifeSeg = seg<Knife>([['off', 'Whole'], ['level', 'Level'], ['page', 'Page'], ['lens', 'Lens']], st.knife, (v) => setKnife(v))
-  knifeSeg.dataset.tip = 'Open the solid: one height, one hue, or a cut that faces you'
+  const knifeSeg = seg<Knife>([['off', 'Whole'], ['level', 'Level'], ['page', 'Page'], ['lens', 'Lens'], ['map', 'Map']], st.knife, (v) => setKnife(v))
+  knifeSeg.dataset.tip = 'Open the solid: one height, one hue, a cut that faces you, or the whole of it unrolled into a map'
   knifeSeg.dataset.key = 'K'
   const btnCellsSet = el('button', 'x-pill', 'Look') as HTMLButtonElement
-  btnCellsSet.dataset.tip = 'How the solid is drawn: cells, true colours or blocks; value lines; what the cells measure'
+  btnCellsSet.dataset.tip = 'How the space is drawn: a cloud, cells from a few to thousands, true colours or blocks; value lines'
   btnCellsSet.dataset.key = 'C, I'
-  const btnMaps = el('button', 'x-pill', 'Maps') as HTMLButtonElement
-  btnMaps.dataset.tip = 'Flat maps: scheme wheel, value bars, distance web, CIE xy'
+  const btnMaps = el('button', 'x-pill', 'Charts') as HTMLButtonElement
+  btnMaps.dataset.tip = 'Two flat charts: how far apart your colours are, and where they sit among all light (CIE xy)'
   btnMaps.dataset.key = 'G'
   for (const b of [btnCellsSet, btnMaps]) { b.type = 'button'; b.setAttribute('aria-pressed', 'false') }
   dock.append(modelMenu, knifeSeg, btnCellsSet, btnMaps)
@@ -421,15 +475,26 @@ export const mount: MountMode = (root, host, state0) => {
   function setKnife(k: Knife) {
     const was = st.knife
     st.knife = k
-    markSeg(knifeSeg, ['off', 'level', 'page', 'lens'].indexOf(k))
-    if (k === 'off') stopScan()
+    if (k !== was) unpin() // the pinned colour's place has moved
+    markSeg(knifeSeg, KNIVES.indexOf(k))
+    if (k === 'off' || k === 'map') stopScan()
+    // The map is read from the front; it can be tilted to see the colourfulness stand up, not turned away.
+    controls.minAzimuthAngle = k === 'map' ? -0.7 : -Infinity; controls.maxAzimuthAngle = k === 'map' ? 0.7 : Infinity
+    controls.minPolarAngle = k === 'map' ? 0.9 : 0; controls.maxPolarAngle = k === 'map' ? 2.2 : Math.PI
+    if (k !== was && (k === 'map' || was === 'map')) {
+      controls.autoRotate = false
+      if (reduced()) flat = flatT = k === 'map' ? 1 : 0
+      showSurface()
+      if (k === 'map') glideTo(new THREE.Vector3(0, 0.02, 1), mapDistance()); else if (k !== 'page') glideTo(new THREE.Vector3(3.5, 2.7, 4.5), solidDistance())
+      resize() // the map is centred in the whole free width, the solid beside its knives
+    }
     controls.enableZoom = k !== 'lens'
     if (k !== was) {
       railKey = ''
-      if (k === 'page') { const a = (st.page * Math.PI) / 180; glideTo(new THREE.Vector3(-Math.sin(a), 0.42, Math.cos(a))) }
-      if (k === 'level') { const p = camera.position.clone(); glideTo(new THREE.Vector3(p.x, Math.hypot(p.x, p.z) * 0.95, p.z)) }
+      if (k === 'page') { const a = (st.page * Math.PI) / 180; glideTo(new THREE.Vector3(-Math.sin(a), 0.42, Math.cos(a)), was === 'map' ? solidDistance() : undefined) }
+      if (k === 'level' && was !== 'map') { const p = camera.position.clone(); glideTo(new THREE.Vector3(p.x, Math.hypot(p.x, p.z) * 0.95, p.z)) }
     }
-    card.hidden = k === 'off'
+    card.hidden = k === 'off' || k === 'map'
     updateKnife(true)
     showModel()
   }
@@ -443,20 +508,36 @@ export const mount: MountMode = (root, host, state0) => {
   function slider(min: number, max: number, step: number, value: number, label: string, onInput: (v: number) => void, onDone: () => void) {
     const r = el('input') as HTMLInputElement
     r.type = 'range'; r.min = String(min); r.max = String(max); r.step = String(step); r.value = String(value); r.setAttribute('aria-label', label)
-    r.addEventListener('input', () => onInput(Number(r.value)))
+    const fill = () => r.style.setProperty('--fill', `${((Number(r.value) - min) / (max - min)) * 100}%`)
+    fill()
+    r.addEventListener('input', () => { fill(); onInput(Number(r.value)) })
     r.addEventListener('change', onDone)
     return r
   }
   function buildPop() {
     const row = (label: string, ...kids: HTMLElement[]) => { const r = el('div', 'x-row'); r.append(el('span', 'x-lbl', label), ...kids); return r }
-    const lookSeg = seg<Look>([['cells', 'Cells'], ['smooth', 'Smooth'], ['blocks', 'Blocks']], st.look, (v) => setLook(v))
-    lookSeg.dataset.tip = 'Voronoi cells, true colours, or blocks'
+    const lookSeg = seg<Look>([['cloud', 'Cloud'], ['cells', 'Cells'], ['smooth', 'Smooth'], ['blocks', 'Blocks']], st.look, (v) => setLook(v))
+    lookSeg.dataset.tip = 'Cloud: dots you can see through. Cells: each holds the colours nearest one seed. Smooth: every colour. Blocks: the textbook picture.'
     lookSeg.dataset.key = 'C'
     const linesSeg = seg<'off' | 'on'>([['off', 'Off'], ['on', 'Every 10']], st.lines ? 'on' : 'off', (v) => setLines(v === 'on'))
     linesSeg.dataset.tip = 'Draw a line every 10 steps of value (CIELAB L*)'
     linesSeg.dataset.key = 'I'
     const head = [row('Surface', lookSeg), row('Value lines', linesSeg)]
-    if (st.look !== 'cells') { pop.replaceChildren(...head, el('p', 'x-cap', 'Pick Cells to see colour space as Voronoi cells, weighted by your palette’s shares.')); return }
+    /** A slider from a to b where each step multiplies, so 30 and 30,000 are both easy to reach. */
+    const many = (a: number, b: number, value: number, unit: string, set: (n: number) => void) => {
+      const nl = el('span', 'x-lbl', `${value.toLocaleString('en')} ${unit}`)
+      const tidy = (v: number) => { const n = 2 ** v, q = n < 100 ? 1 : n < 1000 ? 10 : 100; return Math.round(n / q) * q }
+      const r = slider(Math.log2(a), Math.log2(b), 0.05, Math.log2(value), `How many ${unit}`, (v) => { const n = tidy(v); nl.textContent = `${n.toLocaleString('en')} ${unit}`; set(n) }, () => sync())
+      const w = el('div', 'x-row'); w.append(nl, r); return w
+    }
+    if (st.look === 'cloud') {
+      const nr = el('div', 'x-row'), nl = el('span', 'x-lbl', 'Near mine')
+      nl.dataset.tip = 'Dots close to your palette swell and the others step back, so what lies round your colours stands out.'
+      nr.append(nl, slider(0, 1, 0.01, st.near, 'Swell the dots near your palette', (v) => { st.near = v; swell() }, () => undefined))
+      pop.replaceChildren(...head, many(200, 12000, st.dots, 'dots', (n) => { st.dots = n; if (cloud.fill(n, (c) => posOf(st.model, c))) { cloud.paint(look); swell() } }), nr, el('p', 'x-cap', 'Dots are packed like oranges by OKLab: in that space each is the same distance from its twelve neighbours. Another model bends the packing, which shows how it stretches colour.'))
+      return
+    }
+    if (st.look !== 'cells') { pop.replaceChildren(...head, el('p', 'x-cap', st.look === 'smooth' ? 'Every colour this solid holds, exact at every point.' : '1,728 colours at even steps of red, green and blue.')); return }
     const metricSeg = seg<Metric>(METRICS, st.metric, (v) => { st.metric = v; solveRatio(); sync(); showModel() })
     metricSeg.dataset.tip = 'What "near" means. Cells hold the colours nearest their seed by this measure.'
     const seedSeg = seg<'even' | 'palette'>([['even', 'Even'], ['palette', 'My palette']], st.seeds, (v) => { st.seeds = v; solveRatio(); sync(); buildPop(); showModel() })
@@ -468,17 +549,16 @@ export const mount: MountMode = (root, host, state0) => {
     const kids = [row('Measured by', metricSeg), row('Seeds', seedSeg), row('Fill', fillSeg)]
     const r2 = el('div', 'x-row'); r2.append(sl, ss); kids.push(r2)
     if (st.seeds === 'even') {
-      const nl = el('span', 'x-lbl', `${st.count} seeds`)
-      const ns = slider(6, 64, 1, st.count, 'Number of seeds', (v) => { st.count = v; nl.textContent = `${v} seeds` }, () => sync())
-      const r3 = el('div', 'x-row'); r3.append(nl, ns); kids.push(r3)
+      kids.push(many(6, 32000, st.count, 'cells', (n) => { st.count = n; if (n > LISTED) sync() }))
+      if (fineCells()) kids.push(el('p', 'x-cap', 'More cells, more colours told apart: the count is about right, since the edge cuts some cells.'))
     } else kids.push(el('p', 'x-cap', 'Each palette colour claims the colours nearest it. Drag the borders in the palette bar: rooms grow and shrink to match (a weighted, or power, Voronoi).'))
     pop.replaceChildren(...head, ...kids)
   }
 
-  // Maps drawer
+  // Charts drawer
   const drawer = el('aside', 'x-glass x-drawer')
   drawer.hidden = true
-  drawer.setAttribute('aria-label', 'Maps')
+  drawer.setAttribute('aria-label', 'Charts')
   const drawerTabs = el('div', 'x-tabs')
   drawerTabs.setAttribute('role', 'tablist')
   const drawerBody = el('div', 'x-drawer-body')
@@ -486,7 +566,7 @@ export const mount: MountMode = (root, host, state0) => {
   drawerClose.type = 'button'
   drawer.append(drawerClose, drawerTabs, drawerBody)
   root.append(drawer)
-  let mapTab: MapTab = 'Level'
+  let mapTab: MapTab = 'Distances'
   let mapStop: (() => void) | null = null
   MAP_TABS.forEach((t) => {
     const b = el('button', t === mapTab ? 'on' : '', t) as HTMLButtonElement
@@ -498,11 +578,8 @@ export const mount: MountMode = (root, host, state0) => {
     mapStop?.()
     mapStop = renderMap(mapTab, drawerBody, {
       pal: () => pal,
-      wall: (l, h) => S.wall.cMax(l, h),
-      setPalette: (p, text, group) => host.setPalette(p, null, text, group),
       metric: () => st.metric,
-      count: () => st.count,
-      status: (t) => host.status(t),
+      count: () => Math.min(LISTED, st.count),
     })
   }
   function toggleDrawer(on = drawer.hidden) {
@@ -578,7 +655,7 @@ export const mount: MountMode = (root, host, state0) => {
     return [k.c.x + k.e1.x * X + k.e2.x * Y, k.c.y + k.e1.y * X + k.e2.y * Y, k.c.z + k.e1.z * X + k.e2.z * Y]
   }
   const field = fieldLayer(cardBox, (img, W, H) => {
-    if (st.card === 'cells' && st.fill === 'seed') { img.data.fill(0); return }
+    if (cardCells() && st.fill === 'seed') { img.data.fill(0); return }
     // First the colour and "how far inside" at every pixel, then a soft edge exactly one pixel wide from the local slope.
     const E = new Float32Array(W * H), C = new Float32Array(W * H * 3)
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -610,7 +687,7 @@ export const mount: MountMode = (root, host, state0) => {
     fitWindow()
     const list = seedList()
     const map: CellMap = buildCellMap((u, v) => { const c = rgbAt(st.model, at3(u, v)); return c.some(Number.isNaN) ? null : c }, list, st.metric, st.stretch, fine ? 150 : 70,
-      { cells: st.card === 'cells', values: st.card === 'classic' || st.lines, ...(st.seeds === 'palette' && solvedW ? { w: solvedW } : {}) })
+      { cells: cardCells(), values: !cardCells() || st.lines, ...(st.seeds === 'palette' && solvedW ? { w: solvedW } : {}) })
     field.redraw(fine ? 1 : 0.4)
     cardSvg.replaceChildren()
     const P = (pts: [number, number][]) => pts.map(([x, y]) => [x * 100, y * 100] as [number, number])
@@ -621,7 +698,7 @@ export const mount: MountMode = (root, host, state0) => {
     // Gaps: a mask cuts a thin channel along every cell wall, so the card shows through.
     const mask = s('mask', { id: `gaps-${uid}`, maskUnits: 'userSpaceOnUse', x: -10, y: -10, width: 120, height: 120 }, defs)
     s('rect', { x: -10, y: -10, width: 120, height: 120, fill: '#fff' }, mask)
-    if (st.card === 'cells') {
+    if (cardCells()) {
       const g = s('g', { 'clip-path': `url(#gclip-${uid})` }, cardSvg)
       const cg = s('g', { mask: `url(#gaps-${uid})` }, g)
       map.cells.forEach((loops, k) => {
@@ -657,10 +734,10 @@ export const mount: MountMode = (root, host, state0) => {
     if (st.knife === 'page') cardTitle.innerHTML = `<b>Page</b> · hue ${Math.round(st.page)}° and ${Math.round((st.page + 180) % 360)}°`
     else if (st.knife === 'lens') cardTitle.innerHTML = '<b>Lens</b> · the cut facing you'
     else cardTitle.innerHTML = `<b>Level</b> · grey at value ${Math.round(lstar(rgbAt(st.model, [0, st.level, 0])))}`
-    if (st.card === 'cells' && st.seeds === 'palette') {
+    if (cardCells() && st.seeds === 'palette') {
       const sh = map.share.map((v) => Math.round(v * 100)).join(' · ')
       cardCap.innerHTML = `On this cut each colour has <b>${sh}</b> %. In the whole solid: <b>${solvedGot ? solvedGot.map((v) => Math.round(v * 100)).join(' · ') : '…'}</b> %.`
-    } else if (st.card === 'cells') {
+    } else if (cardCells()) {
       const innerShares = map.share.filter((v, k) => v > 0 && !map.edge[k])
       const spread = innerShares.length >= 3 ? Math.max(...innerShares) / Math.min(...innerShares) : NaN
       cardCap.innerHTML = `${list.length} seeds, even by <b>${METRICS.find((m) => m[0] === st.metric)?.[1]}</b>, cut in <b>${mname}</b>.${Number.isFinite(spread) ? ` The biggest inner cell is <b>${spread < 10 ? spread.toFixed(1) : Math.round(spread)}</b> times the smallest${spread < 2 ? ', so the spacing stays nearly even in this model' : ', so spacing that is even in that measure is uneven in this model'}.` : ''}${st.fill === 'seed' ? ' Each cell shows its seed’s colour, not the true colour on the cut: Classic shows that.' : ''}`
@@ -679,15 +756,19 @@ export const mount: MountMode = (root, host, state0) => {
   const ndc = new THREE.Vector2()
   const toNdc = (x: number, y: number) => { const r = renderer.domElement.getBoundingClientRect(); ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera) }
   function pick(x: number, y: number): { p: V3; rgb: Rgb } | null {
-    if (morphing || st.look === 'blocks') return null
+    if (morphing || st.look === 'blocks' || flat !== (isMap() ? 1 : 0)) return null
+    const kp0 = knifePlane()
+    if (st.look === 'cloud' && !cutOn()) { const q = renderer.domElement.getBoundingClientRect(); return cloud.hit(x - q.left, y - q.top, q.width, q.height, camera, flat, null) }
     toNdc(x, y)
-    const o = ray.ray.origin, d = ray.ray.direction
-    const b = o.dot(d), c = o.lengthSq() - 1.9 * 1.9, disc = b * b - c
+    const o = ray.ray.origin, d = ray.ray.direction, reach = flat ? 3.4 : 1.9
+    const b = o.dot(d), c = o.lengthSq() - reach * reach, disc = b * b - c
     if (disc < 0) return null
     const t0 = Math.max(0, -b - Math.sqrt(disc)), t1 = -b + Math.sqrt(disc)
-    const kp = knifePlane(), cut = cutOn()
+    const kp = kp0, cut = cutOn()
+    const at = (t: number): V3 | null => { const p: V3 = [o.x + d.x * t, o.y + d.y * t, o.z + d.z * t]; return flat ? rollUp(p) : p }
     const ok = (t: number) => {
-      const p: V3 = [o.x + d.x * t, o.y + d.y * t, o.z + d.z * t]
+      const p = at(t)
+      if (!p) return false
       if (cut && p[0] * kp.n.x + p[1] * kp.n.y + p[2] * kp.n.z > kp.w) return false
       return inside(rgbAt(st.model, p)) >= 0
     }
@@ -698,7 +779,8 @@ export const mount: MountMode = (root, host, state0) => {
       if (ok(t)) {
         let lo = prev, hi = t
         for (let k = 0; k < 14; k++) { const m = (lo + hi) / 2; if (ok(m)) hi = m; else lo = m }
-        const p: V3 = [o.x + d.x * hi, o.y + d.y * hi, o.z + d.z * hi]
+        const p = at(hi)
+        if (!p) return null
         return { p, rgb: clamp3(rgbAt(st.model, p)) }
       }
       prev = t
@@ -809,7 +891,7 @@ export const mount: MountMode = (root, host, state0) => {
       controls.enabled = false
       canvas.setPointerCapture(e.pointerId)
       const p = beadsNow[bead] ?? [0, 0, 0]
-      dragPlane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), new THREE.Vector3(...p))
+      dragPlane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), new THREE.Vector3(...unroll(p, flat)))
       host.select(bead)
       host.begin()
       canvas.style.cursor = 'grabbing'
@@ -821,7 +903,11 @@ export const mount: MountMode = (root, host, state0) => {
     if (dragging < 0) return
     toNdc(e.clientX, e.clientY)
     if (!ray.ray.intersectPlane(dragPlane, hitPt)) return
-    const lch = colourAt([hitPt.x, hitPt.y, hitPt.z])
+    // On the map a drag slides across it: hue and height change, colourfulness stays, and it stops at the map's sides.
+    const z = unroll(beadsNow[dragging] ?? [0, 0, 0], 1)[2], side = WIDE * Math.PI - 1e-3
+    const to = flat ? rollUp([clamp(hitPt.x, -side, side), hitPt.y, z]) : ([hitPt.x, hitPt.y, hitPt.z] as V3)
+    if (!to) return
+    const lch = colourAt(to)
     host.move(dragging, lch)
   })
   const endDrag = () => {
@@ -886,6 +972,17 @@ export const mount: MountMode = (root, host, state0) => {
     root.style.setProperty('--x-side', `${ins.side ?? 0}px`)
     root.style.setProperty('--x-gap', S.dark ? 'rgb(51, 51, 51)' : 'rgb(230, 230, 230)')
   }
+  /** The map is as wide as the stage lets it be, and never taller than the free height. */
+  function mapDistance(): number {
+    const w = root.clientWidth || innerWidth, h = root.clientHeight || innerHeight, ins = S.insets, tan = Math.tan((camera.fov * Math.PI) / 360) * 2
+    const freeW = Math.max(120, w - ins.left - ins.right - (ins.side ?? 0) - 24), freeH = Math.max(100, h - ins.top - (ins.side ? 90 : ins.bottom + dock.offsetHeight + 24))
+    return Math.min(controls.maxDistance, Math.max((2 * Math.PI * WIDE * 1.04 * h) / (tan * freeW), (2.15 * h) / (tan * freeH)) + 0.5)
+  }
+  function solidDistance(): number {
+    const w = root.clientWidth || innerWidth, h = root.clientHeight || innerHeight, ins = S.insets
+    const free = Math.max(140, h - ins.top - ins.bottom - (w > 700 ? 0 : dock.offsetHeight + 16))
+    return Math.max(6.2, 4.7 / Math.min(1, w / h), w > 700 ? 0 : (FIT * h) / free)
+  }
   /** How far back the camera stands, in stage heights, for the solid to fill the free height. */
   const FIT = 3.4
   function resize() {
@@ -897,8 +994,7 @@ export const mount: MountMode = (root, host, state0) => {
     if (ins.side) { resizeSideways(w, h, ins.side); return }
     // On a phone the knives' panel sits across the stage, above the dock: the solid lives in what is left above it.
     const under = w > 700 ? 0 : dock.offsetHeight + 16
-    const free = Math.max(140, h - ins.top - ins.bottom - under)
-    const want = Math.max(6.2, 4.7 / Math.min(1, w / h), w > 700 ? 0 : (FIT * h) / free)
+    const want = isMap() ? mapDistance() : solidDistance()
     if (Math.abs(camera.position.length() - want) > 0.3 && !resized) camera.position.setLength(want)
     resized = true
     // Keep the solid centred in the space the panels leave free.
@@ -913,8 +1009,8 @@ export const mount: MountMode = (root, host, state0) => {
     const beside = { l: ins.left + dock.offsetWidth + edge, t: ins.top, r: w - side, b: h - edge }
     const above = { l: ins.left, t: ins.top, r: w - side, b: h - edge - dock.offsetHeight - edge }
     const size = (r: typeof beside) => Math.min(r.r - r.l, r.b - r.t)
-    const room = size(beside) >= size(above) ? beside : above
-    const want = Math.min(controls.maxDistance, (FIT * h) / Math.max(90, size(room)))
+    const room = !isMap() && size(beside) >= size(above) ? beside : above
+    const want = isMap() ? mapDistance() : Math.min(14, (FIT * h) / Math.max(90, size(room)))
     if (Math.abs(camera.position.length() - want) > 0.3 && !resized) camera.position.setLength(want)
     resized = true
     camera.setViewOffset(w, h, (w - room.l - room.r) / 2, (h - room.t - room.b) / 2, w, h)
@@ -951,6 +1047,31 @@ export const mount: MountMode = (root, host, state0) => {
   dockRo.observe(card)
   dockRo.observe(root)
 
+  // ---- The palette's own path, from its lightest colour to its darkest ----
+  const path = new THREE.Group()
+  scene.add(path)
+  const pathMats = [new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false }), new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false })] as const
+  let pathKey = ''
+  const clearPath = () => { path.children.forEach((m) => (m as THREE.Mesh).geometry.dispose()); path.clear() }
+  function drawPath() {
+    const key = `${flat.toFixed(4)}|${S.dark}|${beadsNow.map((p) => p.map((v) => v.toFixed(4)).join()).join('|')}`
+    if (key === pathKey) return
+    pathKey = key
+    clearPath()
+    const v = pal.map(valueOf), order = beadsNow.map((_, i) => i).sort((a, b) => (v[b] ?? 0) - (v[a] ?? 0) || a - b)
+    const pts = order.map((i) => new THREE.Vector3(...(beadsNow[i] ?? [0, 0, 0]))).filter((p, i, all) => !i || p.distanceTo(all[i - 1]!) > 1e-3)
+    if (pts.length < 2) return
+    const gp = gapRgb(), ink = S.dark ? 0.92 : 0.16
+    pathMats[0].color.setRGB(gp[0], gp[1], gp[2], THREE.SRGBColorSpace); pathMats[1].color.setRGB(ink, ink, ink, THREE.SRGBColorSpace)
+    // A path that leaves the map at one side comes back at the other: it is cut there, not drawn across.
+    const runs: THREE.Vector3[][] = [[]]
+    for (const q of new THREE.CatmullRomCurve3(pts, false, 'centripetal').getPoints(24 * pts.length)) {
+      const w = new THREE.Vector3(...unroll([q.x, q.y, q.z], flat)), last = runs[runs.length - 1]!, prev = last[last.length - 1]
+      if (prev && flat > 0.3 && Math.abs(prev.x - w.x) > 1) runs.push([w]); else last.push(w)
+    }
+    for (const run of runs) if (run.length > 1) [0.02, 0.0085].forEach((r, i) => { const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(run), run.length * 2, r, 6), pathMats[i as 0 | 1]); m.renderOrder = 8 + i; path.add(m) })
+  }
+
   // ---- Loop ----
   const v3 = new THREE.Vector3()
   let last = performance.now()
@@ -961,19 +1082,29 @@ export const mount: MountMode = (root, host, state0) => {
     if (morphT < 1) {
       morphT = Math.min(1, morphT + dt / 1.1)
       const e = ease(morphT)
-      skin.place(e); placeBlocks(e)
+      skin.place(e); placeBlocks(e); cloud.place(e)
       beadsNow = beadsTo.map((p, i) => { const f = beadsFrom[i] ?? p; return [lerp(f[0], p[0], e), lerp(f[1], p[1], e), lerp(f[2], p[2], e)] as V3 })
       if (morphT >= 1) { morphing = false; railKey = ''; updateKnife(true) }
     }
-    beadGroup.children.forEach((g, i) => { const p = beadsNow[i]; if (p) g.position.set(p[0], p[1], p[2]) })
+    const goal = isMap() ? 1 : 0
+    if (flatT !== goal) {
+      flatT = goal ? Math.min(1, flatT + dt / 1.2) : Math.max(0, flatT - dt / 1.2)
+      flat = flatT <= 0 ? 0 : flatT >= 1 ? 1 : ease(flatT)
+      showSurface()
+      if (st.look === 'blocks') placeBlocks(1)
+      if (flat === goal) updateKnife(true)
+    }
+    ;(cloud.mat.uniforms.uPx as THREE.IUniform).value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360))
+    beadGroup.children.forEach((g, i) => { const p = beadsNow[i]; if (p) g.position.set(...unroll(p, flat)) })
+    drawPath()
     if (glide) {
       glide.t = Math.min(1, glide.t + dt / 0.9)
-      const e = ease(glide.t), d = camera.position.length()
-      camera.position.copy(glide.from).lerp(glide.to, e).normalize().multiplyScalar(d)
+      const e = ease(glide.t)
+      camera.position.copy(glide.from).lerp(glide.to, e).normalize().multiplyScalar(lerp(glide.d0, glide.d1, e))
       camMoved = true
       if (glide.t >= 1) glide = null
     }
-    if (st.scan && st.knife !== 'off') {
+    if (st.scan && st.knife !== 'off' && !isMap()) {
       const [a, b] = railRange()
       if (st.knife === 'page') setKnifeValue(st.page + dt * 30)
       else { let v = knifeValue() + scanDir * dt * (b - a) / 5.5; if (v > b) { v = b; scanDir = -1 } if (v < a) { v = a; scanDir = 1 } setKnifeValue(v) }
@@ -989,7 +1120,7 @@ export const mount: MountMode = (root, host, state0) => {
       v3.copy(p).project(camera)
       lab.style.opacity = p.distanceTo(camera.position) > far + 0.15 ? '0.3' : '1'
       lab.style.transform = `translate(${(v3.x * 0.5 + 0.5) * W}px, ${(-v3.y * 0.5 + 0.5) * H}px) translate(-50%, -50%)`
-      lab.style.display = v3.z < 1 ? '' : 'none'
+      lab.style.display = v3.z < 1 && flat === 0 ? '' : 'none'
     }
     raf = requestAnimationFrame(frame)
   }
@@ -1002,7 +1133,7 @@ export const mount: MountMode = (root, host, state0) => {
     const sharesChanged = shareKey !== lastShares
     palKey = key; lastShares = shareKey
     pal = next.colors.map((c) => c.lch)
-    if (changed || first) syncBeads()
+    if (changed || first) { syncBeads(); if (cloud.count) swell() }
     // A drag solves the shares once, when it ends; during it the beads just follow.
     if ((changed && dragging < 0) || sharesChanged || first) { if (st.seeds === 'palette') solveRatio() }
     return changed || sharesChanged
@@ -1031,17 +1162,17 @@ export const mount: MountMode = (root, host, state0) => {
       if (lookChanged || prev.selected !== next.selected) { railKey = ''; syncBeads() }
       if (palChanged || lookChanged) sync()
       else if (prev.selected !== next.selected) scheduleCard(true)
-      if (palChanged && !drawer.hidden && mapTab !== 'Wheel') renderDrawer()
+      if (palChanged && !drawer.hidden) renderDrawer()
     },
     key(e) {
       const k = e.key
       if (k === 'm' || k === 'M') { const i = MODELS.findIndex((m) => m.id === st.model); const n = MODELS[(i + (e.shiftKey ? -1 : 1) + MODELS.length) % MODELS.length]; if (n) morph(n.id); return true }
-      if (k === 'k' || k === 'K') { setKnife((['off', 'level', 'page', 'lens'] as Knife[])[(['off', 'level', 'page', 'lens'].indexOf(st.knife) + 1) % 4] as Knife); return true }
-      if (k === 'c' || k === 'C') { setLook((['cells', 'smooth', 'blocks'] as Look[])[(['cells', 'smooth', 'blocks'].indexOf(st.look) + 1) % 3] as Look); return true }
+      if (k === 'k' || k === 'K') { setKnife(KNIVES[(KNIVES.indexOf(st.knife) + 1) % KNIVES.length] as Knife); return true }
+      if (k === 'c' || k === 'C') { setLook(LOOKS[(LOOKS.indexOf(st.look) + 1) % LOOKS.length] as Look); return true }
       if (k === 'n' || k === 'N') { toggleScan(); return true }
       if (k === 'i' || k === 'I') { setLines(!st.lines); return true }
       if (k === 'g' || k === 'G') { toggleDrawer(); return true }
-      if (k === ',' || k === '.') { if (st.knife !== 'off') { stopScan(); nudge(k === '.' ? 1 : -1) } return true }
+      if (k === ',' || k === '.') { if (st.knife !== 'off' && !isMap()) { stopScan(); nudge(k === '.' ? 1 : -1) } return true }
       if (k === 'Escape' && pinned) { unpin(); return true }
       if (k === 'Enter' && pinned) { host.keep(pinned, `Kept ${hexOf(pinned)}`); unpin(); return true }
       if (k === 'Escape' && (!pop.hidden || !drawer.hidden)) { pop.hidden = true; btnCellsSet.classList.remove('on'); toggleDrawer(false); return true }
@@ -1049,7 +1180,9 @@ export const mount: MountMode = (root, host, state0) => {
     },
     destroy() {
       endDrag()
+      left = { st: { ...st, scan: false }, camera: camera.position.toArray() }
       alive = false
+      cloud.dispose(); clearPath(); pathMats.forEach((m) => m.dispose()); wallGeo.forEach((g) => g.dispose()); wallMat.dispose()
       cancelAnimationFrame(raf); cancelAnimationFrame(hoverRaf); cancelAnimationFrame(cardRaf); clearTimeout(cardTimer)
       mapStop?.()
       field.stop()

@@ -1,19 +1,16 @@
-// The Maps drawer for Shapes: four flat views of the palette, all vector (SVG). Smooth colour fills sit in a
+// The Charts drawer: two flat charts of the palette, all vector (SVG). The wheel and the value bars are curves in Shape now. Smooth colour fills sit in a
 // canvas underneath, painted per device pixel and outlined by vector edges.
 import {
-  cMax, deltaEOK, fitted, harmonyWords, lightnessFor, looksLikeOf, mul, oklchToRgb, paletteHarmony, rgbToOklab, rgbToOklch, simulate, SPACES,
-  valueOf, type Oklch, type Rgb, type Vision,
+  deltaEOK, fitted, mul, rgbToOklab, simulate, SPACES, type Oklch, type Rgb, type Vision,
 } from '../../engine'
 import { buildCellMap } from './cellmap'
 import { evenSeeds, linOfXyz, oklabOfLin, toGamma, type Metric } from './cells'
-import { clamp, css, el, hexOf, REDUCED, wrap } from '../shared/kit'
-import { hslToRgb, hsvOf } from './models'
-import { LOOKS_GAP } from '../../lib/value-text'
-import { fieldLayer, loopPath, mapBox, polyPath, s, sectorPath, type Pt } from './svg'
+import { clamp, css, el, REDUCED } from '../shared/kit'
+import { fieldLayer, loopPath, mapBox, polyPath, s, type Pt } from './svg'
 
-export type MapTab = 'Wheel' | 'Level' | 'Web' | 'CIE xy'
-export const MAP_TABS: MapTab[] = ['Wheel', 'Level', 'Web', 'CIE xy']
-export interface MapCtx { pal(): Oklch[]; wall(l: number, h: number): number; setPalette(p: Oklch[], text: string, group?: string): void; metric(): Metric; count(): number; status(text: string): void }
+export type MapTab = 'Distances' | 'CIE xy'
+export const MAP_TABS: MapTab[] = ['Distances', 'CIE xy']
+export interface MapCtx { pal(): Oklch[]; metric(): Metric; count(): number }
 type V3 = [number, number, number]
 
 export function seg<T extends string>(opts: [T, string][], value: T, onChange: (v: T) => void): HTMLDivElement {
@@ -28,131 +25,6 @@ export function seg<T extends string>(opts: [T, string][], value: T, onChange: (
 }
 const fillOf = (e: SVGElement, p: Oklch) => { e.style.fill = css(p); return e }
 const rgbCss = (c: Rgb) => `rgb(${c.map((v) => Math.round(clamp(v, 0, 1) * 255)).join(',')})`
-
-// -- Wheel: classic schemes on three different wheels --
-type WheelKind = 'ryb' | 'hsv' | 'oklch'
-type Scheme = 'comp' | 'analog' | 'triad' | 'split' | 'tetrad' | 'square'
-const OFFSETS: Record<Scheme, number[]> = { comp: [0, 180], analog: [-30, 0, 30], triad: [0, 120, 240], split: [0, 150, 210], tetrad: [0, 60, 180, 240], square: [0, 90, 180, 270] }
-const RYB: [number, number][] = [[0, 0], [60, 30], [120, 58], [180, 120], [240, 225], [300, 280], [360, 360]]
-const ryb2hsv = (a: number) => { a = wrap(a); for (let i = 1; i < RYB.length; i++) { const [a1, h1] = RYB[i] as [number, number], [a0, h0] = RYB[i - 1] as [number, number]; if (a <= a1) return h0 + ((a - a0) / (a1 - a0)) * (h1 - h0) } return a }
-const hsv2ryb = (h: number) => { h = wrap(h); for (let i = 1; i < RYB.length; i++) { const [a1, h1] = RYB[i] as [number, number], [a0, h0] = RYB[i - 1] as [number, number]; if (h <= h1) return a0 + ((h - h0) / (h1 - h0)) * (a1 - a0) } return h }
-export const wheelState = { wheel: 'ryb' as WheelKind, scheme: 'split' as Scheme, base: 20, ring: 0, steps: false }
-function wheelColour(kind: WheelKind, angle: number, k: number): Oklch {
-  const lv = [0.72, 0.6, 0.48, 0.36][k] as number, sat = [1, 0.85, 0.7, 0.55][k] as number
-  if (kind === 'oklch') { const l = [0.78, 0.66, 0.54, 0.42][k] as number; return { l, c: cMax(l, angle, 'srgb') * 0.92, h: wrap(angle) } }
-  const hue = kind === 'ryb' ? ryb2hsv(angle) : wrap(angle)
-  return rgbToOklch(hslToRgb(hue, sat, lv * 0.7 + 0.08))
-}
-function angleOn(kind: WheelKind, p: Oklch) { const hsv = hsvOf(fitted(p, 'srgb').rgb)[0]; return kind === 'oklch' ? wrap(p.h) : kind === 'ryb' ? hsv2ryb(hsv) : hsv }
-export function schemePalette(): Oklch[] {
-  const W = wheelState
-  let p = OFFSETS[W.scheme].map((o) => wheelColour(W.wheel, W.base + o, W.ring))
-  if (W.steps) { const lo = 30, hi = 88; p = p.map((c, i) => { const v = hi - ((hi - lo) * i) / Math.max(1, p.length - 1); const l = lightnessFor(c, v); return { l, h: c.h, c: Math.min(c.c, cMax(l, c.h, 'srgb')) } }) }
-  return p
-}
-function renderWheel(body: HTMLElement, ctx: MapCtx) {
-  const W = wheelState, size = 400, cx = 200, cy = 200, R = 190
-  const { box, svg } = mapBox(size, size)
-  const ringsG = s('g', {}, svg), shapeG = s('g', {}, svg)
-  const draw = () => {
-    ringsG.replaceChildren(); shapeG.replaceChildren()
-    const SEG = 24
-    for (let k = 0; k < 4; k++) for (let q = 0; q < SEG; q++) {
-      const a0 = (q / SEG) * 360, a1 = ((q + 1) / SEG) * 360
-      fillOf(s('path', { d: sectorPath(cx, cy, R * (1 - (k + 1) * 0.2), R * (1 - k * 0.2), a0, a1), stroke: 'rgba(255,255,255,.7)', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }, ringsG), wheelColour(W.wheel, (a0 + a1) / 2, k))
-    }
-    const rr = R * (1 - (W.ring + 0.5) * 0.2)
-    const pts = OFFSETS[W.scheme].map((o) => { const a = ((W.base + o) * Math.PI) / 180; return [cx + Math.sin(a) * rr, cy - Math.cos(a) * rr] as Pt })
-    s('path', { d: polyPath(pts, pts.length > 2), fill: 'none', stroke: 'var(--label)', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }, shapeG)
-    const cols = schemePalette()
-    pts.forEach(([x, y], i) => fillOf(s('circle', { cx: x, cy: y, r: i === 0 ? 11 : 9, stroke: 'var(--gap)', 'stroke-width': 3.5 }, shapeG), cols[i] as Oklch))
-  }
-  let drag = false
-  const set = (e: PointerEvent) => {
-    const b = svg.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * size - cx, y = ((e.clientY - b.top) / b.height) * size - cy
-    W.base = wrap((Math.atan2(x, -y) * 180) / Math.PI); W.ring = clamp(Math.floor((1 - Math.hypot(x, y) / R) / 0.2), 0, 3); draw(); update(true)
-  }
-  svg.addEventListener('pointerdown', (e) => { drag = true; svg.setPointerCapture(e.pointerId); set(e) })
-  svg.addEventListener('pointermove', (e) => { if (drag) set(e) })
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) svg.addEventListener(ev, () => { drag = false })
-  const info = el('div', 'stack')
-  // Opening the wheel only shows it; the palette changes when you drag the shape or pick a scheme (one drag, one undo step).
-  const update = (apply = false) => {
-    const next = schemePalette()
-    if (apply) ctx.setPalette(next, `${W.scheme === 'comp' ? 'Complementary' : W.scheme === 'analog' ? 'Analogous' : W.scheme === 'triad' ? 'Triad' : W.scheme === 'split' ? 'Split complementary' : W.scheme === 'tetrad' ? 'Tetrad' : 'Square'} scheme on the ${W.wheel === 'ryb' ? 'painter' : W.wheel === 'hsv' ? 'screen' : 'perceptual'} wheel`, 'wheel')
-    const pal = next, first = next[0] as Oklch
-    const opp = (k: WheelKind) => { const a = angleOn(k, first) + 180; return k === W.wheel ? wheelColour(k, a, W.ring) : wheelColour(k, a, 0) }
-    const h = paletteHarmony(pal)
-    info.innerHTML = `<p class="cap"><b>The opposite of ${hexOf(first)} depends on the wheel.</b> Painters' wheels (red–yellow–blue), screen wheels (HSV) and the OKLCH wheel each put a different colour across. None is the eye's own opposite: an afterimage, a mix to grey and the eye's opponent channels each give yet another.</p>
-    <div class="chips">${(['ryb', 'hsv', 'oklch'] as WheelKind[]).map((k) => `<div><span style="background:${css(opp(k))}"></span>${k === 'ryb' ? "Painter's" : k === 'hsv' ? 'Screen' : 'OKLCH'}</div>`).join('')}</div>
-    <p class="cap">Predicted harmony <b>${h.mean >= 0 ? '+' : '−'}${Math.abs(h.mean).toFixed(2)}</b> (${harmonyWords(h.mean)}). Wheel schemes are a tradition. In lab studies, similar hues with a clear light–dark step were rated most harmonious (Ou et al. 2018).</p>`
-    const b = el('button', `pill${W.steps ? ' on' : ''}`, W.steps ? 'Light–dark steps: on' : 'Add light–dark steps') as HTMLButtonElement
-    b.addEventListener('click', () => { const before = paletteHarmony(schemePalette()).mean; W.steps = !W.steps; draw(); update(true); const d = paletteHarmony(schemePalette()).mean - before; ctx.status(Math.abs(d) < 0.25 ? 'Predicted harmony barely changed: under 0.25, too small to mean much.' : `Predicted harmony ${d >= 0 ? 'rose' : 'fell'} by ${Math.abs(d).toFixed(2)}.`) })
-    info.append(b)
-  }
-  body.replaceChildren(
-    seg<WheelKind>([['ryb', "Painter's"], ['hsv', 'Screen'], ['oklch', 'OKLCH']], W.wheel, (v) => { W.wheel = v; draw(); update(true) }),
-    seg<Scheme>([['comp', 'Opposite'], ['analog', 'Neighbours'], ['triad', 'Triad'], ['split', 'Split'], ['tetrad', 'Tetrad'], ['square', 'Square']], W.scheme, (v) => { W.scheme = v; draw(); update(true) }),
-    box, info,
-  )
-  draw(); update()
-  return () => {}
-}
-
-// -- Level: measured value as bars --
-const levelState = { src: 'demo' as 'demo' | 'mine', space: 'hsl' as 'hsl' | 'oklch' }
-function renderLevel(body: HTMLElement, ctx: MapCtx) {
-  const L = levelState, w = 400, h = 300
-  const demo = () => Array.from({ length: 12 }, (_, i) => (L.space === 'hsl' ? rgbToOklch(hslToRgb(i * 30, 0.7, 0.5)) : { l: 0.7, c: Math.min(0.12, cMax(0.7, i * 30 + 10, 'srgb')), h: i * 30 + 10 }))
-  let cols = L.src === 'demo' ? demo() : ctx.pal()
-  let target = cols.map(valueOf), shown = target.map(() => 0)
-  const { box, svg } = mapBox(w, h)
-  s('rect', { x: 0, y: 0, width: w, height: h, rx: 14, fill: '#1c1c1e' }, svg)
-  const g = s('g', {}, svg)
-  s('text', { x: 12, y: h - 8, fill: 'rgba(255,255,255,.55)', 'font-size': 11, 'font-family': 'ui-monospace, Menlo, monospace' }, svg).textContent = 'bars: value (CIELAB L*) · dashes: how light it looks'
-  const cap = el('p', 'cap')
-  const draw = () => {
-    g.replaceChildren()
-    const nn = cols.length, gap = 6, bw = (w - 24 - gap * (nn - 1)) / nn, base = h - 24, top = 64
-    cols.forEach((p, i) => {
-      const x = 12 + i * (bw + gap), v = shown[i] as number, bh = ((base - top) * v) / 100
-      fillOf(s('circle', { cx: x + bw / 2, cy: 28, r: Math.min(bw / 2, 14) }, g), p)
-      fillOf(s('rect', { x, y: base - bh, width: bw, height: bh, rx: 3 }, g), p)
-      const t = s('text', { x: x + bw / 2, y: base - bh - 5, 'text-anchor': 'middle', fill: 'rgba(255,255,255,.85)', 'font-size': 10, 'font-weight': 600, 'font-family': 'ui-monospace, Menlo, monospace' }, g)
-      t.textContent = String(Math.round(v))
-      // How light it looks in colour: a white tick where vivid colours look lighter than their value.
-      const lk = looksLikeOf(p)
-      if (Math.abs(lk - valueOf(p)) >= LOOKS_GAP && v > 0.5) {
-        const ly = base - ((base - top) * Math.min(100, lk) * (v / Math.max(1e-6, target[i] ?? v))) / 100
-        s('line', { x1: x - 2, x2: x + bw + 2, y1: ly, y2: ly, stroke: '#fff', 'stroke-width': 1.5, 'stroke-dasharray': '3 2', 'vector-effect': 'non-scaling-stroke' }, g)
-      }
-    })
-  }
-  let raf = 0
-  const animate = () => { let moving = false; shown = shown.map((v, i) => { const t = target[i] as number; const nv = REDUCED ? t : v + (t - v) * 0.18; if (Math.abs(nv - t) > 0.05) moving = true; return nv }); draw(); if (moving) raf = requestAnimationFrame(animate) }
-  const go = () => { cancelAnimationFrame(raf); target = cols.map(valueOf); if (shown.length !== target.length) shown = target.map(() => 0); animate() }
-  const spread = (vals: number[]) => Math.round(Math.max(...vals) - Math.min(...vals))
-  const caption = () => {
-    cap.innerHTML = L.src === 'demo'
-      ? (L.space === 'hsl' ? `<b>Every colour here is hsl(h, 70 %, 50 %)</b>: the same "lightness". Measured, their values spread over <b>${spread(target)}</b> steps. Yellow and cyan measure much lighter than blue.` : `<b>Every colour here is oklch(0.70 0.12 h).</b> One OKLCH lightness gives nearly one value: a spread of only <b>${spread(target)}</b>. Level makes it exact by solving each colour's lightness.`)
-      : `Your palette's values spread over <b>${spread(target)}</b> steps. <b>Level</b> gives them all one value, one grey in grayscale. Vivid colours will still look lighter, some by a lot (the dashes); <b>Even steps</b> spaces them from light to dark (shape and depth).`
-  }
-  const btns = el('div', 'row')
-  const mk = (label: string, fn: () => void) => { const b = el('button', 'pill', label) as HTMLButtonElement; b.type = 'button'; b.addEventListener('click', fn); btns.append(b) }
-  // The app's own wall (P3 or print), so levelling never takes chroma a wide-gamut palette had.
-  const level = (ps: Oklch[], v: number) => ps.map((p) => { const l = lightnessFor(p, v); return { l, h: p.h, c: Math.min(p.c, ctx.wall(l, p.h)) } })
-  if (L.src === 'demo') mk('Level them', () => { const v = target.reduce((a, x) => a + x, 0) / target.length; cols = level(cols, v); go(); cap.innerHTML = `Levelled: every colour now has value <b>${Math.round(v)}</b>, each keeping its hue. In a black-and-white photo they would all be one grey.` })
-  else {
-    mk('Level: same value', () => { const v = target.reduce((a, x) => a + x, 0) / target.length; ctx.setPalette(level(ctx.pal(), v), `Levelled: every colour at value ${Math.round(v)}`); cols = level(ctx.pal(), v); go(); caption(); ctx.status(`Every colour now has value ${Math.round(v)}.`) })
-    mk('Even steps', () => { const pal = ctx.pal(); const order = pal.map((p, i) => [valueOf(p), i] as const).sort((a, b) => b[0] - a[0]); const next = [...pal]; order.forEach(([, i], k) => { const p = pal[i] as Oklch; const v = 88 - (60 * k) / Math.max(1, pal.length - 1); next[i] = (level([p], v)[0]) as Oklch }); ctx.setPalette(next, 'Even value steps, light to dark'); cols = next; go(); caption() })
-  }
-  const top = el('div', 'row')
-  top.append(seg<'demo' | 'mine'>([['demo', '12 hues'], ['mine', 'My palette']], L.src, (v) => { L.src = v; renderLevel(body, ctx) }))
-  if (L.src === 'demo') top.append(seg<'hsl' | 'oklch'>([['hsl', 'Picked in HSL'], ['oklch', 'Picked in OKLCH']], L.space, (v) => { L.space = v; renderLevel(body, ctx) }))
-  body.replaceChildren(top, box, cap, btns)
-  caption(); go()
-  return () => cancelAnimationFrame(raf)
-}
 
 // -- Web: the palette as springs whose length is colour difference --
 let vision: Vision = 'normal'
@@ -310,9 +182,6 @@ function renderXY(body: HTMLElement, ctx: MapCtx) {
 }
 
 export function renderMap(tab: MapTab, body: HTMLElement, ctx: MapCtx): () => void {
-  if (tab === 'Wheel') return renderWheel(body, ctx)
-  if (tab === 'Level') return renderLevel(body, ctx)
-  if (tab === 'Web') return renderWeb(body, ctx)
+  if (tab === 'Distances') return renderWeb(body, ctx)
   return renderXY(body, ctx)
 }
-export { oklchToRgb }

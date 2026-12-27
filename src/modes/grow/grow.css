@@ -75,3 +75,5 @@
 @media (max-height: 520px) {
   .mode-grow .g-caption { display: none; }
 }
+/* Beside the dock there is height but little width: the patterns wrap. */
+@media (max-height: 500px) { .mode-grow .g-patterns { flex-wrap: wrap; overflow: visible; } }

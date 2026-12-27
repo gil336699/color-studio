@@ -4,6 +4,7 @@ import { parsePalette, toDoc, type Gamut, type Swatch } from '../engine'
 import { RULES, type RuleId } from '../frame/rules'
 import { MAX_COLORS, sharesOf, UNTITLED, type Palette } from '../state'
 import { isScene, paletteFromDoc } from './palette-doc'
+import { curvesOut, giveCurves } from './curves-doc'
 
 export const SHELF_KEY = 'color-studio/shelf/v1'
 export const SHELF_SCHEMA = 'color-studio/shelf'
@@ -70,7 +71,7 @@ export function writeShelf(list: readonly Kept[]): string {
   return JSON.stringify({
     schema: SHELF_SCHEMA, version: SHELF_VERSION,
     palettes: list.map((k) => ({
-      id: k.id, at: k.at, label: k.label, rule: k.rule, scene: k.palette.scene ?? null, fromScene: !!k.palette.fromScene, counted: !!k.palette.counted,
+      id: k.id, at: k.at, label: k.label, rule: k.rule, scene: k.palette.scene ?? null, fromScene: !!k.palette.fromScene, counted: !!k.palette.counted, curves: curvesOut(k.palette),
       palette: toDoc(k.palette.colors, { name: k.palette.name.trim() || UNTITLED, gamut: k.gamut, recipe: k.palette.recipe, locked: k.palette.locked, ...(k.palette.shares ? { shares: k.palette.shares } : {}) }),
     })),
   })
@@ -102,7 +103,7 @@ function readKept(x: unknown): Kept | null {
     const p = parsePalette(JSON.stringify(j.palette))
     if (!p.ok || p.doc.colors.length < 2 || p.doc.colors.length > MAX_COLORS) return null
     const at = typeof j.at === 'number' && Number.isFinite(j.at) ? j.at : 0
-    const pal = paletteFromDoc(p.doc, 1, false)
+    const pal = giveCurves(paletteFromDoc(p.doc, 1, false), j.curves, p.doc.gamut)
     const scene = isScene(j.scene) ? j.scene : null
     const palette: Palette = { ...pal, scene, fromScene: j.fromScene === true && !!scene, counted: j.counted === true }
     return {

@@ -174,9 +174,10 @@ export const mount: MountMode = (host_el, host, first) => {
   ui.append(look, dock)
 
   const placeUi = (s: Insets) => {
-    ui.style.inset = `${Math.round(s.top)}px ${Math.round(s.right)}px ${Math.round(s.bottom)}px ${Math.round(s.left)}px`
+    // On a phone held sideways the app's dock is a column on the right: the controls use the full height beside it.
+    ui.style.inset = `${Math.round(s.top)}px ${Math.round(s.side || s.right)}px ${s.side ? 10 : Math.round(s.bottom)}px ${Math.round(s.left)}px`
     // A short stage (a phone with the sheet open) keeps the picture and the pattern buttons; the look row and caption step aside.
-    ui.classList.toggle('cramped', innerHeight - s.top - s.bottom < 340)
+    ui.classList.toggle('cramped', !s.side && innerHeight - s.top - s.bottom < 340)
   }
 
   // ---- Colours on screen: the app's lens (squint, see as) and fades ----

@@ -2,6 +2,7 @@
 // or room). Pure maths, no DOM: the rules, the florets, palette comparison and the photo's main colours.
 import { area, clipHalfPlane, insetConvex, type Polygon, type Vec } from '../../lib/voronoi'
 import {
+  applyCurves, NO_CURVES, type CurveLaw,
   deltaEOK, GOLDEN_ANGLE, lightnessFor, normalShares, oklabToOklch, oklchToOklab, RATIO_PRESETS, valueOf, type Oklab, type Oklch,
 } from '../../engine'
 import type { CMax } from './split-math'
@@ -52,6 +53,8 @@ const LEAD = RATIO_PRESETS.find((x) => x.id === '603010')
 
 // One simple rule each. Notes say what studies found, with the grade used across Color Studio. Room rules say plainly
 // that they are designers' traditions: no lab study shows 60 · 30 · 10 or golden splits beat other uneven shares.
+/** The colours with their values on a curve from light to dark. */
+const curved = (p: readonly Oklch[], law: CurveLaw): Oklch[] => applyCurves(p, null, { ...NO_CURVES, value: { ...NO_CURVES.value, law } }).colors
 export const MUTATIONS: readonly Mutation[] = [
   { id: 'wider', label: 'Wider values', apply: hue((p, _, fit) => { const m = meanL(p); return p.map((c) => fit({ ...c, l: m + (c.l - m) * 1.4 })) }), note: 'A wide light-to-dark range makes shapes read (grade A). In pair studies, harmony peaked at a clear but not extreme step.' },
   { id: 'closer', label: 'Closer values', apply: hue((p, _, fit) => { const m = meanL(p); return p.map((c) => fit({ ...c, l: m + (c.l - m) * 0.65 })) }), note: 'Close values make a soft, hazy palette; shapes read less clearly in grey.' },
@@ -95,6 +98,8 @@ export const MUTATIONS: readonly Mutation[] = [
     note: 'On Adobe Kuler, themes with 2 or 3 hues were rated best (grade B, O’Donovan et al. 2011).',
   },
   { id: 'level', label: 'All the same value', apply: hue((p, _, fit) => { const v = p.reduce((s, c) => s + valueOf(c), 0) / Math.max(1, p.length); return p.map((c) => fit({ ...c, l: lightnessFor(c, v) })) }), note: 'Same value, different hues: in grayscale they all turn one grey, so only hue and chroma tell them apart.' },
+  { id: 'water', label: 'Water-depth steps', apply: hue((p, _, fit) => curved(p, 'light').map(fit)), note: 'Each step keeps the same share of the light, as each metre of clear water does for one colour of light.' },
+  { id: 'fib', label: 'Fibonacci steps', apply: hue((p, _, fit) => curved(p, 'fib').map(fit)), note: 'Value steps of 1, 1, 2, 3, 5: fine lights, bold darks. A pattern from nature, not a rule for beauty.' },
   { id: 'swap', label: 'A new colour', apply: hue((p, r, fit) => { const i = Math.floor(r() * p.length); return p.map((c, j) => (j === i ? fit({ ...c, h: c.h + 90 + r() * 180, c: Math.max(0.06, c.c) }) : c)) }) },
   // ---- Room: same colours, different shares ----
   {

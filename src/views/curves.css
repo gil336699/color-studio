@@ -1,0 +1,58 @@
+/* Shape: tools on the left, the curve and the palette in use on the right; one column on narrow windows. */
+.overlay-view.cv-view { container-type: inline-size; }
+.cv { display: grid; grid-template-columns: 348px minmax(0, 1fr); gap: 16px; align-items: start; max-width: 1240px; margin: 0 auto; }
+.cv-tools { border-radius: var(--r-panel); padding: 12px; display: grid; gap: 10px; }
+.cv-tools .seg.full button { position: relative; font-size: 13px; }
+.cv-dot { position: absolute; top: 5px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--tint); }
+.cv-laws { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.cv-laws button { display: grid; justify-items: center; gap: 2px; padding: 7px 2px 6px; border-radius: 12px; min-height: 58px; font: 500 12px var(--font); color: var(--label); background: var(--well); }
+.cv-laws svg { width: 72px; height: 26px; fill: currentColor; }
+.cv-laws button[aria-checked="true"], .cv-chips button[aria-pressed="true"], .cv-foot button[aria-pressed="true"] { background: var(--selected); box-shadow: var(--selected-shadow); font-weight: 600; }
+.cv-laws button[aria-checked="true"]:hover:not(:disabled), .cv-chips button[aria-pressed="true"]:hover:not(:disabled), .cv-foot button[aria-pressed="true"]:hover:not(:disabled) { background: var(--selected); }
+.cv-say { color: var(--label-2); font-size: 12.5px; }
+.cv-row { display: grid; grid-template-columns: 74px minmax(0, 1fr) 76px; gap: 8px; align-items: center; font-size: 13px; }
+.cv-row input { accent-color: var(--tint); }
+.cv-row output { text-align: right; }
+.cv-chips, .cv-foot { display: flex; flex-wrap: wrap; gap: 6px; }
+.cv-chips button, .cv-foot button { min-height: max(var(--target), 30px); padding: 0 12px; font-size: 12.5px; color: var(--label); }
+.cv-foot:empty { display: none; }
+.cv-stage { display: grid; gap: 12px; }
+.cv-plot { width: 100%; max-height: 340px; background: var(--paper); border-radius: 18px; color: #1d1d1f; padding: 10px; box-shadow: 0 2px 10px rgba(0, 0, 0, .1); }
+.cv-plot text { font: 500 12px var(--font); fill: #5f5f64; }
+.cv-grid { stroke: rgba(0, 0, 0, .09); }
+.cv-line { fill: none; stroke: #1d1d1f; stroke-width: 1.6; stroke-linejoin: round; }
+.cv-was { fill: none; stroke: #77777c; stroke-width: 1.4; stroke-dasharray: 3 5; }
+.cv-pt { stroke: var(--paper); stroke-width: 3; cursor: pointer; }
+.cv-read { font-size: 13px; }
+.cv-read.weak { font-weight: 600; }
+.cv-uses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@container (max-width: 760px) {
+  .cv { grid-template-columns: minmax(0, 1fr); }
+  /* The curve, then its tools, then the pictures: what you touch stays beside what it changes. */
+  .cv-stage { display: contents; }
+  .cv-plot { max-height: 210px; order: -2; }
+  .cv-read { order: -1; }
+  .cv { gap: 10px; }
+}
+
+/* Next: the path's own line, at the foot of the dock. */
+.f-next { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; color: var(--label); }
+.f-next span { min-width: 0; }
+.f-next button { flex: none; min-height: max(var(--target), 32px); padding: 0 14px; background: var(--label); color: var(--on-label); font-weight: 600; }
+.f-next button:hover:not(:disabled) { background: var(--label); box-shadow: 0 0 0 3px var(--well-strong); }
+/* A phone held sideways: the dock is a column with little height, so the line gives way to its button. */
+@media (max-height: 500px) {
+  .f-next > span { display: none; }
+  .f-next button { flex: 1; }
+  .f-long { display: none; }
+  .f-short { display: inline; }
+  .f-checks { gap: 2px; }
+  .f-check { padding: 0 8px 0 4px; }
+}
+/* A short phone held upright: the button joins the checks' row, so the view above keeps its height. */
+@media (max-width: 560px) and (min-height: 501px) and (max-height: 720px) {
+  .f-panel:has(.f-next) .f-checks { justify-content: flex-start; margin-right: 126px; }
+  .f-panel:has(.f-next) .f-check { padding: 0 5px 0 2px; font-size: 12px; }
+  .f-next > span { display: none; }
+  .f-next { position: absolute; right: 8px; bottom: 8px; }
+}

@@ -1,6 +1,8 @@
 // The bench: each colour opens into its own value series (one hue, light to dark), so a painter can see the steps
 // around a colour and swap one in. Facts under each colour say how loud it is and how it reads as text.
-import { cMax, contrastRatio, generate, looksLikeIsRough, looksLikeOf, parseHex, valueOf, type Gamut, type Oklch, type Swatch } from '../engine'
+import { useState } from 'react'
+import { at, cMax, contrastRatio, curveValues, NO_CURVES, type Curve, type CurveLaw, generate, looksLikeIsRough, looksLikeOf, makeSwatch, parseHex, valueOf, type Gamut, type Oklch, type Swatch } from '../engine'
+import { arrowTo } from '../lib/keys'
 import { cssOf, type Look } from './raster'
 
 interface Props {
@@ -9,18 +11,31 @@ interface Props {
   locked: readonly boolean[]
   look: Look
   gamut: Gamut
+  /** The value curve on the palette, if any: the ladders start by following it. */
+  law: Curve | null
   onSelect: (i: number) => void
   onSwap: (i: number, lch: Oklch, text: string) => void
 }
 
 const value = (s: Swatch) => Math.round(valueOf(s.lch))
 
+const LADDERS: readonly [CurveLaw, string, string][] = [['even', 'Even', 'Equal steps of value.'], ['light', 'Water depth', 'Each step keeps the same share of the light.'], ['grow', 'Growth', 'Small steps at both ends, large in the middle.'], ['exp', 'Exponential', 'Each step is 1.6 times the last: fine lights, bold darks.'], ['fib', 'Fibonacci', 'Each step is the sum of the two before.']]
+
 export function Bench(props: Props) {
+  const [picked, setPicked] = useState<CurveLaw | null>(null)
+  const law = picked ?? (LADDERS.some(([l]) => l === props.law?.law) ? props.law!.law : 'even')
+  const targets = law === 'even' ? null : curveValues({ ...NO_CURVES.value, law, from: 95, to: 18 }, 9)
   return (
+    <>
+    <div className="bench-ladder"><span>Steps</span><div className="seg" role="radiogroup" aria-label="How the steps grow" onKeyDown={(e) => arrowTo(e, (i) => { const x = LADDERS[i]; if (x) setPicked(x[0]) })}>
+      {LADDERS.map(([l, label, tip]) => <button key={l} type="button" role="radio" aria-checked={law === l} tabIndex={law === l ? 0 : -1} data-tip={tip} onClick={() => setPicked(l)}>{label}</button>)}
+    </div></div>
     <div className="bench" aria-label="Each colour and its value series">
       {props.colors.map((s, i) => {
         const hue = Number.isFinite(s.lch.h) ? s.lch.h : 0
-        const series = generate({ rule: 'value-series', seed: 1, n: 9, hue, strength: Math.min(1, s.lch.c / Math.max(0.01, cMax(s.lch.l, hue, props.gamut)) || 0.5) }, props.gamut)
+        const even = generate({ rule: 'value-series', seed: 1, n: 9, hue, strength: Math.min(1, s.lch.c / Math.max(0.01, cMax(s.lch.l, hue, props.gamut)) || 0.5) }, props.gamut)
+        // Another ladder keeps each step's hue and strength and moves it to its own value.
+        const series = targets ? even.map((x, j) => makeSwatch(at(targets[j] ?? 50, x.lch.h, x.lch.c / Math.max(0.001, cMax(x.lch.l, x.lch.h, props.gamut)), props.gamut), props.gamut)) : even
         const near = series.reduce((b, x, k) => (Math.abs(value(x) - value(s)) < Math.abs(value(series[b]!) - value(s)) ? k : b), 0)
         const rgb = parseHex(s.hex) ?? [0, 0, 0]
         const onWhite = contrastRatio(rgb, [1, 1, 1]), onBlack = contrastRatio(rgb, [0, 0, 0])
@@ -56,5 +71,6 @@ export function Bench(props: Props) {
         )
       })}
     </div>
+    </>
   )
 }

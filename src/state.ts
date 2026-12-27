@@ -1,7 +1,7 @@
 // The studio's state as a pure reducer: palette, recipe, locks, view settings, undo history and the "what changed" log.
 // Everything random comes in with the action (a new seed), so the reducer is deterministic and testable.
 import type { Wall } from './lib/wall'
-import { deltaEOK, generate, makeSwatch, normalShares, oklchToOklab, NOTE_NAMES, noteOfHue, ratioPreset, renamed, RULE_NAMES, valueOf, type Gamut, type Oklch, type RatioId, type Recipe, type Swatch, type Vision } from './engine'
+import { applyCurves, CURVE_CHANNELS, deltaEOK, generate, makeSwatch, normalShares, oklchToOklab, NOTE_NAMES, noteOfHue, ratioPreset, renamed, RULE_NAMES, valueOf, type Curves, type Gamut, type Oklch, type RatioId, type Recipe, type Swatch, type Vision } from './engine'
 
 /** The modes (full-screen stages) and the two palette views from 0.1. */
 export type View = 'explore' | 'garden' | 'room' | 'grow' | 'previews' | 'bench'
@@ -32,6 +32,17 @@ export interface Palette {
   /** The person chose how many colours (− and + under the strip, or "6 colours"): the next scenes and rules give as
    *  many. It is part of the palette, so Undo and a reload bring it back too. */
   readonly counted?: boolean
+  /** The curves on this palette and the colours they started from. The colours above are always worked out from these,
+   *  so taking a curve off gives the start back. Any change by hand makes a new start: the curves go, the colours stay. */
+  readonly curves?: PaletteCurves | null
+}
+
+/** Curves, with the untouched palette they shape. */
+export interface PaletteCurves {
+  readonly set: Curves
+  readonly base: readonly Swatch[]
+  readonly shares: readonly number[] | null
+  readonly ratio: RatioId | null
 }
 
 /** Where a palette came from: a source's id and its knobs (the sun's height, the season, the temperature). */
@@ -97,6 +108,8 @@ export type Action =
   | { type: 'squint'; on: boolean }
   | { type: 'view'; view: View }
   | { type: 'shares'; shares: readonly number[] | null; ratio: RatioId | null; at: number; text: string; group?: string }
+  /** Shape the palette with curves (value, hue, chroma, share), always from the colours it started with. */
+  | { type: 'curves'; set: Curves; at: number; text: string; group?: string; wall?: (l: number, h: number) => number }
   | { type: 'step-scene'; before: SceneRef; scene: SceneRef; text: string; at: number }
   | {
     type: 'set-palette'; colors: readonly Oklch[]; shares: readonly number[] | null; at: number; text: string; group?: string; fit?: Fit
@@ -186,6 +199,8 @@ const restamp = (role: string | undefined, lch: Oklch, recipe?: Recipe, was?: Ok
   return role
 }
 const changed = (p: Palette): number => (p.changes ?? 0) + 1
+/** Locking a shaped colour holds it as it is now: it becomes its own start, so the next curve does not send it back. */
+const curvesAfterLock = (p: Palette, i: number): Pick<Palette, 'curves'> => (p.curves ? { curves: { ...p.curves, base: p.curves.base.map((c, j) => (j === i ? p.colors[i] ?? c : c)) } } : {})
 
 /**
  * Fit locked colours into a new list: each locked colour takes the place of the nearest new colour (OKLab distance),
@@ -220,7 +235,11 @@ export function clampToWall(lch: Oklch, wall: Pick<Wall, 'cMax'>): { lch: Oklch;
 const NOT_EDITS = new Set<Action['type']>(['set-palette', 'load', 'step-scene', 'undo', 'redo', 'gamut', 'mode', 'lock', 'select', 'rename', 'vision', 'squint', 'view', 'free-count', 'clear-history', 'begin', 'cancel'])
 
 export function reducer(s: StudioState, a: Action): StudioState {
-  const t = reduce(s, a)
+  let t = reduce(s, a)
+  // Curves shape the colours they started from. A change by hand (a drag, a kept colour, dragged shares) is a new start.
+  if (t.palette.curves && a.type !== 'curves' && t.palette.curves === s.palette.curves && (!sameColors(t.palette, s.palette) || !sameShares(t.palette, s.palette))) {
+    t = { ...t, palette: { ...t.palette, curves: null } }
+  }
   // Any other change to the colours or their shares makes the palette yours: the next scene will not replace it.
   if (t.palette.fromScene && !NOT_EDITS.has(a.type) && (!sameColors(t.palette, s.palette) || !sameShares(t.palette, s.palette))) {
     return { ...t, palette: { ...t.palette, fromScene: false } }
@@ -281,7 +300,7 @@ function reduce(s: StudioState, a: Action): StudioState {
       const locked = [...s.palette.locked]
       locked[a.index] = !locked[a.index]
       // A lock is its own undo step, so Undo after a lock takes back the lock, not the shuffle before it.
-      return { ...s, ...remember(s), palette: { ...s.palette, locked }, log: logged(s, `${nameAt(s.palette, a.index)} ${locked[a.index] ? 'locked' : 'unlocked'}`, a.at) }
+      return { ...s, ...remember(s), palette: { ...s.palette, locked, ...curvesAfterLock(s.palette, a.index) }, log: logged(s, `${nameAt(s.palette, a.index)} ${locked[a.index] ? 'locked' : 'unlocked'}`, a.at) }
     }
     case 'select':
       return a.index >= 0 && a.index < s.palette.colors.length ? { ...s, selected: a.index } : s
@@ -332,6 +351,19 @@ function reduce(s: StudioState, a: Action): StudioState {
       if (grouped(s, a.group, a.at)) return { ...s, palette, group, log: relogged(s, a.text, a.at) }
       if (sameShares(palette, s.palette) && palette.ratio === (s.palette.ratio ?? null)) return { ...s, group }
       return { ...s, ...remember(s), group, palette, log: logged(s, a.text, a.at) }
+    }
+    case 'curves': {
+      const from: PaletteCurves = s.palette.curves ?? { set: a.set, base: s.palette.colors, shares: s.palette.shares ?? null, ratio: s.palette.ratio ?? null }
+      const on = CURVE_CHANNELS.some((k) => a.set[k].law !== 'own')
+      const r = applyCurves(from.base.map((c) => c.lch), from.shares, a.set, { gamut: s.gamut, locked: s.palette.locked, ...(a.wall ? { wall: a.wall } : {}) })
+      const kept = from.base.map((c, i) => (r.colors[i] === c.lch ? c : null))
+      const colors = renamed(from.base.map((c, i) => kept[i] ?? makeSwatch(r.colors[i] ?? c.lch, s.gamut, '', restamp(c.role, r.colors[i] ?? c.lch, s.palette.recipe, c.lch))), kept)
+      const palette: Palette = { ...s.palette, colors, shares: r.shares, ratio: a.set.share.law === 'own' ? from.ratio : null, curves: on ? { ...from, set: a.set } : null }
+      const group = a.group ? { key: a.group, at: a.at } : null
+      if (grouped(s, a.group, a.at)) return { ...s, palette, group, log: relogged(s, a.text, a.at) }
+      // A slider that moves nothing yet (a law at strength 0) is kept, without an undo step.
+      if (sameColors(palette, s.palette) && sameShares(palette, s.palette)) return { ...s, palette, group: null }
+      return { ...s, ...remember(s), group, palette: { ...palette, changes: changed(s.palette) }, log: logged(s, a.text, a.at) }
     }
     case 'free-count':
       return s.palette.counted ? { ...s, palette: { ...s.palette, counted: false } } : s

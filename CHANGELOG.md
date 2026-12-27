@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0 2026-12-27
+
+Look inside is one path now: See, Shape, Feel, Use.
+
+- **Four steps instead of ten places.** The six views and four maps are now four questions in order: where do my colours live, what order are they in, what do they do to my eyes, do they work together. A line under the palette says what to do next, read from your own palette, and leads all the way to Make. You can still go anywhere, and every view keeps how you left it.
+- **Shape: one curve each for value, hue, chroma and share.** Pick how the steps grow: same, even, water depth, growth, exponential, Fibonacci, golden angle, wave, or a scheme on a painter's, screen or OKLCH wheel. Set the strength and the range. Your starting colours are always kept, so Back to the start gives them back exactly, also after a reload or from a link or file.
+- **Level no longer mixes up a palette.** Making every value the same and then spacing them evenly used to shuffle the light-to-dark order. The wheel used to replace the whole palette and drop its shares. Both are curves now, and change nothing for good.
+- **See: a cloud you can see through.** The space of all colours opens as evenly packed dots, each its exact colour. Dots near your palette swell, and your colours are joined from light to dark. Cells go from 6 to 32,000 (it was 64), and Smooth and Blocks are still there.
+- **Map: the solid unrolls like a globe** into a flat map, hue across and lightness up, in all seven colour models. Hover, pick and drag colours on it as on the solid.
+- **Values and Garden follow the same laws.** The value ladders can step by water depth, growth, exponential or Fibonacci, and Garden has children with water-depth and Fibonacci steps.
+- **Better on phones.** Held sideways, In use and Values fill the room beside the palette (they were a thin strip at the top), and Grow's controls no longer slide under the top bar. On a short phone, the names in Garden no longer lie over the flowers.
+
 ## 0.9.4 2026-12-27
 
 Three small fixes from the daily check.

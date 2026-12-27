@@ -34,7 +34,8 @@ const INSIDE_KEYS: [string, string][] = [
   ['↑ ↓', 'Selected colour lighter or darker (value ±2)'],
   ['← →', 'Selected colour’s hue −5° or +5°'],
   ['Shift + ↑ ↓', 'Selected colour more or less chroma'],
-  ['1 to 6', 'Solid, Garden, Room, Grow, In use, Values'],
+  ['1 to 4', 'The steps: See, Shape, Feel, Use'],
+  ['Next, under the palette', 'The next step, and why, read from your own palette'],
   ['S', 'Grey: every colour as the grey of its value (the same as tapping Reads in grey)'],
   ['V', 'The next colour-vision simulation (green-blind, red-blind, blue-blind, then normal)'],
 ]
