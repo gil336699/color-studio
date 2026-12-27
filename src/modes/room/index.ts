@@ -124,10 +124,13 @@ export const mount: MountMode = (stage, host, initial) => {
     const i = state.insets
     root.style.setProperty('--t', `${i.top}px`)
     root.style.setProperty('--r', `${i.right}px`)
-    root.style.setProperty('--b', `${i.bottom}px`)
+    // A phone held sideways: the dock is a column on the right, so the floor is free down to the screen's edge.
+    root.style.setProperty('--b', i.side ? 'env(safe-area-inset-bottom, 0px)' : `${i.bottom}px`)
+    root.style.setProperty('--side', `${i.side ?? 0}px`)
+    root.classList.toggle('sideways', !!i.side)
     root.style.setProperty('--l', `${i.left}px`)
     // A short stage (a phone with the sheet open): the experiments bar steps aside so the room keeps the space.
-    root.classList.toggle('cramped', (root.clientHeight || innerHeight) - i.top - i.bottom < 340)
+    root.classList.toggle('cramped', !i.side && (root.clientHeight || innerHeight) - i.top - i.bottom < 340)
     layoutHud()
   }
   function layoutHud() { root.style.setProperty('--hud-b', `${state.insets.top + 10 + hud.offsetHeight}px`) }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.3 2026-12-27
+
+Garden and Room fit a phone held sideways.
+
+- **Garden's flowers are big enough to tap, and have their names.** On a phone held sideways the eight children were 27 px wide with no names, and on a small phone the palette covered three of them. They now stand in two rows beside the palette, at least 44 px wide, each with its name.
+- **Split has a way back on small phones.** On its side, a small phone put Split's panel over the Mutate button. The panel now sits on the left, with the circle beside it.
+- **The family line stays in one row** and scrolls, so it no longer pushes the flowers down. The note about your taste shows only when the phone is upright: sideways it lay over Garden's buttons.
+- **Room's colours stand clear of the panels.** The doors to your colours were partly covered. They now stand on the floor beside the palette.
+- **Room's three experiments are there on a phone held sideways too.** They were hidden, though typing "afterimage" promised them. The dot, the chips and the bridge stay clear of the text below.
+
 ## 0.9.2 2026-12-26
 
 Colour-blind safe palettes keep their promise, with a locked colour and in print.

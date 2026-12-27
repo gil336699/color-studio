@@ -124,3 +124,32 @@
   .mode-room .room-door { height: 64px; }
   .mode-room .room-door.here { height: 76px; }
 }
+
+/* A phone held sideways: the dock (--side wide) stands on the right. The doors stand on the floor at the left of it, the
+   experiments sit under the first row of controls, and everything centred is centred in the free part (--free). */
+.mode-room .room.sideways { --free: calc(100cqw - var(--side)); }
+.mode-room .room.sideways .room-doors { right: calc(var(--side) + 8px); }
+.mode-room .room.sideways :is(.room-hint.t, .room-wall, .room-fix, .room-ring, .room-card) { left: calc(var(--free) / 2); }
+.mode-room .room.sideways :is(.room-dot, .room-hint.l, .room-hint.r) { display: none; }
+.mode-room .room.sideways .room-lab { margin: 0; flex-wrap: nowrap; max-width: calc(var(--free) - var(--l, 0px) - 6px); overflow-x: auto; scrollbar-width: none; }
+.mode-room .room.sideways .room-lab .room-pill { flex: none; padding: 6px 10px; }
+.mode-room .room.sideways .room-lab .room-kicker { display: none; }
+.mode-room .room.sideways .room-wall { top: calc(var(--hud-b, 0px) + 6px); max-width: calc(var(--free) - var(--l, 0px) - 16px); }
+.mode-room .room.sideways .room-card { width: min(560px, calc(var(--free) - var(--l, 0px) - 16px)); }
+/* Two rooms: each has half of the free part; the right one also fills the wall behind the dock. */
+.mode-room .room.sideways .room-split > div:first-child { flex: 0 0 calc(var(--free) / 2); }
+.mode-room .room.sideways .room-split > div:last-child .room-chip { left: calc(var(--free) / 4); }
+.mode-room .room.sideways .room-bridge { left: calc(var(--free) / 4 + 53px); right: calc(var(--side) + var(--free) / 4 + 53px); }
+/* The experiments' pictures stand right under the top bar, so the card below never covers them. */
+.mode-room .room.sideways .room-exp { --chip-h: 110px; --cy: calc(var(--t, 0px) + 68px); --chip-y: calc(var(--t, 0px) + 6px + var(--chip-h) / 2); }
+.mode-room .room.sideways .room-chip { height: var(--chip-h); margin-top: calc(var(--chip-h) / -2); }
+@container (max-width: 800px) {
+  .mode-room .room.sideways .room-exp { --chip-h: 64px; }
+}
+@container (max-width: 700px) {
+  .mode-room .room.sideways .room-lab { gap: 4px; }
+  .mode-room .room.sideways .room-lab .room-pill { padding: 6px 8px; font-size: 12px; }
+}
+@container (max-width: 600px) {
+  .mode-room .room.sideways .room-hint { display: none; }
+}

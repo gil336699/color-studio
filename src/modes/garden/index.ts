@@ -14,6 +14,7 @@ import {
   bigChange, cellAreas, coverage, floretCells, floretColours, mainColours, makeFit, mostVivid, mutationById, regrowChildren,
   sameCols, samePal, saneHue, sprout, type Child, type Pal,
 } from './mutate-math'
+import { childWidth, flowersBeside, NAME_GAP, type Spot } from './beside'
 import { defaultLevels, fitLeaves, labelOf, linesOf, nodeName, type Level, type SplitNode } from './split-math'
 import { cardHtml, mountSplit } from './split-view'
 
@@ -197,11 +198,18 @@ export const mount: MountMode = (stage, host, state0) => {
     tag.innerHTML = `${ch.m.label}${Math.abs(dh) >= 0.25 ? ` <small>${dh > 0 ? '▲' : '▼'} harmony</small>` : ''}`
   }
 
-  function mutateGeometry() {
+  function mutateGeometry(): { parent: Spot; children: Spot[]; left: number; right: number; nameGap: number } {
     const W = root.clientWidth, H = root.clientHeight, ins = st.insets
     const rr = root.getBoundingClientRect()
     const topB = Math.max(ins.top, top.getBoundingClientRect().bottom - rr.top) + 6
     const botT = H - ins.bottom - 6
+    if (ins.side) {
+      // A phone held sideways: beside the dock the whole height is free, but the room is too low for a ring.
+      const room = { left: ins.left, right: Math.max(ins.left + 100, W - ins.side), top: topB, bottom: H - 10 }
+      root.style.setProperty('--name-w', `${Math.floor(childWidth(room, children.length)) - 6}px`)
+      const nameH = Math.max(0, ...blooms.map((b) => b.tag?.offsetHeight ?? 0))
+      return { ...flowersBeside(room, children.length, nameH), left: room.left, right: room.right, nameGap: NAME_GAP }
+    }
     const left = ins.left, right = Math.max(left + 100, W - ins.right), w = right - left
     const avail = Math.max(200, botT - topB)
     const m = Math.max(80, Math.min(w * 0.98, (avail / 2 - 34) / 0.416, H))
@@ -209,7 +217,11 @@ export const mount: MountMode = (stage, host, state0) => {
     const r = m * 0.085, ringX = m * 0.36
     // Phones are tall: the ring of children stretches into the free height instead of crowding the parent.
     const ringY = w < 700 ? Math.max(ringX * 0.92, Math.min(avail / 2 - r - 34, ringX * 1.6)) : ringX * 0.92
-    return { cx, cy, R: m * 0.16, ringX, ringY, r, left, right }
+    const ring = children.map((_, k) => {
+      const a = (-90 + k * (360 / Math.max(1, children.length))) * (Math.PI / 180)
+      return { x: cx + Math.cos(a) * ringX, y: cy + Math.sin(a) * ringY, r }
+    })
+    return { parent: { x: cx, y: cy, r: m * 0.16 }, children: ring, left, right, nameGap: 8 }
   }
   const put = (e: HTMLElement, x: number, y: number, rad: number) => { e.style.cssText = `left:${x - rad}px;top:${y - rad}px;width:${rad * 2}px;height:${rad * 2}px` }
 
@@ -250,15 +262,15 @@ export const mount: MountMode = (stage, host, state0) => {
     if (mode !== 'mutate') return
     const g = mutateGeometry()
     blooms.forEach((b, k) => {
-      if (k === 0) { put(b.btn, g.cx, g.cy, g.R); return }
-      const a = (-90 + (k - 1) * (360 / Math.max(1, children.length))) * (Math.PI / 180)
-      const x = g.cx + Math.cos(a) * g.ringX, y = g.cy + Math.sin(a) * g.ringY
-      put(b.btn, x, y, g.r)
+      const spot = k ? g.children[k - 1] : g.parent
+      if (!spot) return
+      const { x, y, r } = spot
+      put(b.btn, x, y, r)
       if (b.tag) {
         // Keep every label inside the room the app's panels leave.
         const tw = b.tag.offsetWidth
         b.tag.style.left = `${clamp(x, g.left + tw / 2 + 6, g.right - tw / 2 - 6)}px`
-        b.tag.style.top = `${y + g.r + 8}px`
+        b.tag.style.top = `${y + r + g.nameGap}px`
       }
     })
   }
@@ -302,8 +314,8 @@ export const mount: MountMode = (stage, host, state0) => {
       root.classList.add('busy')
       const g = mutateGeometry()
       const rr = root.getBoundingClientRect(), box = b.btn.getBoundingClientRect()
-      const dx = g.cx - (box.left - rr.left + box.width / 2), dy = g.cy - (box.top - rr.top + box.height / 2)
-      const k = g.R / Math.max(1, box.width / 2)
+      const dx = g.parent.x - (box.left - rr.left + box.width / 2), dy = g.parent.y - (box.top - rr.top + box.height / 2)
+      const k = g.parent.r / Math.max(1, box.width / 2)
       // The others fade and stop taking taps; the pick flies to the centre.
       for (const o of blooms) if (o !== b) { o.btn.classList.add('leaving'); o.btn.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' }); o.tag?.remove() }
       b.btn.classList.add('leaving')
@@ -431,11 +443,12 @@ export const mount: MountMode = (stage, host, state0) => {
   function layout() {
     if (!alive) return
     const ins = st.insets
-    root.classList.toggle('phone', root.clientWidth < 700)
+    root.classList.toggle('phone', !ins.side && root.clientWidth < 700)
     // A phone held sideways: the dock is a column on the right, so Split's circle goes between the lines and the dock.
-    root.classList.toggle('sideways', !!ins.side && root.clientWidth >= 700)
+    root.classList.toggle('sideways', !!ins.side)
+    root.classList.toggle('small', !!ins.side && root.clientWidth < 700)
     // A short stage (a phone with the sheet open) has no room for the tags; the flowers keep it.
-    root.classList.toggle('cramped', root.clientHeight - ins.top - ins.bottom < 340)
+    root.classList.toggle('cramped', !ins.side && root.clientHeight - ins.top - ins.bottom < 340)
     root.style.setProperty('--in-t', `${ins.top}px`)
     root.style.setProperty('--in-r', `${ins.right}px`)
     root.style.setProperty('--in-b', `${ins.bottom}px`)
@@ -448,7 +461,7 @@ export const mount: MountMode = (stage, host, state0) => {
   function placeSplit() {
     const W = root.clientWidth, H = root.clientHeight, ins = st.insets
     const rr = root.getBoundingClientRect()
-    const phone = W < 700, side = phone ? 0 : ins.side ?? 0
+    const side = ins.side ?? 0, phone = !side && W < 700
     const topB = top.getBoundingClientRect().bottom - rr.top + 10
     const pr = split.panel.getBoundingClientRect()
     const pRight = pr.right - rr.left, pTop = pr.top - rr.top
@@ -493,6 +506,7 @@ export const mount: MountMode = (stage, host, state0) => {
       b.addEventListener('click', () => goBack(idx))
       lineageBar.append(b)
     })
+    lineageBar.scrollLeft = lineageBar.scrollWidth // where the row scrolls, the newest ancestor is in view
   }
   function goBack(idx: number): boolean {
     if (mode === 'mutate') {

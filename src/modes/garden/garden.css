@@ -151,7 +151,21 @@
 .mode-garden .garden-root.sideways .split-row .sval, .mode-garden .garden-root.sideways .split-cols span:last-child { display: none; }
 .mode-garden .garden-root.sideways .split-head .g-seg button { padding: 0 6px; }
 .mode-garden .garden-root.sideways .split-foot .use { flex: 1 1 100%; }
-.mode-garden .garden-root.sideways[data-mode="split"] .mirror { display: none; }
+/* No room for the taste mirror here: it would lie over Garden's bar. It shows when the phone is upright. */
+.mode-garden .garden-root.sideways .mirror { display: none; }
+/* One row above the dock; a long family line scrolls. */
+.mode-garden .garden-root.sideways .g-top { flex-wrap: nowrap; }
+.mode-garden .garden-root.sideways .g-modes { flex: none; }
+.mode-garden .garden-root.sideways .g-lineage { flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+/* A small phone: a narrower panel, so the circle keeps its room. */
+.mode-garden .garden-root.sideways.small .split-panel { width: 190px; padding: 8px; }
+.mode-garden .garden-root.sideways.small .split-head { flex-wrap: wrap; }
+.mode-garden .garden-root.sideways.small .split-row, .mode-garden .garden-root.sideways.small .split-cols { grid-template-columns: 50px minmax(0, 1fr) minmax(0, 1fr); }
+.mode-garden .garden-root.sideways.small .split-row .num { display: none; }
+
+/* Mutate there: two rows of flowers beside the dock, each name in its own column, on as many lines as it needs. */
+.mode-garden .garden-root.sideways .tag { max-width: var(--name-w, 90px); padding: 3px 4px; border-radius: 12px; font-size: 11px; line-height: 1.2; text-align: center; white-space: normal; }
+.mode-garden .garden-root.sideways .tag small { display: none; }
 
 /* No motion when the app asks for none. */
 .mode-garden .garden-root.still *, .mode-garden .garden-root.still *::before, .mode-garden .garden-root.still *::after { animation: none !important; transition: none !important; }
