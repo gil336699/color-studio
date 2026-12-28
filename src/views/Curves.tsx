@@ -1,9 +1,11 @@
 // Shape: the palette as four curves. Pick a property, then how its steps grow; the strip, the picture and every other view
 // follow. The colours it starts from are kept, so "As it was" is always one click away.
 import { curveOrder, curvePlaces, curveSteps, curveValues, CURVE_CHANNELS, CURVE_LAWS, NO_CURVES, normalShares, PHI, roundShares, smallestValueStep, valueOf, wheelAngle, wheelHue, type Curve, type CurveChannel, type CurveLaw, type Curves as Set, type Gamut, type Oklch, type Swatch, type WheelKind, type WheelScheme } from '../engine'
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { arrowTo } from '../lib/keys'
 import type { PaletteCurves } from '../state'
 import { Painting, Pattern } from './Arts'
+import { labelEvery, plotScale, textUnits } from './plot-text'
 import { cssOf, type Look } from './raster'
 
 const CHANNEL: Record<CurveChannel, { label: string; ask: string }> = {
@@ -146,6 +148,17 @@ export function CurvesView(props: Props) {
 
 function Plot({ k, colors, base, shares, baseShares, look, gamut, hue, onSelect }: { k: CurveChannel; c: Curve; colors: readonly Swatch[]; base: readonly Oklch[]; shares: readonly number[]; baseShares: readonly number[]; look: Look; gamut: Gamut; hue: Set['hue']; onSelect: (i: number) => void }) {
   const o = curveOrder(base), n = o.length, W = 640, H = 300
+  // The size it is drawn at, so its numbers can be read on a phone too.
+  const svg = useRef<SVGSVGElement>(null)
+  const [scale, setScale] = useState(1)
+  useLayoutEffect(() => {
+    const el = svg.current
+    if (!el) return
+    const watch = new ResizeObserver(([e]) => { if (e) setScale(plotScale(e.contentRect.width, e.contentRect.height, W, H)) })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [k])
+  const fs = textUnits(scale), size = { ['--fs' as string]: `${fs}px` } as CSSProperties
   const fill = (i: number) => cssOf(colors[i]!, look, gamut)
   const name = `${CHANNEL[k].label} of each colour, from the lightest to the darkest`
   if (k === 'share') {
@@ -154,9 +167,9 @@ function Plot({ k, colors, base, shares, baseShares, look, gamut, hue, onSelect 
     const pct = roundShares(shares)
     const nowW = wide(shares), nowX = starts(nowW, 4)
     return (
-      <svg className="cv-plot" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Share of each colour: ${colors.map((s, i) => `${s.name} ${pct[i]} percent`).join(', ')}`}>
+      <svg ref={svg} style={size} className="cv-plot" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Share of each colour: ${colors.map((s, i) => `${s.name} ${pct[i]} percent`).join(', ')}`}>
         <text x="0" y="18">Now</text>{row(shares, 28, 130, false)}
-        {nowW.map((w, i) => { const x = (nowX[i] ?? 0) + w / 2; return w > 34 ? <text key={i} x={x} y="178" textAnchor="middle" className="num">{pct[i]} %</text> : null })}
+        {nowW.map((w, i) => { const x = (nowX[i] ?? 0) + w / 2; return w > fs * 2.8 ? <text key={i} x={x} y={Math.max(178, 160 + fs)} textAnchor="middle" className="num">{pct[i]} %</text> : null })}
         <text x="0" y="214">As it was</text>{row(baseShares, 224, 60, true)}
       </svg>
     )
@@ -168,7 +181,7 @@ function Plot({ k, colors, base, shares, baseShares, look, gamut, hue, onSelect 
     const rad = (p: Oklch) => 34 + Math.min(1, p.c / 0.26) * 72
     const seg = 72
     return (
-      <svg className="cv-plot" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={name}>
+      <svg ref={svg} style={size} className="cv-plot" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={name}>
         {Array.from({ length: seg }, (_, i) => { const a0 = ((i * 360) / seg - 90) * (Math.PI / 180), a1 = (((i + 1.06) * 360) / seg - 90) * (Math.PI / 180), h = wheelHue(((i + 0.5) * 360) / seg, wheel); const q = (r: number, a: number) => `${(cx + Math.cos(a) * r).toFixed(2)},${(cy + Math.sin(a) * r).toFixed(2)}`; return <path key={i} d={`M${q(R, a0)}A${R},${R} 0 0 1 ${q(R, a1)}L${q(R - 16, a1)}A${R - 16},${R - 16} 0 0 0 ${q(R - 16, a0)}Z`} fill={`oklch(0.72 0.12 ${h.toFixed(1)})`} /> })}
         <polyline points={o.map((i) => at(colors[i]!.lch, rad(colors[i]!.lch)).map((v) => v.toFixed(1)).join(',')).join(' ')} className="cv-line" />
         {o.map((i) => { const [x, y] = at(colors[i]!.lch, rad(colors[i]!.lch)); return <circle key={i} cx={x} cy={y} r="11" fill={fill(i)} className="cv-pt" onClick={() => onSelect(i)}><title>{colors[i]!.name}</title></circle> })}
@@ -177,14 +190,17 @@ function Plot({ k, colors, base, shares, baseShares, look, gamut, hue, onSelect 
     )
   }
   const max = k === 'value' ? 100 : Math.max(0.2, ...base.map((p) => p.c), ...colors.map((s) => s.lch.c))
-  const y = (p: Oklch) => H - 34 - ((k === 'value' ? valueOf(p) : p.c) / max) * (H - 64), x = (j: number) => 44 + (n < 2 ? 0 : (j / (n - 1)) * (W - 88))
+  // Room for the numbers: left of the axis, and under the dots.
+  const left = Math.max(24, fs * (k === 'value' ? 2 : 2.25)), low = H - Math.max(34, fs * 1.7), tall = low - 30
+  const gap = (W - 64 - left) / Math.max(1, n - 1), every = labelEvery(gap, fs, k === 'value' ? 2 : 4)
+  const y = (p: Oklch) => low - ((k === 'value' ? valueOf(p) : p.c) / max) * tall, x = (j: number) => left + 20 + (n < 2 ? 0 : j * gap)
   const line = (f: (i: number) => Oklch) => o.map((i, j) => `${x(j).toFixed(1)},${y(f(i)).toFixed(1)}`).join(' ')
   return (
-    <svg className="cv-plot" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${name}: ${o.map((i) => (k === 'value' ? Math.round(valueOf(colors[i]!.lch)) : colors[i]!.lch.c.toFixed(2))).join(', ')}`}>
-      {[0, 0.25, 0.5, 0.75, 1].map((t) => <g key={t}><line x1="30" x2={W - 14} y1={H - 34 - t * (H - 64)} y2={H - 34 - t * (H - 64)} className="cv-grid" /><text x="24" y={H - 30 - t * (H - 64)} textAnchor="end" className="num">{k === 'value' ? Math.round(t * 100) : (t * max).toFixed(2)}</text></g>)}
+    <svg ref={svg} style={size} className="cv-plot" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${name}: ${o.map((i) => (k === 'value' ? Math.round(valueOf(colors[i]!.lch)) : colors[i]!.lch.c.toFixed(2))).join(', ')}`}>
+      {[0, 0.25, 0.5, 0.75, 1].map((t) => <g key={t}><line x1={left + 6} x2={W - 14} y1={low - t * tall} y2={low - t * tall} className="cv-grid" /><text x={left} y={low + fs / 3 - t * tall} textAnchor="end" className="num">{k === 'value' ? Math.round(t * 100) : (t * max).toFixed(2)}</text></g>)}
       <polyline points={line((i) => base[i]!)} className="cv-was" />
       <polyline points={line((i) => colors[i]!.lch)} className="cv-line" />
-      {o.map((i, j) => <g key={i}><circle cx={x(j)} cy={y(colors[i]!.lch)} r="13" fill={fill(i)} className="cv-pt" onClick={() => onSelect(i)}><title>{colors[i]!.name}</title></circle><text x={x(j)} y={H - 8} textAnchor="middle" className="num">{k === 'value' ? Math.round(valueOf(colors[i]!.lch)) : colors[i]!.lch.c.toFixed(2)}</text></g>)}
+      {o.map((i, j) => <g key={i}><circle cx={x(j)} cy={y(colors[i]!.lch)} r="13" fill={fill(i)} className="cv-pt" onClick={() => onSelect(i)}><title>{colors[i]!.name}</title></circle>{j % every === 0 ? <text x={x(j)} y={H - 8} textAnchor="middle" className="num">{k === 'value' ? Math.round(valueOf(colors[i]!.lch)) : colors[i]!.lch.c.toFixed(2)}</text> : null}</g>)}
     </svg>
   )
 }

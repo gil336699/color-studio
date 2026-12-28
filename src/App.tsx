@@ -1497,7 +1497,8 @@ export function App() {
       {inside ? (
         <div className="f-inside">
           {inside === 'previews' || inside === 'bench' || inside === 'curves' ? (
-            <div className={inside === 'curves' ? 'overlay-view cv-view' : 'overlay-view'} style={{ left: area.x, top: area.y, width: area.w, height: area.h }}>
+            /* Keyed by view: a shared box would keep the last view's scroll, and Curves would open with its tabs out of sight. */
+            <div key={inside} className={inside === 'curves' ? 'overlay-view cv-view' : 'overlay-view'} style={{ left: area.x, top: area.y, width: area.w, height: area.h }}>
               {inside === 'previews'
                 ? <Previews colors={colors} look={look} gamut={gamut} print={print} onPick={(i) => dispatch({ type: 'select', index: i })} gradient={grad} onGradient={setGrad} harmony={harmony} onHarmony={setHarmony} wall={wall} onBegin={host.begin} onMove={onMove} onEnd={onEnd} />
                 : inside === 'curves' ? <CurvesView colors={colors} shares={shares} curves={palette.curves ?? null} locked={palette.locked} look={look} gamut={gamut} wall={wall.cMax} reads={checks.find((c) => c.id === 'value-steps')?.ok ?? true} phone={win.w < 700} channel={curveChannel} onChannel={setCurveChannel}

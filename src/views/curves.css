@@ -18,7 +18,8 @@
 .cv-foot:empty { display: none; }
 .cv-stage { display: grid; gap: 12px; }
 .cv-plot { width: 100%; max-height: 340px; background: var(--paper); border-radius: 18px; color: #1d1d1f; padding: 10px; box-shadow: 0 2px 10px rgba(0, 0, 0, .1); }
-.cv-plot text { font: 500 12px var(--font); fill: #5f5f64; }
+/* The drawing shrinks as one picture; --fs is the size in its units that stays readable on screen (plot-text.ts). */
+.cv-plot text { font: 500 var(--fs, 12px) var(--font); fill: #5f5f64; }
 .cv-grid { stroke: rgba(0, 0, 0, .09); }
 .cv-line { fill: none; stroke: #1d1d1f; stroke-width: 1.6; stroke-linejoin: round; }
 .cv-was { fill: none; stroke: #77777c; stroke-width: 1.4; stroke-dasharray: 3 5; }

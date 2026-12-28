@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1 2026-12-28
+
+Two fixes in Look inside, from the daily check.
+
+- **Shape opens at its top.** If you scrolled down in In use and went back to Shape, Value, Hue, Chroma and Share were hidden behind the top bar. Curves, Values and In use now each open at the top.
+- **The numbers on the curves can be read on phones and tablets.** They were 6 to 8 px high there. They are now 11 px or more at every size, and with many colours some are left out so that they do not touch.
+
 ## 0.10.0 2026-12-27
 
 Look inside is one path now: See, Shape, Feel, Use.
