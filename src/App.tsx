@@ -12,6 +12,7 @@ import { ExportDialog, type Format } from './components/ExportDialog'
 import { Tip, type TipSpec } from './components/Tip'
 import { insetsFor, safeArea } from './lib/insets'
 import type { YourPicture } from './components/YourPicture'
+import type { Apart } from './components/Apart'
 import { freshMemory, markDone, nextTip, noteShown, readMemory, snoozes, SNOOZE_S, splitWhisper, TIPS_KEY, whisperMs, type TipId, type TipMemory } from './lib/tips'
 import { HelpDialog } from './components/Help'
 import { childWord, PICTURE_WORDS, type ChildWord } from './lib/child-words'
@@ -265,6 +266,9 @@ export function App() {
   /** Its code comes with the first opening; the first screen doesn't need it. */
   const [yoursKeep, setYoursKeep] = useState(false)
   const [YoursCard, setYoursCard] = useState<typeof YourPicture | null>(null)
+  /** Take it apart is open, over the card its picture comes from. */
+  const [apart, setApart] = useState(false)
+  const [ApartView, setApartView] = useState<typeof Apart | null>(null)
   const [askOpen, setAskOpen] = useState(false)
   const [askFocus, setAskFocus] = useState(false)
   // Read to me: whispers and tips spoken by the browser's own voice (kept on this device).
@@ -894,6 +898,16 @@ export function App() {
       say(file ? `${shortName(file.name)}, in your palette’s colours: press and hold it to see it as it was. It stays on this device.` : 'Your palette, on a real picture: press and hold it to see it as it was. Change the colours and it follows.')
     }, () => status('Your picture could not load. Check the connection and try again.'))
   }, [say, status, tipDone, wakeScene])
+  /** Take it apart: Your picture's own pixels, sorted. The scene sleeps meanwhile, as under Look inside. */
+  const openApart = useCallback(() => {
+    import('./components/Apart').then((m) => {
+      setApartView(() => m.Apart)
+      setCard(null); setWhisper(null); setMore(false)
+      setApart(true)
+      stage.current?.sleep(true)
+    }, () => status('Take it apart could not load. Check the connection and try again.'))
+  }, [status])
+  const closeApart = useCallback(() => { setApart(false); wakeScene() }, [wakeScene])
   const openFile = useCallback((f: File) => {
     if (f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|svg|avif|heic|heif|tiff?)$/i.test(f.name)) { showYours(f); return }
     if (f.size > 2_000_000) { status('That file is too large for a palette (over 2 MB).'); return }
@@ -1001,14 +1015,16 @@ export function App() {
   }, [wakeScene])
 
   // ---- The browser's Back button closes what covers the scene, one layer at a time, and Forward opens it again.
-  const layers = useMemo<readonly Layer[]>(() => [...(inside ? ['inside' as const] : []), ...(shelfOpen ? ['shelf' as const] : []), ...(exporting ? ['make' as const] : []), ...(help ? ['help' as const] : [])], [inside, shelfOpen, exporting, help])
+  const layers = useMemo<readonly Layer[]>(() => [...(inside ? ['inside' as const] : []), ...(apart ? ['apart' as const] : []), ...(shelfOpen ? ['shelf' as const] : []), ...(exporting ? ['make' as const] : []), ...(help ? ['help' as const] : [])], [inside, apart, shelfOpen, exporting, help])
   const lastInside = useRef<InsideId>('explore')
   const showLayers = (to: readonly Layer[]) => {
     if (!to.includes('help')) setHelp(false)
     if (!to.includes('make')) setExporting(false)
     if (!to.includes('shelf')) setShelfOpen(false)
+    if (apart && !to.includes('apart')) closeApart()
     if (inside && !to.includes('inside')) closeInside()
     if (!inside && to.includes('inside')) openInside(lastInside.current)
+    if (!apart && to.includes('apart')) { if (!yours) showYours(null); openApart() }
     if (!shelfOpen && to.includes('shelf')) openShelf()
     if (!exporting && to.includes('make')) openMake()
     if (!help && to.includes('help')) openHelp()
@@ -1154,7 +1170,7 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null
       if (e.key === 'Tab') tabbed.current = true
-      if (help || exporting || shelfOpen || (t && t.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable], .dialog'))) return
+      if (help || exporting || shelfOpen || apart || (t && t.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable], .dialog'))) return
       const mod = e.metaKey || e.ctrlKey
       if (mod) {
         const k = e.key.toLowerCase()
@@ -1226,7 +1242,7 @@ export function App() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [help, exporting, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, goStep, closeInside, closeCard, closeYours, yours, removeColour, openMake, openHelp, shelfOpen, openShelf, keepNow])
+  }, [help, exporting, apart, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, goStep, closeInside, closeCard, closeYours, yours, removeColour, openMake, openHelp, shelfOpen, openShelf, keepNow])
 
   // ---- The colour card, opened from the strip.
   const openCard = useCallback((i: number) => {
@@ -1512,10 +1528,19 @@ export function App() {
         </div>
       ) : null}
 
+      {apart && ApartView ? (
+        <ApartView file={yours?.file ?? null} dark={dark} touch={coarse} reducedMotion={reducedMotion} onFile={(f) => showYours(f)} onClose={closeApart}
+          onTake={(cols, sh, from) => {
+            closeApart()
+            dispatch({ type: 'set-palette', colors: cols.map((c) => fitted(oklabToOklch(c), gamut).lch), shares: sh, at: now(), text: `Colours from ${from}`, keepLocked: true, ...(fitPrint ? { fit: fitPrint } : {}) })
+            say(palette.locked.some(Boolean) ? `The colours of ${from}, around the ones you locked.` : `${cols.length} colours from ${from}, each with the room it takes there. Undo brings back your last palette.`)
+          }} />
+      ) : null}
+
       {yours && YoursCard && !inside ? (
-        <YoursCard colors={shownLch} file={yours.file} touch={coarse} room={win.h - insets.top - insets.bottom - (onPicture ? 206 : 140)} onFile={(f) => showYours(f)} onSay={say} onClose={closeYours}
+        <YoursCard colors={shownLch} file={yours.file} touch={coarse} room={win.h - insets.top - insets.bottom - (onPicture ? 258 : 192)} onFile={(f) => showYours(f)} onSay={say} onClose={closeYours}
           onSaved={(b, name) => { download(b, name); status(`Saved ${name}`) }}
-          keep={yoursKeep} onKeep={setYoursKeep}
+          keep={yoursKeep} onKeep={setYoursKeep} onApart={openApart}
           onTake={(cols, sh, from) => {
             if (cols.length < 2) { say(cols.length ? 'This picture has only one colour, and a palette needs two. Your palette stays as it was.' : 'This picture is empty: there is no colour to take.'); return }
             dispatch({ type: 'set-palette', colors: cols.map((c) => fitted(oklabToOklch(c), gamut).lch), shares: sh, at: now(), text: `Colours from ${from}`, keepLocked: true, ...(fitPrint ? { fit: fitPrint } : {}) })

@@ -567,7 +567,7 @@ body:has(.f-words) .tooltip { display: none; }
    phones the genes and the rule picker step aside for it: the animals are what brings new colours. */
 @media (max-width: 1600px) {
   .on-skin .f-yours { top: calc(var(--genes-end, 240px) + 10px); }
-  .on-skin .f-yours-canvas canvas { max-height: min(46vh, max(110px, 100vh - var(--genes-end, 240px) - 354px)); }
+  .on-skin .f-yours-canvas canvas { max-height: min(46vh, max(110px, 100vh - var(--genes-end, 240px) - 406px)); }
 }
 @media (max-width: 860px) {
   .on-skin:has(.f-yours) :is(.f-rules, .coatgenes) { display: none; }
@@ -578,7 +578,7 @@ body:has(.f-words) .tooltip { display: none; }
 @media (max-height: 500px) {
   .on-skin:has(.f-yours) :is(.f-rules, .coatgenes) { display: none; }
   .on-skin .f-yours { top: calc(max(8px, env(safe-area-inset-top)) + 136px); }
-  .on-skin .f-yours-canvas canvas { max-height: max(84px, 100vh - max(8px, env(safe-area-inset-top)) - 294px); }
+  .on-skin .f-yours-canvas canvas { max-height: max(84px, 100vh - max(8px, env(safe-area-inset-top)) - 330px); }
   .on-skin .f-yours-pic { min-height: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .f-yours { animation: none; } }

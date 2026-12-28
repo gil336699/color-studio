@@ -4,7 +4,7 @@
 // history.
 
 /** What can cover the scene, from the bottom up. */
-export const LAYERS = ['inside', 'shelf', 'make', 'help'] as const
+export const LAYERS = ['inside', 'apart', 'shelf', 'make', 'help'] as const
 export type Layer = (typeof LAYERS)[number]
 
 /** The layers named in a history entry's state; an entry that is not ours names none. */

@@ -4,28 +4,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Oklab, Oklch } from '../engine'
 import { sharedPainter, type PicturePainter } from '../picture/gl'
-import { drawSize, FINE, mainColoursOf, matchTo, samplePixels, takeColours } from '../picture/recolour'
-import sample from '../assets/great-wave.jpg'
+import { openPicture, SAMPLE, unreadable } from '../picture/open'
+import { FINE, mainColoursOf, matchTo, samplePixels, takeColours } from '../picture/recolour'
 
 interface Loaded { readonly name: string; readonly mine: boolean; readonly w: number; readonly h: number; readonly px: readonly Oklab[] }
-const SAMPLE_NAME = 'The Great Wave, Katsushika Hokusai'
-
-/** Read a picture file; SVG drawings go through an <img>, which every browser can draw. */
-async function read(src: File | string): Promise<{ pic: HTMLImageElement; w: number; h: number }> {
-  const url = typeof src === 'string' ? src : URL.createObjectURL(src)
-  try {
-    const pic = new Image()
-    pic.src = url
-    await pic.decode()
-    return { pic, ...drawSize(pic.naturalWidth, pic.naturalHeight, typeof src !== 'string' && (src.type === 'image/svg+xml' || /\.svg$/i.test(src.name))) }
-  } finally { if (typeof src !== 'string') URL.revokeObjectURL(url) }
-}
-
-/** Phone photos and scans come in formats most browsers cannot draw. */
-const unreadable = (f: File): string => (/heic|heif|tiff/i.test(f.type) || /\.(heic|heif|tiff?)$/i.test(f.name)
-  ? 'This browser cannot open HEIC or TIFF pictures. Save it as JPG or PNG and try again.'
-  : 'That file could not be read as a picture. JPG, PNG, WebP, GIF and SVG work.')
-
 export function YourPicture(props: {
   colors: readonly Oklch[]
   /** A file dropped or pasted on the app, or null to start with the sample. */
@@ -40,6 +22,8 @@ export function YourPicture(props: {
   /** Light to dark, like every palette here. */
   onTake: (colours: Oklab[], shares: number[], name: string) => void
   onSaved: (blob: Blob, name: string) => void
+  /** Open Take it apart with this picture. */
+  onApart: () => void
   onSay: (text: string) => void
   onClose: () => void
 }) {
@@ -54,14 +38,14 @@ export function YourPicture(props: {
 
   useEffect(() => {
     let live = true
-    read(file ?? sample).then(({ pic: img, w, h }) => {
+    openPicture(file ?? SAMPLE.src).then(({ pic: img, w, h }) => {
       if (!live) return
       const p = sharedPainter()
       p.onLost = () => setAgain((n) => n + 1)
       if (p.canvas.parentElement !== frame.current) frame.current?.prepend(p.canvas)
       const data = p.load(img, w, h)
       painter.current = p
-      setPic({ name: file ? file.name : SAMPLE_NAME, mine: !!file, w: p.size.w, h: p.size.h, px: samplePixels(data, p.size.w, p.size.h) })
+      setPic({ name: file ? file.name : SAMPLE.name, mine: !!file, w: p.size.w, h: p.size.h, px: samplePixels(data, p.size.w, p.size.h) })
     }).catch(() => { if (live) { onSay(file ? unreadable(file) : 'The picture could not be shown in this browser.'); if (!painter.current) onClose() } })
     return () => { live = false }
   }, [file, again, onSay, onClose])
@@ -71,9 +55,11 @@ export function YourPicture(props: {
   useEffect(() => {
     const at = frame.current
     if (!at) return
-    const ro = new ResizeObserver(() => painter.current?.fit())
+    // In the next frame: fitting inside the observer's own turn makes Safari report a loop.
+    let raf = 0
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => painter.current?.fit()) })
     ro.observe(at)
-    return () => ro.disconnect()
+    return () => { cancelAnimationFrame(raf); ro.disconnect() }
   }, [])
 
   // The keyboard goes into the card when it opens, and back to the button that opens it when it closes.
@@ -119,6 +105,10 @@ export function YourPicture(props: {
         }} data-tip="Keep the picture’s own values: only hue and chroma change">Keep light and dark</button>
         <button type="button" onClick={take} data-tip="Make a palette from this picture’s main colours, with the room each takes">Take its colours</button>
       </div>
+      <button type="button" className="f-yours-apart" onClick={props.onApart} data-tip="Watch its pixels sort themselves: how much of each colour there is, and how the colours relate">
+        <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M3.5 16.5v-11M8 16.5v-7M12.5 16.5v-4M17 16.5v-9" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>
+        Take it apart
+      </button>
       <input ref={pick} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) props.onFile(f); e.target.value = '' }} />
     </section>
   )

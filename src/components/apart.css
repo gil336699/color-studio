@@ -1,0 +1,93 @@
+/* Take it apart: the pixels fill the window, one panel below (beside, on a phone held sideways). */
+.apart { position: fixed; inset: 0; z-index: 30; background: var(--backdrop); overflow: hidden; animation: view-fade 260ms ease both; outline: none; }
+.apart-stage { position: absolute; inset: 0; touch-action: none; cursor: grab; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.apart-stage:active { cursor: grabbing; }
+.apart-stage canvas { display: block; width: 100%; height: 100%; }
+.apart-wires, .apart-tags { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity .22s; }
+.apart-wires line { stroke: var(--label); stroke-width: 1.6; stroke-linecap: round; }
+.apart-wires circle { stroke: #fff; stroke-width: 2.2; }
+/* Names: over the columns, under the bands, and as chips beside colour space. */
+.apart-tags > div { position: absolute; left: 0; top: 0; text-align: center; font: 450 13px/1.22 var(--font); color: var(--label); overflow-wrap: normal; }
+.apart-tags b { display: block; font-weight: 600; }
+.apart-tags .num { white-space: nowrap; }
+.apart-tags i { display: none; }
+.apart-tags .bare b, .apart-tags .none { display: none; }
+.apart-tags > .bare { font-size: 12px; }
+.apart-tags > .apart-chip { display: flex; align-items: center; gap: 6px; white-space: nowrap; padding: 4px 10px 4px 5px; border-radius: 999px; background: var(--glass-dense); box-shadow: 0 0 0 .5px var(--glass-line), 0 2px 8px rgba(0, 0, 0, .1); }
+.apart-tags .slim .num { display: none; }
+.apart-chip i { display: block; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .2); }
+
+.apart-bar { position: absolute; top: max(16px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); display: flex; justify-content: space-between; gap: 10px; pointer-events: none; }
+.apart-bar > * { pointer-events: auto; }
+.apart-name { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 4px 4px 16px; font: 550 14px var(--font); }
+.apart-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apart-name button { flex: none; min-height: max(var(--target), 34px); padding: 0 14px; }
+.apart-done { flex: none; min-height: max(var(--target), 42px); padding: 0 18px; font-weight: 600; color: var(--label); }
+.apart-inset { position: absolute; margin: 0; right: max(16px, env(safe-area-inset-right)); top: calc(max(16px, env(safe-area-inset-top)) + 54px); width: min(240px, 34vw); padding: 7px; border-radius: 18px; background: var(--glass-dense); pointer-events: none; animation: card-in .2s cubic-bezier(.2, .8, .2, 1); }
+.apart-inset canvas { display: block; width: 100%; max-height: 26vh; object-fit: contain; border-radius: 11px; }
+.apart-inset figcaption { padding: 6px 5px 0; font: 450 13px/1.3 var(--font); display: flex; justify-content: space-between; gap: 8px; }
+.apart-inset figcaption .num { color: var(--label-2); }
+
+.apart-panel { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(760px, calc(100vw - 24px)); padding: 12px 14px; border-radius: var(--r-panel); display: grid; gap: 10px; background: var(--glass-dense); }
+.apart-say { margin: 0; min-height: 21px; text-align: center; font-size: 15px; line-height: 1.4; text-wrap: balance; }
+.apart-say b { font-weight: 650; }
+.apart-strip { display: flex; gap: 3px; height: 38px; }
+.apart-strip button { flex: 1 1 0; min-width: 12px; min-height: 0; padding: 0; border-radius: 8px; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .14); }
+.apart-strip button:first-child { border-radius: 14px 8px 8px 14px; }
+.apart-strip button:last-child { border-radius: 8px 14px 14px 8px; }
+.apart-strip button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); z-index: 1; }
+.apart-run { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; }
+.apart-play { width: max(var(--target), 42px); min-height: max(var(--target), 42px); padding: 0; display: grid; place-items: center; border-radius: 50%; background: var(--label); color: var(--on-label); }
+.apart-play:hover:not(:disabled) { background: var(--label); box-shadow: 0 0 0 3px var(--well-strong); }
+/* The stops stand under their own places on the line: a stop's middle is where the thumb is when it is there. */
+.apart-track { min-width: 0; padding: 0 26px; }
+.apart-track input { display: block; width: calc(100% + 22px); margin: 0 -11px; height: max(var(--target), 24px); }
+.apart-stops { container-type: inline-size; display: flex; justify-content: space-between; height: max(var(--target), 24px); }
+.apart-stops button { width: 0; min-height: 100%; padding: 0; display: flex; justify-content: center; overflow: visible; background: none; font: 500 13px var(--font); color: var(--label-2); position: relative; }
+.apart-stops button::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: min(72px, 25cqw); transform: translateX(-50%); } /* as wide as the room between two stops, so none reaches over another */
+.apart-stops button:hover:not(:disabled) { background: none; color: var(--label); }
+.apart-stops button[aria-checked="true"] { color: var(--label); font-weight: 650; }
+.apart-stops button:focus-visible { outline: none; }
+.apart-stops button:focus-visible::after { outline: 2px solid var(--focus); border-radius: 8px; }
+.apart-take { min-height: max(var(--target), 42px); padding: 0 16px; font-weight: 600; background: var(--tint-fill); color: var(--on-tint); }
+.apart-take:hover:not(:disabled) { background: var(--tint-fill-hover); }
+.apart-take:disabled { background: var(--well); color: var(--label-3); }
+
+@media (max-width: 640px) {
+  .apart-bar { top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); }
+  .apart-inset { top: calc(max(10px, env(safe-area-inset-top)) + 56px); right: max(10px, env(safe-area-inset-right)); }
+  .apart-panel { bottom: max(8px, env(safe-area-inset-bottom)); width: calc(100vw - 16px); padding: 10px; border-radius: 22px; }
+  /* Two lines always, so the picture does not move when the words change. */
+  .apart-say { min-height: 42px; display: grid; align-content: center; }
+  .apart-strip { height: 44px; }
+  .apart-run { grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; }
+  .apart-take { grid-column: 1 / -1; }
+  .apart-stops button { font-size: 12.5px; }
+}
+/* A phone held sideways: the panel is a column on the right, and the pixels have the rest. */
+@media (max-height: 500px) {
+  .apart-bar { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); }
+  .apart-panel { left: auto; right: max(8px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); transform: none; width: min(330px, 46vw); padding: 10px; border-radius: 22px; gap: 8px; max-height: calc(100vh - 70px); overflow-y: auto; }
+  .apart-run { grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; }
+  .apart-take { grid-column: 1 / -1; }
+  .apart-strip { height: 44px; }
+  .apart-say { font-size: 14px; min-height: 40px; display: grid; align-content: center; }
+  .apart-track { padding: 0 22px; }
+  .apart-stops button { font-size: 12px; }
+  .apart-inset { right: calc(max(8px, env(safe-area-inset-right)) + min(330px, 46vw) + 10px); top: calc(max(8px, env(safe-area-inset-top)) + 58px); width: min(130px, 17vw); }
+}
+@media (pointer: coarse) { .apart-strip button { min-width: 28px; } }
+/* The checks' looks reach here too: in grey, or as a colour-blind eye may see it. */
+.studio.squint .apart :is(.apart-stage canvas, .apart-strip, .apart-wires, .apart-inset canvas, .apart-chip i) { filter: url(#see-grey); }
+.studio.cvd-deutan .apart :is(.apart-stage canvas, .apart-strip, .apart-wires, .apart-inset canvas, .apart-chip i) { filter: url(#see-deutan); }
+.studio.cvd-protan .apart :is(.apart-stage canvas, .apart-strip, .apart-wires, .apart-inset canvas, .apart-chip i) { filter: url(#see-protan); }
+@media (prefers-reduced-motion: reduce) { .apart, .apart-inset { animation: none; } .apart-wires, .apart-tags { transition: none; } }
+@media print { .apart { display: none; } }
+
+/* The door, in Your picture: a full row of its own, because it opens a place and the others change the picture. */
+.f-yours .f-yours-apart { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: max(var(--target), 36px); border-radius: 999px; background: var(--well); color: var(--label); font: 600 13px var(--font); }
+.f-yours .f-yours-apart:hover:not(:disabled) { background: var(--well-strong); }
+/* The door is never under the message that comes when the card opens: on small screens the picture gives it room. */
+.f-yours { grid-template-columns: minmax(0, 1fr); }
+@media (max-height: 500px) { .f-yours .f-yours-canvas canvas { max-height: max(84px, calc(100vh - max(8px, env(safe-area-inset-top)) - 262px)); } .f-yours .f-yours-pic { min-height: 0; } }
+@media (max-width: 350px) { .f-yours .f-yours-row button { padding: 0 3px; font-size: 12px; } }

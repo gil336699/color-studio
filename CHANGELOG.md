@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.0 2026-12-28
+
+**Take it apart**: see what your picture is made of.
+
+- **Your picture becomes dots, and the dots sort themselves.** Open Your picture and press Take it apart. The dots fall into light and dark, gather into bands, stack into a chart, and fly to their places in colour space. Each dot is a real pixel of your picture, and none is added or lost, so the chart is the picture itself.
+- **One line runs both ways.** It plays once by itself. Then drag it, press Play, or pick a stop: Picture, Sort, Tidy, Measure, Relate.
+- **Tap a colour and see where it lives.** Its pixels light up in the picture, and the others step back.
+- **Small colours are not lost.** The orange boats under Hokusai's wave are only 1.1 % of the picture. They now have a column of their own, instead of vanishing into a grey.
+- **Take these colours** makes them your palette, each with the room it takes in the picture. One Undo brings the old palette back.
+- **Tab works in Safari's dialogs.** In Make, Help and the shelf, Safari's Tab key skipped the buttons and could leave the dialog. It now goes through every control.
+
 ## 0.10.1 2026-12-28
 
 Two fixes in Look inside, from the daily check.

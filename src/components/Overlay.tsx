@@ -1,7 +1,8 @@
 // The tooltip layer and in-app dialogs. Native title tooltips are slow or missing in some
 // browsers, and the Code tab blocks confirm(), so both are drawn by the app.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useModal } from '../lib/use-modal'
 
 interface Tip {
   text: string
@@ -120,48 +121,7 @@ export function TooltipLayer() {
 /** A modal dialog that traps focus and closes on Escape. */
 export function Dialog(props: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean; focus?: string; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
-  // Kept in a ref so a parent's new inline onClose on every render does not re-run the focus effect, which would pull
-  // focus out of a text field after each key.
-  const onCloseRef = useRef(props.onClose)
-  useLayoutEffect(() => { onCloseRef.current = props.onClose })
-  const onClose = useCallback(() => onCloseRef.current(), [])
-  // What takes focus first (a selector); read once, when the dialog opens.
-  const [focusSel] = useState(props.focus ?? null)
-
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null
-    const el = ref.current
-    const focusables = () => Array.from(el?.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') ?? []).filter((n) => !n.hasAttribute('disabled'))
-    const first = focusables()
-    // The main action takes focus, without scrolling a long dialog down to it; with no actions, Done at the top does.
-    const main = (focusSel ? el?.querySelector<HTMLElement>(focusSel) : null) ?? el?.querySelector<HTMLElement>('.actions button:last-child') ?? el?.querySelector<HTMLElement>('.dialog-done')
-    ;(main ?? first[first.length - 1] ?? el)?.focus({ preventScroll: true })
-    if (el) el.scrollTop = 0
-    // Heard on the whole page, so the keys still work if focus ends up behind the dialog. Only the top dialog answers.
-    const key = (e: KeyboardEvent) => {
-      if (Array.from(document.querySelectorAll('.dialog')).at(-1) !== el) return
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        onClose()
-      } else if (e.key === 'Tab') {
-        const f = focusables()
-        if (!f.length) return
-        const i = f.indexOf(document.activeElement as HTMLElement)
-        if (e.shiftKey && i <= 0) {
-          e.preventDefault()
-          f[f.length - 1].focus()
-        } else if (!e.shiftKey && (i < 0 || i === f.length - 1)) {
-          e.preventDefault()
-          f[0].focus()
-        }
-      }
-    }
-    document.addEventListener('keydown', key)
-    return () => {
-      document.removeEventListener('keydown', key)
-      prev?.focus?.()
-    }
-  }, [onClose, focusSel])
+  const onClose = useModal(ref, props.onClose, props.focus)
 
   return (
     <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
