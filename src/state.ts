@@ -35,7 +35,7 @@ export interface Palette {
   /** The curves on this palette and the colours they started from. The colours above are always worked out from these,
    *  so taking a curve off gives the start back. Any change by hand makes a new start: the curves go, the colours stay. */
   readonly curves?: PaletteCurves | null
-  /** Mood flow's path that made these colours, so Undo puts the path back with them. */
+  /** Mood flow's path as it was with these colours, so Undo puts the path back with them. Saved beside the palette, not in it. */
   readonly mood?: readonly Station[] | null
 }
 
@@ -240,6 +240,8 @@ const NOT_EDITS = new Set<Action['type']>(['set-palette', 'load', 'step-scene', 
 
 export function reducer(s: StudioState, a: Action): StudioState {
   let t = reduce(s, a)
+  // Mood flow's path stays with whatever comes next, so its map is the same after a variation; only history takes it back.
+  if (s.palette.mood && t.palette.mood === undefined && a.type !== 'undo' && a.type !== 'redo') t = { ...t, palette: { ...t.palette, mood: s.palette.mood } }
   // Curves shape the colours they started from. A change by hand (a drag, a kept colour, dragged shares) is a new start.
   if (t.palette.curves && a.type !== 'curves' && t.palette.curves === s.palette.curves && (!sameColors(t.palette, s.palette) || !sameShares(t.palette, s.palette))) {
     t = { ...t, palette: { ...t.palette, curves: null } }
@@ -397,7 +399,7 @@ function reduce(s: StudioState, a: Action): StudioState {
       // The same palette again (a second tap on the same spot): no new undo step, but the scene still follows.
       // A closed group stays closed: a late echo of the same colours must not reopen it and swallow the next drag.
       const sceneMoved = !!a.step && JSON.stringify(palette.scene ?? null) !== JSON.stringify(s.palette.scene ?? null)
-      if (sameColors(palette, s.palette) && sameShares(palette, s.palette) && !sceneMoved) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene, counted: palette.counted, mood: palette.mood ?? null } }
+      if (sameColors(palette, s.palette) && sameShares(palette, s.palette) && !sceneMoved) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene, counted: palette.counted, ...(a.mood ? { mood: a.mood } : {}) } }
       return { ...s, ...remember(s), group, palette: { ...palette, changes: changed(s.palette) }, selected, log: logged(s, a.text, a.at) }
     }
     case 'step-scene': {

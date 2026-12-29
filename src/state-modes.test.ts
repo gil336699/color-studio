@@ -213,6 +213,13 @@ describe('Mood flow’s pad', () => {
     expect(s.palette.colors).toEqual(before.colors)
     expect(s.palette.mood).toEqual(path(0.9))
   })
+  it('keeps the path through a variation, and through one kept after an undo', () => {
+    let s = flow(initialState(), 0.9, 0)
+    s = flow(s, 0.5, 10, 'drag-1')
+    s = reducer(s, { type: 'undo', at: 20 })
+    s = reducer(s, { type: 'set-palette', colors: [{ l: 0.6, c: 0.02, h: 20 }, { l: 0.2, c: 0.02, h: 200 }], shares: null, at: 30, text: 'Calmer' })
+    expect(s.palette.mood).toEqual(path(0.9))
+  })
   it('gives the next drag a step of its own', () => {
     let s = flow(initialState(), 0.9, 0)
     s = flow(s, 0.8, 10, 'drag-1'); s = flow(s, 0.7, 20, 'drag-2')

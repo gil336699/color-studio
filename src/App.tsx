@@ -152,7 +152,7 @@ function saved(): Saved | null {
     // Saves from 0.4 and before have no fromScene: a palette saved with its scene is taken as that scene's own.
     const scene = isScene(j.scene) ? j.scene : null
     const fromScene = typeof j.fromScene === 'boolean' ? j.fromScene : !!scene
-    const state = { ...initialState({ ...pal, scene, fromScene, counted: j.counted === true }, p.doc.gamut), mode: j.mode === 'cmyk' ? 'cmyk' as const : 'rgb' as const }
+    const state = { ...initialState({ ...pal, scene, fromScene, counted: j.counted === true, ...(path ? { mood: path } : {}) }, p.doc.gamut), mode: j.mode === 'cmyk' ? 'cmyk' as const : 'rgb' as const }
     return { state, source, rule, path, seen: j.seen === true, older }
   } catch { return null /* a broken save starts fresh */ }
 }
@@ -168,7 +168,7 @@ function boot(): Boot {
     if (f && !f.ok) return before ? { ...before, opened: f.error } : { state: initialState(), source: 0, rule: 'natural', path: null, seen: false, opened: f.error }
     if (f?.ok) {
       const shared = f.doc
-      const s = initialState({ ...giveCurves(paletteFromDoc(shared, newSeed()), curvesFromHash(location.hash), shared.gamut), scene: sceneFromHash(location.hash) }, shared.gamut)
+      const s = initialState({ ...giveCurves(paletteFromDoc(shared, newSeed()), curvesFromHash(location.hash), shared.gamut), scene: sceneFromHash(location.hash), ...(before?.path ? { mood: before.path } : {}) }, shared.gamut)
       const past = before ? [{ palette: before.state.palette, gamut: before.state.gamut }] : []
       // A shared palette opens on the Picture, so the scene on screen does not replace it.
       return { state: { ...s, mode: before?.state.mode ?? s.mode, past }, source: PICTURE, rule: before?.rule ?? 'natural', path: before?.path ?? null, seen: true, opened: `Opened a shared palette: ${titleOf(shared.name)}${cutNote(f.cut)}${before ? '. ⌘Z brings back yours.' : ''}` }
@@ -281,7 +281,6 @@ export function App() {
   const askPhone = useRef<HTMLInputElement>(null)
   const [toast, setToast] = useState<{ text: string; at: number } | null>(null)
   const [rule, setRule] = useState<RuleId>(start.rule)
-  const [moodPath, setMoodPath] = useState<Station[] | null>(start.path)
   const [seen, setSeen] = useState(start.seen)
   const [modeInfo, setModeInfo] = useState<{ label: string; keys: readonly (readonly [string, string])[] } | null>(null)
   const [harmony, setHarmony] = useState<HarmonyModel>('ou2018')
@@ -616,9 +615,9 @@ export function App() {
   // `first`: the rule was just picked or typed. A colour idea then starts from the hue on screen ("complementary" shows
   // the opposite of your own colour); New turns the wheel. A locked colour's hue always leads.
   const setNo = useRef(0)
-  // The path that made the palette on screen, so Undo moves the pad's stations with the colours; else the last one drawn.
-  const padPath = palette.mood ?? moodPath
-  const generate = useCallback((r: RuleId = rule, path: readonly Station[] | null = padPath, first?: { hue?: number | null; line?: string | undefined; group?: string }) => {
+  // Mood flow's path is kept with the palette, so Undo moves the map's stations with the colours.
+  const padPath = palette.mood ?? null
+  const generate = useCallback((r: RuleId = rule, path: readonly Station[] | null = padPath, first?: { hue?: number | null; line?: string | undefined; group?: string }): boolean => {
     const info = RULES.find((x) => x.id === r)
     // The primaries come in three sets (paint, light, ink), one after the other, paint first.
     const sets = r === 'primary' || r === 'secondary'
@@ -628,7 +627,9 @@ export function App() {
     const made = makeByRule(r, sets ? setNo.current : newSeed(), gamut, { count: n, now: Math.max(3, Math.min(8, colors.length)), locked: colors.filter((_, i) => palette.locked[i]), ...(path ? { path } : {}), ...(hue !== undefined ? { hue } : {}), ...(fitPrint ? { wall: wall.cMax } : {}) })
     dispatch({ type: 'set-palette', colors: made.colors, shares: made.shares, at: now(), text: info?.name ?? 'New palette', keepLocked: true, close: !first?.group, scene: null, counted: !!n, ...(r === 'mood' ? { mood: path ?? DEFAULT_PATH } : {}), ...(first?.group ? { group: first.group } : {}), ...(fitPrint ? { fit: fitPrint } : {}) })
     setPreview(null)
-    say(made.clash ?? first?.line ?? (r === 'mood' && !first ? 'Same path, same colours. Move a station on the map to change them.' : made.text))
+    say(made.clash ?? first?.line ?? (r === 'mood' && !first && made.colors.length === colors.length && made.colors.every((c, i) => makeSwatch(c, gamut).hex === colors[i]?.hex) ? 'Same path, same colours. Move a station on the map to change them.' : made.text))
+    // True when the line is a warning that must stay.
+    return !!made.clash
   }, [rule, padPath, gamut, colors, palette.locked, say, fitPrint, wall])
   // New swaps the whole picture: at most about twice a second, so mashing Space never flashes the screen (WCAG 2.3.1).
   const lastRenew = useRef(0)
@@ -705,7 +706,6 @@ export function App() {
   // ---- "Say what you want": a colour code, a scene word, a rule or a variation.
   const ask = useRef<HTMLInputElement>(null)
   const wordsEl = useRef<HTMLDivElement>(null)
-  /** Go to the scene that knows this word, and say the plain line instead of the scene's own. */
   /** Hum a palette: the scene sleeps meanwhile, as under Look inside. */
   const openHum = useCallback(() => {
     import('./components/Hum').then((m) => {
@@ -715,6 +715,7 @@ export function App() {
       if (!insideRef.current) stage.current?.sleep(true)
     }, () => status('This could not load. Check the connection and try again.'))
   }, [status])
+  /** Go to the scene that knows this word, and say the plain line instead of the scene's own. */
   const landOn = useCallback((cw: ChildWord): boolean => {
     if (cw.colour) { const rgb = parseHex(cw.colour); if (rgb) { yourColour(rgb, cw.line); return true } }
     if (cw.rule) { setRule(cw.rule); go(PICTURE, true); generate(cw.rule); say(cw.line); return true }
@@ -1526,7 +1527,7 @@ export function App() {
       <div className="f-scene-ui" ref={uiEl} />
       {onPicture && !inside && rule === 'mood' ? (
         <div className="f-mood glass" style={{ ['--dock-top' as string]: `${insets.bottom}px` }}>
-          <MoodPad path={padPath ?? []} colors={colors} gamut={gamut} onPath={(path, text, group) => { setMoodPath(path); generate('mood', path, group ? { group } : {}); if (win.w <= 860) setWhisper(null); else say(text) }} />
+          <MoodPad path={padPath ?? []} colors={colors} gamut={gamut} onPath={(path, text, group) => { if (generate('mood', path, group ? { group } : {})) return; if (win.w <= 860) setWhisper(null); else say(text) }} />
         </div>
       ) : null}
 
