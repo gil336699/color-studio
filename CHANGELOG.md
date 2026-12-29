@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.0 2026-12-29
+
+**Hum a palette**: make one with your eyes closed.
+
+- **Hum a tune, and it becomes your palette.** Open Help (?) and press Hum a palette, or type *hum*. Close your eyes and hum. Each note is a colour: a high note is light, a long one takes more room, a loud one is more colourful. The hues are the ones you had. When you stop, the app hums the palette back, so you know when to look.
+- **Take it, or leave it.** Nothing changes until you press Take these colours, and one Undo brings the old palette back.
+- **No microphone needed.** Press and slide on the picture, or hold the keys A to K. The microphone is asked for only when you press Start, the sound stays on your device, and it is not kept.
+
+Fixes from the daily check:
+
+- **Mood flow: one drag is one step to undo.** Each small move of a station was a step of its own, so a long drag could push everything before it out of Undo. Undo also left the station where it was. The path and the colours now go back together.
+- **Mood flow fits phones and small windows.** Its lower sliders, Add and Remove lay under the palette and could not be reached. The map now stops above it.
+- **Make: a format chosen with the arrow keys stays in sight.** On small screens it could be behind Copy and Download.
+- **A phone held sideways:** Room's experiments and the message in Garden's Split no longer lie under or over the panels.
+- **Lines that say what is true.** Typing pink or purple says that the colour stays until you unlock it. Shape no longer advises even steps when they are on, and a step just under 8 is not shown as 8. If a view cannot load, it says so in plain words.
+
 ## 0.11.1 2026-12-28
 
 Colour names you can trust.

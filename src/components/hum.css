@@ -1,0 +1,25 @@
+/* Hum a palette. The bar, the panel and the buttons are Take it apart's (apart.css); here is the tune: each note a band, as
+   tall as its colour is light and as wide as the note was long. */
+.hum-stage { position: absolute; display: flex; align-items: flex-end; gap: 4px; touch-action: none; cursor: ns-resize; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border-radius: 22px; }
+.hum-stage i { flex: 1 1 0; min-width: 10px; border-radius: 14px 14px 8px 8px; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .14); transition: height .22s cubic-bezier(.2, .8, .2, 1), flex-grow .22s, background-color .22s, opacity .3s, transform .18s; transform-origin: bottom; }
+/* The palette you have stands back a little: it is there to show the rule and to be heard. */
+.hum-stage.own i { opacity: .55; }
+.hum-stage.own i.lit { opacity: 1; }
+.hum-stage i.lit { transform: scaleY(1.03); }
+.hum-axis { position: absolute; left: 0; padding: 3px 9px; border-radius: 999px; background: var(--glass-dense); color: var(--label-2); font: 500 12px var(--font); pointer-events: none; }
+.hum-axis.top { top: 0; }
+.hum-axis.low { bottom: 8px; left: 8px; }
+.hum-name { padding: 0 18px; min-height: max(var(--target), 42px); }
+.hum .hum-panel { width: min(620px, calc(100vw - 24px)); }
+.hum-note { margin: -4px 0 0; text-align: center; font-size: 13px; line-height: 1.4; color: var(--label-2); text-wrap: balance; }
+.hum-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; }
+.hum-go { min-height: max(var(--target), 42px); padding: 0 20px; border-radius: 999px; font-weight: 600; background: var(--tint-fill); color: var(--on-tint); }
+.hum-go:hover:not(:disabled) { background: var(--tint-fill-hover); }
+.hum-go.again { background: var(--well); color: var(--label); }
+.hum-go.again:hover:not(:disabled) { background: var(--well-strong); }
+.hum-row .apart-take { border-radius: 999px; padding: 0 20px; }
+.hum-row button:disabled { opacity: .45; }
+.hum-dot { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #d70015; }
+@media (max-width: 640px) { .hum .hum-panel { width: calc(100vw - 16px); } }
+@media (max-height: 500px) { .hum .hum-panel { width: min(330px, 46vw); } }
+@media (prefers-reduced-motion: reduce) { .hum-stage i { transition: none; } .hum-stage i.lit { transform: none; } }

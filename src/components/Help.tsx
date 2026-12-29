@@ -24,9 +24,10 @@ const SHORTCUTS: [string, string][] = [
   ['⌘O, ⌘S, ⌘E', 'Open, save the palette file, Make (export)'],
   ['Your picture', 'A drawing or photo in your colours; press and hold it to see it as it was. Drop or paste one to open it'],
   ['Take it apart', 'In Your picture: its pixels sort, stack and fly to colour space. Space plays, ← → or 1 to 5 go to a stop, Esc closes'],
+  ['Hum a palette', 'Here in Help, or type hum. Hold A to K to play it by hand, Esc closes'],
   ['⌘V', 'Paste hex codes, a palette file, a Coolors link or a picture'],
   ['Esc', 'Close the card; in Look inside, leave an experiment, then Look inside'],
-  ['The browser’s Back', 'Close Look inside, Take it apart, the shelf, Make or this help, one at a time; Forward opens it again'],
+  ['The browser’s Back', 'Close Look inside, Take it apart, Hum a palette, the shelf, Make or this help, one at a time; Forward opens it again'],
   ['?', 'This help'],
 ]
 
@@ -41,11 +42,12 @@ const INSIDE_KEYS: [string, string][] = [
   ['V', 'The next colour-vision simulation (green-blind, red-blind, blue-blind, then normal)'],
 ]
 
-export function HelpDialog(props: { version: string; onClose: () => void; mode?: { label: string; keys: readonly (readonly [string, string])[] } | null; onTipsAgain?: () => void; readAloud?: boolean; onReadAloud?: (on: boolean) => void }) {
+export function HelpDialog(props: { version: string; onClose: () => void; mode?: { label: string; keys: readonly (readonly [string, string])[] } | null; onTipsAgain?: () => void; readAloud?: boolean; onReadAloud?: (on: boolean) => void; onHum?: () => void }) {
   return (
     <Dialog title="Color Studio" wide onClose={props.onClose}>
       <p className="note" style={{ marginTop: 0 }}>Version {props.version}. Nature makes colour combinations by a few laws; drag one and keep the palette it makes. Every colour in the Sky, Leaf and Glow scenes is computed from light, not picked from a table. Look inside shows where the colours sit among all colours, in OKLab: a colour space built so that equal steps look about equal, with lightness up, hue around and chroma (colourfulness) out.</p>
       {props.onReadAloud ? <div className="help-read"><Switch label="Read to me" checked={!!props.readAloud} onChange={props.onReadAloud} tip="The browser's own voice reads the short lines and tips aloud. Nothing leaves this device." /></div> : null}
+      {props.onHum ? <div className="help-other"><p><b>Without looking.</b> Close your eyes and hum: high notes are light, long notes take more room.</p><button type="button" onClick={props.onHum}>Hum a palette</button></div> : null}
       <h3 className="sec">Shortcuts</h3>
       <table className="keys"><tbody>{SHORTCUTS.map(([k, d]) => <tr key={k}><td>{d}</td><td>{k}</td></tr>)}</tbody></table>
       <h3 className="sec">In Look inside</h3>
