@@ -16,6 +16,9 @@ describe('child words', () => {
     expect(childWord('rainbow')?.rule).toBe('sunflower')
     expect(childWord('rainbow')?.line).not.toMatch(/like this one/)
   })
+  it('says that a colour it locks stays, since later scenes keep it', () => {
+    for (const w of ['pink', 'purple']) expect(childWord(w)?.line).toMatch(/until you unlock it/)
+  })
   it('opens the animal coats for animal words', () => {
     expect(childWord('animals')?.to).toBe('leopard')
     expect(childWord('pattern')?.to).toBe('leopard')

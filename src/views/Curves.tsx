@@ -32,6 +32,9 @@ const SAME: Record<CurveChannel, string> = {
 const SCHEMES: readonly [WheelScheme, string][] = [['opposite', 'Opposite'], ['neighbours', 'Neighbours'], ['triad', 'Triad'], ['split', 'Split'], ['tetrad', 'Tetrad'], ['square', 'Square']]
 const WHEELS: readonly [WheelKind, string][] = [['painter', 'Painter’s'], ['screen', 'Screen'], ['oklch', 'OKLCH']]
 
+/** The smallest step as a number: one decimal below 1, and where rounding would say a step passes that does not. */
+const stepText = (step: number, reads: boolean) => (step < 1 ? step.toFixed(1) : reads || Math.round(step) < 8 ? String(Math.round(step)) : (Math.floor(step * 10) / 10).toFixed(1))
+
 interface Props {
   colors: readonly Swatch[]; shares: readonly number[]; curves: PaletteCurves | null; locked: readonly boolean[]; look: Look; gamut: Gamut
   wall: (l: number, h: number) => number; reads: boolean; phone: boolean
@@ -134,7 +137,7 @@ export function CurvesView(props: Props) {
       </section>
       <section className="cv-stage" aria-label="Your palette on this curve">
         <Plot k={k} c={c} colors={colors} base={base} shares={props.shares} baseShares={baseShares} look={look} gamut={gamut} hue={set.hue} onSelect={props.onSelect} />
-        <p className={props.reads ? 'cv-read' : 'cv-read weak'}>Smallest value step: <b className="num">{step < 1 ? step.toFixed(1) : Math.round(step)}</b>. {props.reads ? 'Every shape reads in grey.' : 'Two shapes may melt together in grey.'}{props.locked.some(Boolean) ? ' Locked colours stay where they are.' : ''}</p>
+        <p className={props.reads ? 'cv-read' : 'cv-read weak'}>Smallest value step: <b className="num">{stepText(step, props.reads)}</b>. {props.reads ? 'Every shape reads in grey.' : 'Two shapes may melt together in grey.'}{props.locked.some(Boolean) ? ' Locked colours stay where they are.' : ''}</p>
         {props.phone ? null : (
           <div className="cv-uses">
             <figure className="tile"><div className="tile-art"><Painting colors={colors} look={look} gamut={gamut} /></div><figcaption><b>Painting</b> <span>Value carries depth.</span></figcaption></figure>

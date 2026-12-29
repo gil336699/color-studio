@@ -128,6 +128,8 @@ export const mount: MountMode = (stage, host, initial) => {
     root.style.setProperty('--b', i.side ? 'env(safe-area-inset-bottom, 0px)' : `${i.bottom}px`)
     root.style.setProperty('--side', `${i.side ?? 0}px`)
     root.classList.toggle('sideways', !!i.side)
+    // Its top can reach the first rows of controls (a Fix button adds a line to it): then they all keep to its left.
+    root.classList.toggle('tall-dock', !!i.side && innerHeight - i.bottom < i.top + 66)
     root.style.setProperty('--l', `${i.left}px`)
     // A short stage (a phone with the sheet open): the experiments bar steps aside so the room keeps the space.
     root.classList.toggle('cramped', !i.side && (root.clientHeight || innerHeight) - i.top - i.bottom < 340)

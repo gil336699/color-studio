@@ -20,4 +20,8 @@ describe('the path through Look inside', () => {
     expect(nextStep('previews', { grey: true, redGreen: false, count: 5 }).line).toContain('weak for red–green')
     expect(nextStep('previews', { grey: true, redGreen: true, count: 5 }).line).not.toContain('weak')
   })
+  it('does not advise even steps to a palette that has them', () => {
+    expect(nextStep('curves', { grey: false, redGreen: true, count: 12 }).line).toContain('Even steps would part them')
+    expect(nextStep('curves', { grey: false, redGreen: true, count: 12, even: true }).line).toMatch(/Fewer colours/)
+  })
 })

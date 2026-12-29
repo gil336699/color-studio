@@ -5,6 +5,9 @@ import { useMemo, useRef } from 'react'
 import { colourEmotion, colourForFeeling, DEFAULT_PATH, valueOf, oklabToLabD65, oklchToOklab, toHex, fit, type Gamut, type Station, type Swatch } from '../engine'
 import { Menu } from './controls'
 
+/** One name per drag, so a drag is one undo step however long it takes. */
+let drags = 0
+
 const W = 300, H = 210, PAD = 16, MAXV = 3, GAP = 2
 const X = (warm: number) => PAD + ((edge(warm) + MAXV) / (2 * MAXV)) * (W - 2 * PAD)
 const Y = (heavy: number) => PAD + ((edge(heavy) + MAXV) / (2 * MAXV)) * (H - 2 * PAD)
@@ -21,7 +24,7 @@ const PRESETS: { id: string; label: string; path: Station[]; tip: string }[] = [
 ]
 const samePath = (a: readonly Station[], b: readonly Station[]) => a.length === b.length && a.every((s, i) => s.every((v, k) => Math.abs(v - (b[i]?.[k] ?? NaN)) < 1e-9))
 
-export function MoodPad(props: { path: readonly Station[]; colors: readonly Swatch[]; gamut: Gamut; onPath: (path: Station[], text: string) => void }) {
+export function MoodPad(props: { path: readonly Station[]; colors: readonly Swatch[]; gamut: Gamut; onPath: (path: Station[], text: string, group?: string) => void }) {
   const svg = useRef<SVGSVGElement>(null)
   const path = props.path.length ? props.path : DEFAULT_PATH
   const active = Math.round((path.reduce((s, p) => s + p[2], 0) / path.length) * 10) / 10
@@ -61,20 +64,21 @@ export function MoodPad(props: { path: readonly Station[]; colors: readonly Swat
     target.setPointerCapture(e.pointerId)
     const r0 = el.getBoundingClientRect()
     const st = path[i] as Station
+    const group = `drag-${++drags}`
     // Where on the station it was grabbed, so it moves with the pointer instead of jumping its centre to it.
     const dx = ((e.clientX - r0.left) / r0.width) * W - X(st[0]), dy = ((e.clientY - r0.top) / r0.height) * H - Y(st[1])
     const move = (ev: PointerEvent) => {
       const r = el.getBoundingClientRect()
       const x = ((ev.clientX - r.left) / r.width) * W - dx, y = ((ev.clientY - r.top) / r.height) * H - dy
       const next = path.map((s, k) => (k === i ? [r1(toWarm(x)), r1(toHeavy(y)), s[2]] as Station : s))
-      props.onPath(next, `Mood: moved station ${i + 1}`)
+      props.onPath(next, `Mood: moved station ${i + 1}`, group)
     }
     const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); target.removeEventListener('pointercancel', up) }
     target.addEventListener('pointermove', move)
     target.addEventListener('pointerup', up)
     target.addEventListener('pointercancel', up)
   }
-  const nudge = (i: number, dw: number, dh: number) => props.onPath(path.map((s, k) => (k === i ? [r1(s[0] + dw), r1(s[1] + dh), s[2]] as Station : s)), `Mood: moved station ${i + 1}`)
+  const nudge = (i: number, dw: number, dh: number) => props.onPath(path.map((s, k) => (k === i ? [r1(s[0] + dw), r1(s[1] + dh), s[2]] as Station : s)), `Mood: moved station ${i + 1}`, `mood-key-${i}`)
   const preset = PRESETS.find((p) => samePath(p.path, path))?.id ?? 'custom'
   return (
     <div className="moodpad">
@@ -110,7 +114,7 @@ export function MoodPad(props: { path: readonly Station[]; colors: readonly Swat
           <label key={i} className="mood-lane" data-tip="Passive (left) to active (right), as people label colours (Ou et al. 2018). Mostly set by chroma; a grey of middle value reads most passive.">
             <span>{i + 1}</span>
             <input type="range" min={-3} max={3} step={0.1} value={s[2]} aria-label={`Station ${i + 1}: passive to active`}
-              onChange={(e) => props.onPath(path.map((p, k) => (k === i ? [p[0], p[1], r1(Number(e.target.value))] as Station : p)), `Mood: station ${i + 1} ${Number(e.target.value) > 0 ? 'more active' : 'more passive'}`)} />
+              onChange={(e) => props.onPath(path.map((p, k) => (k === i ? [p[0], p[1], r1(Number(e.target.value))] as Station : p)), `Mood: station ${i + 1} ${Number(e.target.value) > 0 ? 'more active' : 'more passive'}`, `mood-lane-${i}`)} />
             <small>{s[2] > 0.5 ? 'active' : s[2] < -0.5 ? 'passive' : 'between'}</small>
           </label>
         ))}

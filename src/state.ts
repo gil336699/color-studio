@@ -1,7 +1,7 @@
 // The studio's state as a pure reducer: palette, recipe, locks, view settings, undo history and the "what changed" log.
 // Everything random comes in with the action (a new seed), so the reducer is deterministic and testable.
 import type { Wall } from './lib/wall'
-import { applyCurves, CURVE_CHANNELS, deltaEOK, generate, makeSwatch, normalShares, oklchToOklab, NOTE_NAMES, noteOfHue, ratioPreset, renamed, RULE_NAMES, valueOf, type Curves, type Gamut, type Oklch, type RatioId, type Recipe, type Swatch, type Vision } from './engine'
+import { applyCurves, CURVE_CHANNELS, deltaEOK, generate, makeSwatch, normalShares, oklchToOklab, NOTE_NAMES, noteOfHue, ratioPreset, renamed, RULE_NAMES, valueOf, type Curves, type Gamut, type Oklch, type RatioId, type Recipe, type Station, type Swatch, type Vision } from './engine'
 
 /** The modes (full-screen stages) and the two palette views from 0.1. */
 export type View = 'explore' | 'garden' | 'room' | 'grow' | 'previews' | 'bench'
@@ -35,6 +35,8 @@ export interface Palette {
   /** The curves on this palette and the colours they started from. The colours above are always worked out from these,
    *  so taking a curve off gives the start back. Any change by hand makes a new start: the curves go, the colours stay. */
   readonly curves?: PaletteCurves | null
+  /** Mood flow's path that made these colours, so Undo puts the path back with them. */
+  readonly mood?: readonly Station[] | null
 }
 
 /** Curves, with the untouched palette they shape. */
@@ -123,6 +125,8 @@ export type Action =
     close?: boolean
     /** Not a hand edit (fitting colours to the press): the palette stays a scene's own if it was one. */
     edit?: false
+    /** The Mood flow path that made the colours, stored with them. */
+    mood?: readonly Station[] | null
     /** A new scene with the same colours (a pattern's gene changed) is still its own undo step. */
     step?: boolean
   }
@@ -184,9 +188,9 @@ function settle(s: StudioState): StudioState {
 }
 const remember = (s: StudioState): Pick<StudioState, 'past' | 'future' | 'held' | 'group'> =>
   ({ past: [snap(s), ...settle(s).past].slice(0, HISTORY), future: [], held: null, group: null })
-/** The same control again within GROUP_MS: no new undo step. */
-/** A scene drag ("scene-<source>-<n>", one key per drag or key run) stays one step however long it pauses; it ends with close. */
-const grouped = (s: StudioState, key: string | undefined, at: number) => !!key && s.group?.key === key && (key.startsWith('scene-') || at - s.group.at < GROUP_MS) && !s.held
+/** The same control again within GROUP_MS: no new undo step. A scene drag ("scene-<source>-<n>", one key per drag or key
+ *  run) and a drag on Mood flow's pad ("drag-<n>") stay one step however long they pause. */
+const grouped = (s: StudioState, key: string | undefined, at: number) => !!key && s.group?.key === key && (/^(scene|drag)-/.test(key) || at - s.group.at < GROUP_MS) && !s.held
 /** A value-series step is labelled with its value ("Value 57"); keep the label true when the colour moves. */
 const restamp = (role: string | undefined, lch: Oklch, recipe?: Recipe, was?: Oklch): string | undefined => {
   if (!role) return role
@@ -383,6 +387,7 @@ function reduce(s: StudioState, a: Action): StudioState {
         scene: a.scene === undefined ? s.palette.scene ?? null : a.scene,
         fromScene: a.scene ? true : a.edit === false ? !!s.palette.fromScene : false,
         counted: a.counted ?? !!s.palette.counted,
+        ...(a.mood ? { mood: a.mood } : {}),
         // No shares given: the user's shares stay when the count does (a preset is re-applied to the new colours).
         ...(sh ? { shares: normalShares(sh), ratio: null } : carryShares(colors, s.palette)),
       }
@@ -392,7 +397,7 @@ function reduce(s: StudioState, a: Action): StudioState {
       // The same palette again (a second tap on the same spot): no new undo step, but the scene still follows.
       // A closed group stays closed: a late echo of the same colours must not reopen it and swallow the next drag.
       const sceneMoved = !!a.step && JSON.stringify(palette.scene ?? null) !== JSON.stringify(s.palette.scene ?? null)
-      if (sameColors(palette, s.palette) && sameShares(palette, s.palette) && !sceneMoved) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene, counted: palette.counted } }
+      if (sameColors(palette, s.palette) && sameShares(palette, s.palette) && !sceneMoved) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene, counted: palette.counted, mood: palette.mood ?? null } }
       return { ...s, ...remember(s), group, palette: { ...palette, changes: changed(s.palette) }, selected, log: logged(s, a.text, a.at) }
     }
     case 'step-scene': {

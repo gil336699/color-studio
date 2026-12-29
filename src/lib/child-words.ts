@@ -16,7 +16,7 @@ export interface ChildWord {
 const WORDS: readonly (readonly [RegExp, ChildWord])[] = [
   [/^(red|crimson|scarlet)$/, { to: 'sunset', line: 'Red and orange: the setting sun’s light crosses so much air that mostly red and orange get through.' }],
   // This view faces the sun, and its sky never turns pink (measured from 3° up to 6° below): pink skies glow on the other side.
-  [/^(pink|rose|rosy)$/, { to: 'sunset', colour: '#F2A2BF', line: 'Pink! Here it is as an animal pattern. Pink skies glow behind you, after sunset.' }],
+  [/^(pink|rose|rosy)$/, { to: 'sunset', colour: '#F2A2BF', line: 'Pink! It stays in new palettes until you unlock it. Pink skies glow behind you, after sunset.' }],
   [/^(orange|peach|apricot)$/, { to: 'golden hour', line: 'Orange: the low sun’s light has lost most of its blue on the way.' }],
   [/^(yellow|lemon)$/, { to: 'ginkgo autumn', line: 'Yellow was in the leaf all summer, hiding under the green.' }],
   [/^(gold)$/, { to: 'golden hour', line: 'Gold: the sun low in the sky, an hour before sunset.' }],
@@ -24,7 +24,7 @@ const WORDS: readonly (readonly [RegExp, ChildWord])[] = [
   [/^(blue|sky|sky blue|sunny|sun)$/, { to: 'midday', line: 'The sky is blue because air bounces blue light all around.' }],
   [/^(why|how come)\b.*\bsky\b.*\bblue$/, { to: 'midday', line: 'The sky is blue because air bounces blue light all around.' }],
   [/^(sea|ocean|beach|seaside|water|lake|river)$/, { to: 'midday', line: 'The sea mirrors a blue sky like this one, and water soaks up red light.' }],
-  [/^(purple|violet|lilac|indigo)$/, { to: 'dusk', colour: '#8A5CC4', line: 'Purple! Here it is as an animal pattern. A faint purple can glow high up after sunset.' }],
+  [/^(purple|violet|lilac|indigo)$/, { to: 'dusk', colour: '#8A5CC4', line: 'Purple! It stays in new palettes until you unlock it. A faint purple can glow after sunset.' }],
   [/^(brown|tan|beige|chocolate)$/, { to: 'late autumn', line: 'Old leaves turn brown when their colours break down.' }],
   [/^(black|dark|moon|bedtime|sleep)$/, { to: 'night', line: 'Night: the sun has gone far below the hills.' }],
   [/^(white|silver)$/, { to: 'daylight', line: 'Very hot things glow white, like the Sun.' }],

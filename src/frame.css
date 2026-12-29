@@ -484,6 +484,8 @@ body:has(.f-words) .tooltip { display: none; }
 @media (max-height: 500px) {
   .f-whisper { left: auto; right: calc(100% + 10px); bottom: var(--whisper-lift, 0px); transform: translateY(6px); max-width: min(420px, calc(100vw - min(330px, 44vw) - 40px)); }
   .f-whisper.show { transform: none; }
+  /* Garden's Split: the lines panel (262 px) is on the left, so the message keeps to the room between it and the dock. */
+  .studio:has(.garden-root.sideways:not(.small)[data-mode="split"]) .f-whisper { max-width: max(170px, calc(100vw - min(330px, 44vw) - 310px)); }
 }
 @media (max-height: 500px) and (pointer: coarse) {
   .coatwalk { top: calc(max(8px, env(safe-area-inset-top)) + 68px); }
@@ -501,6 +503,28 @@ body:has(.f-words) .tooltip { display: none; }
   .f-scene-ui:has(+ .f-mood) .coatwalk { display: none; }
   .f-rules:has(~ .f-mood) { top: calc(max(8px, env(safe-area-inset-top)) + 62px); }
   .f-mood { left: calc(50% - min(165px, 22vw)); top: calc(max(8px, env(safe-area-inset-top)) + 116px); max-height: calc(100vh - max(8px, env(safe-area-inset-top)) - 124px); overflow-y: auto; }
+}
+
+/* A window where the dock reaches under the map: the map stops above it too. */
+@media (min-width: 861px) and (max-width: 1360px) and (min-height: 501px) {
+  .f-mood { max-height: calc(100vh - max(16px, env(safe-area-inset-top)) - 112px - var(--dock-top, 0px) - 8px); overflow-y: auto; overscroll-behavior: contain; }
+  .f-mood .moodpad > .note { order: 1; }
+}
+@media (min-width: 861px) and (max-width: 1260px) and (min-height: 501px) {
+  .f-scene-ui:has(+ .f-mood) .coatgenes { display: none; }
+  .f-mood { top: calc(max(16px, env(safe-area-inset-top)) + 126px); max-height: calc(100vh - max(16px, env(safe-area-inset-top)) - 126px - var(--dock-top, 0px) - 8px); }
+}
+/* Upright, the map stops above the dock (--dock-top up from the bottom) and scrolls; its note comes last, so the sliders and
+   buttons are the first thing under the map. */
+@media (max-width: 860px) and (min-height: 501px) {
+  .f-mood { max-height: calc(100vh - max(16px, env(safe-area-inset-top)) - 178px - var(--dock-top, 0px) - 8px); overflow-y: auto; overscroll-behavior: contain; }
+  .f-mood .moodpad > .note { order: 1; }
+}
+@media (pointer: coarse) and (max-width: 860px) and (min-height: 501px) { .f-mood { max-height: calc(100vh - max(16px, env(safe-area-inset-top)) - 192px - var(--dock-top, 0px) - 8px); } }
+/* A short phone: the animals make room as well. */
+@media (max-width: 560px) and (max-height: 740px) and (min-height: 501px) {
+  .f-scene-ui:has(+ .f-mood) .coatwalk { display: none; }
+  .f-mood { top: calc(max(10px, env(safe-area-inset-top)) + 112px); max-height: calc(100vh - max(10px, env(safe-area-inset-top)) - 112px - var(--dock-top, 0px) - 8px); }
 }
 
 /* A small phone on its side: the search is a button, so Undo never slides under Look inside. */

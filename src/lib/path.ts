@@ -22,13 +22,13 @@ export const stepOf = (v: InsideId): PathStep => PATH_STEPS.find((s) => s.views.
 
 export interface NextStep { readonly line: string; readonly label: string; readonly to: InsideId | 'make' }
 /** What to do next from this view, and why, from the palette's own checks. */
-export function nextStep(view: InsideId, o: { grey: boolean; redGreen: boolean; count: number }): NextStep {
+export function nextStep(view: InsideId, o: { grey: boolean; redGreen: boolean; count: number; /** Value already steps evenly. */ even?: boolean }): NextStep {
   switch (stepOf(view).id) {
     case 'see': return !o.grey ? { line: 'Two of your colours are close in value: in grey they melt together.', label: 'Shape them', to: 'curves' }
       : !o.redGreen ? { line: 'Two of your colours look alike to red–green colour-blind eyes.', label: 'Shape them', to: 'curves' }
         : { line: `Your ${o.count} colours stand clear of each other. What order are they in?`, label: 'Shape them', to: 'curves' }
     case 'shape': return o.grey ? { line: 'Every value step reads. What does each colour do to your eyes?', label: 'Feel them', to: 'room' }
-      : { line: 'Two values are close. Even steps would part them.', label: 'Feel them', to: 'room' }
+      : { line: o.even ? 'Two values are close, even with even steps. Fewer colours would part them.' : 'Two values are close. Even steps would part them.', label: 'Feel them', to: 'room' }
     case 'feel': return { line: 'One colour alone is not a palette. See them together.', label: 'Use them', to: 'previews' }
     case 'use': return o.grey && o.redGreen ? { line: 'It reads in grey and for red–green colour-blind eyes. Take it out.', label: 'Make', to: 'make' }
       : { line: `Good to know: it is weak ${!o.grey && !o.redGreen ? 'in grey and for red–green colour-blind eyes' : !o.grey ? 'in grey' : 'for red–green colour-blind eyes'}.`, label: 'Make', to: 'make' }

@@ -146,7 +146,7 @@ function renderXY(body: HTMLElement, ctx: MapCtx) {
         const prim = [0, 1, 2].map((k) => { const col3: V3 = [0, 0, 0]; col3[k] = 1; const [Xc, Yc, Zc] = mul(M, col3); const t = Xc + Yc + Zc; return [sx(Xc / t), sy(Yc / t)] as Pt })
         s('path', { d: polyPath(prim, true), fill: 'none', stroke: '#111', 'stroke-width': 1.5, 'stroke-dasharray': dash, 'vector-effect': 'non-scaling-stroke' }, over)
         const [lx, ly] = prim[1] as Pt
-        s('text', { x: lx + 6, y: ly + (gm === 'srgb' ? 12 : -4), 'font-size': 10, 'font-weight': 600, fill: '#111' }, over).textContent = gm === 'srgb' ? 'sRGB' : 'Display P3'
+        s('text', { x: lx + 6, y: ly + (gm === 'srgb' ? 15 : -4), 'font-size': 13, 'font-weight': 600, fill: '#111' }, over).textContent = gm === 'srgb' ? 'sRGB' : 'Display P3'
       }
       tri('p3', '5 4'); tri('srgb', '')
       const pts = pal.map((p) => xyOf(fitted(p, 'srgb').rgb))
@@ -165,8 +165,8 @@ function renderXY(body: HTMLElement, ctx: MapCtx) {
     // The white point (D65): where every hue fades to grey.
     const wx = sx(0.3127), wy = sy(0.329)
     s('path', { d: `M${wx - 5},${wy}H${wx + 5}M${wx},${wy - 5}V${wy + 5}`, stroke: '#222', 'stroke-width': 1.2, 'vector-effect': 'non-scaling-stroke' }, over)
-    s('text', { x: w - 16, y: h - 10, 'font-size': 10, fill: 'rgba(0,0,0,.55)', 'font-family': 'ui-monospace, Menlo, monospace' }, over).textContent = 'x'
-    s('text', { x: 8, y: 20, 'font-size': 10, fill: 'rgba(0,0,0,.55)', 'font-family': 'ui-monospace, Menlo, monospace' }, over).textContent = 'y'
+    s('text', { x: w - 16, y: h - 10, 'font-size': 13, fill: 'rgba(0,0,0,.55)', 'font-family': 'ui-monospace, Menlo, monospace' }, over).textContent = 'x'
+    s('text', { x: 8, y: 20, 'font-size': 13, fill: 'rgba(0,0,0,.55)', 'font-family': 'ui-monospace, Menlo, monospace' }, over).textContent = 'y'
     levelRow.style.display = X.mode === 'cells' ? '' : 'none'
     field.redraw()
   }

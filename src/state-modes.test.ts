@@ -199,3 +199,23 @@ describe('developer review fixes', () => {
     expect(s.palette.colors.length).toBe(5)
   })
 })
+
+describe('Mood flow’s pad', () => {
+  const path = (w: number) => [[w, -1, 0], [1, 1, 0]] as const
+  const flow = (s: ReturnType<typeof initialState>, l: number, at: number, group?: string) => reducer(s, { type: 'set-palette', colors: [{ l, c: 0.1, h: 20 }, { l: 0.3, c: 0.1, h: 200 }], shares: null, at, text: 'Mood flow', scene: null, mood: path(l), ...(group ? { group } : { close: true }) })
+  it('makes one undo step of a drag, however long it pauses, and undoes the path with the colours', () => {
+    let s = flow(initialState(), 0.9, 0)
+    const before = s.palette, steps = s.past.length
+    for (let i = 1; i <= 150; i++) s = flow(s, 0.9 - i * 0.002, i * 2000, 'drag-1')
+    expect(s.past.length).toBe(steps + 1)
+    expect(s.palette.mood).toEqual(path(0.9 - 150 * 0.002))
+    s = reducer(s, { type: 'undo', at: 999_999 })
+    expect(s.palette.colors).toEqual(before.colors)
+    expect(s.palette.mood).toEqual(path(0.9))
+  })
+  it('gives the next drag a step of its own', () => {
+    let s = flow(initialState(), 0.9, 0)
+    s = flow(s, 0.8, 10, 'drag-1'); s = flow(s, 0.7, 20, 'drag-2')
+    expect(s.past.length).toBe(3)
+  })
+})

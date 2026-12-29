@@ -15,7 +15,9 @@ export function ModeStage(props: { mode: ModeId; state: ModeState; host: ModeHos
   useEffect(() => {
     let live = true
     MODE_LOADERS[props.mode]().then((m) => { if (live) { setMount({ id: props.mode, fn: m.mount, info: m.info }); setError('') } }).catch((e: unknown) => {
-      if (live) setError(`${e instanceof Error ? e.message : 'This view did not load.'} Reload the page to try again.`)
+      // The browser's own words name files; they go to the console, and the page says what to do.
+      console.warn(e)
+      if (live) setError('This view could not load. Check the connection, then reload the page. Your palette is kept.')
     })
     return () => { live = false }
   }, [props.mode])

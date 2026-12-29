@@ -102,7 +102,7 @@ Warmer and Cooler turn hues and keep every value; Calmer and Bolder change chrom
 
 ### Composition
 
-Each swatch is as wide as its share. Drag a seam, use the arrow keys on it, or pick a preset: **Equal** (maths), **60 · 30 · 10**, **Golden split** and **Balanced by lightness** (traditions, not lab findings); no share drops below 2 %. Explore and Grow use the shares: cells and patterns take room in proportion, and the strip under the palette shows what was really drawn.
+Each swatch is as wide as its share. Drag a seam, or use the arrow keys on it; no share drops below 1 % by dragging. Look inside → Shape → Share gives the whole palette its room at once: the same for all, even steps, exponential or Fibonacci. Skin and Grow use the shares: a pattern gives each colour about the room it has in the strip.
 
 ### Checks (engine)
 

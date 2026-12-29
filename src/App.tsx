@@ -5,7 +5,7 @@
 // One reducer holds the palette and its undo history, as in 0.2; the sources only ever hand it new palettes.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
-  cMax, CVD_MATRICES, type CurveChannel, lightnessFor, makeSwatch, nameOf, parseHex, parsePalette, parseShare, renamed, rgbToOklch, scorePalette, shareHash, toDoc, toHex, valueOf,
+  cMax, CVD_MATRICES, DEFAULT_PATH, type CurveChannel, lightnessFor, makeSwatch, nameOf, parseHex, parsePalette, parseShare, renamed, rgbToOklch, scorePalette, shareHash, toDoc, toHex, valueOf,
   type CmykOf, type HarmonyModel, type Oklch, type PrintModel, type Reason, type Station, type Swatch, type Vision, fitted, oklabToOklch,
 } from './engine'
 import { ExportDialog, type Format } from './components/ExportDialog'
@@ -612,7 +612,9 @@ export function App() {
   // `first`: the rule was just picked or typed. A colour idea then starts from the hue on screen ("complementary" shows
   // the opposite of your own colour); New turns the wheel. A locked colour's hue always leads.
   const setNo = useRef(0)
-  const generate = useCallback((r: RuleId = rule, path: Station[] | null = moodPath, first?: { hue?: number | null; line?: string | undefined }) => {
+  // The path that made the palette on screen, so Undo moves the pad's stations with the colours; else the last one drawn.
+  const padPath = palette.mood ?? moodPath
+  const generate = useCallback((r: RuleId = rule, path: readonly Station[] | null = padPath, first?: { hue?: number | null; line?: string | undefined; group?: string }) => {
     const info = RULES.find((x) => x.id === r)
     // The primaries come in three sets (paint, light, ink), one after the other, paint first.
     const sets = r === 'primary' || r === 'secondary'
@@ -620,10 +622,10 @@ export function App() {
     const hue = first?.hue ?? (first && info?.group === 'idea' ? leadColour(colors)?.lch.h : undefined)
     const n = live.current.count
     const made = makeByRule(r, sets ? setNo.current : newSeed(), gamut, { count: n, now: Math.max(3, Math.min(8, colors.length)), locked: colors.filter((_, i) => palette.locked[i]), ...(path ? { path } : {}), ...(hue !== undefined ? { hue } : {}), ...(fitPrint ? { wall: wall.cMax } : {}) })
-    dispatch({ type: 'set-palette', colors: made.colors, shares: made.shares, at: now(), text: info?.name ?? 'New palette', keepLocked: true, close: true, scene: null, counted: !!n, ...(fitPrint ? { fit: fitPrint } : {}) })
+    dispatch({ type: 'set-palette', colors: made.colors, shares: made.shares, at: now(), text: info?.name ?? 'New palette', keepLocked: true, close: !first?.group, scene: null, counted: !!n, ...(r === 'mood' ? { mood: path ?? DEFAULT_PATH } : {}), ...(first?.group ? { group: first.group } : {}), ...(fitPrint ? { fit: fitPrint } : {}) })
     setPreview(null)
-    say(made.clash ?? first?.line ?? made.text)
-  }, [rule, moodPath, gamut, colors, palette.locked, say, fitPrint, wall])
+    say(made.clash ?? first?.line ?? (r === 'mood' && !first ? 'Same path, same colours. Move a station on the map to change them.' : made.text))
+  }, [rule, padPath, gamut, colors, palette.locked, say, fitPrint, wall])
   // New swaps the whole picture: at most about twice a second, so mashing Space never flashes the screen (WCAG 2.3.1).
   const lastRenew = useRef(0)
   const renew = useCallback(() => {
@@ -997,12 +999,12 @@ export function App() {
       try {
         localStorage.setItem(SAVE_KEY, JSON.stringify({
           doc: toDoc(colors, { name: titleOf(palette.name), gamut, recipe: palette.recipe, locked: palette.locked, ...(palette.shares ? { shares: palette.shares } : {}) }),
-          curves: curvesOut(palette), mode, scene: palette.scene ?? null, fromScene: !!palette.fromScene, counted: !!palette.counted, source: SOURCE_IDS[sourceIndex], rule, path: moodPath, seen, version: 3,
+          curves: curvesOut(palette), mode, scene: palette.scene ?? null, fromScene: !!palette.fromScene, counted: !!palette.counted, source: SOURCE_IDS[sourceIndex], rule, path: padPath, seen, version: 3,
         }))
       } catch { /* storage full or blocked */ }
     }, 300)
     return () => clearTimeout(t)
-  }, [colors, palette, gamut, mode, sourceIndex, rule, moodPath, seen])
+  }, [colors, palette, gamut, mode, sourceIndex, rule, padPath, seen])
 
   /** `focus`: where the keyboard goes next, instead of the colour that was selected. */
   const closeInside = useCallback((focus?: 'ask') => {
@@ -1287,7 +1289,7 @@ export function App() {
   const narrow = useMedia('(max-width: 1100px)')
 
   // ---- The one tip on screen now, and where it points.
-  const tipBusy = !!inside || !!card || !!hold || help || exporting || shelfOpen || more || askOpen || !!nowCard || !!previewOffer || !!yours
+  const tipBusy = !!inside || !!card || !!hold || help || exporting || shelfOpen || more || askOpen || !!nowCard || !!previewOffer || !!yours || (onPicture && rule === 'mood')
   const tip = nextTip(tipMem, { source: source?.id ?? '', busy: tipBusy, returning, today, sinceDrag: clock.sinceDrag, idle: clock.idle, drags, snoozed, showing: shownTip })
   // A new tip came on screen: a returning visit counts it against its one a day.
   if (tip && tip !== shownTip) { setShownTip(tip); if (returning) setTipMem((m) => noteShown(m, true, today)) }
@@ -1505,8 +1507,8 @@ export function App() {
       {/* The source's own controls (Skin's animals and genes): beside the slider, in reading order. */}
       <div className="f-scene-ui" ref={uiEl} />
       {onPicture && !inside && rule === 'mood' ? (
-        <div className="f-mood glass">
-          <MoodPad path={moodPath ?? []} colors={colors} gamut={gamut} onPath={(path, text) => { setMoodPath(path); generate('mood', path); say(text) }} />
+        <div className="f-mood glass" style={{ ['--dock-top' as string]: `${insets.bottom}px` }}>
+          <MoodPad path={padPath ?? []} colors={colors} gamut={gamut} onPath={(path, text, group) => { setMoodPath(path); generate('mood', path, group ? { group } : {}); if (win.w <= 860) setWhisper(null); else say(text) }} />
         </div>
       ) : null}
 
@@ -1551,7 +1553,7 @@ export function App() {
       <div ref={dockRef}>
         <Dock colors={shownColors} shares={shownShares} locked={preview ? [] : palette.locked} previewing={previewOffer?.id ?? null} open={card?.i ?? -1} selected={selected} look={look} gamut={gamut}
           gradient={gradLine} gradientTip={gradTip} gradientLabel={natural && natural.length > 1 && source ? GRAD_LABEL[source.id] ?? 'The scene’s gradient' : 'Light to dark'}
-          next={inside ? nextStep(inside, { grey: checks.find((c) => c.id === 'value-steps')?.ok ?? true, redGreen: checks.find((c) => c.id === 'red-green')?.ok ?? true, count: colors.length }) : null}
+          next={inside ? nextStep(inside, { grey: checks.find((c) => c.id === 'value-steps')?.ok ?? true, redGreen: checks.find((c) => c.id === 'red-green')?.ok ?? true, count: colors.length, even: palette.curves?.set.value.law === 'even' && palette.curves.set.value.amt === 1 }) : null}
           onNext={(to) => (to === 'make' ? openMake() : setView(to))}
           offers={offers} showVariations={!inside} quietVariations={quietVariations} checks={checks} calmChecks={calmChecks} whisper={card === null ? whisper?.text ?? null : null}
           chips={inside ? [] : [...chips.map((id) => ({ id, name: VAR[id].name })), ...(count ? [{ id: 'count', name: `${count} colours`, tip: 'Turn this off: the next scene or rule chooses its own number of colours' }] : [])]}

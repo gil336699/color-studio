@@ -129,6 +129,8 @@
    experiments sit under the first row of controls, and everything centred is centred in the free part (--free). */
 .mode-room .room.sideways { --free: calc(100cqw - var(--side)); }
 .mode-room .room.sideways .room-doors { right: calc(var(--side) + 8px); }
+/* A dock that reaches up to the first row: the experiments go under it, left of the dock. */
+.mode-room .room.sideways.tall-dock .room-hud { right: calc(var(--side) + 2px); }
 /* The name and the buttons beside it keep clear of the dock, which reaches higher with the path's button. */
 .mode-room .room.sideways .room-here { min-width: 0; }
 .mode-room .room.sideways .room-here span { display: none; }
