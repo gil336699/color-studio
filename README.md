@@ -210,7 +210,7 @@ A locked colour leads: the wheel ideas and Harmony are built on its hue, and it 
 | / | Type a word, a job, a colour idea, “6 colours”, a rule or a hex code; in Look inside it goes back to the scene first |
 | F, ⇧F | Keep the palette on the shelf (again takes it off); open the shelf |
 | L | Lock or unlock the open colour |
-| A to K (Hum a palette) | The notes of a scale, held as long as the key is |
+| A to K (Hum a palette) | The notes of a scale; a longer press is a wider colour |
 | Delete | Remove the open colour |
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘O, ⌘S, ⌘E | Open, save the palette file, Make |

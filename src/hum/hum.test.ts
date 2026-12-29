@@ -71,10 +71,22 @@ describe('taking notes', () => {
     expect(t.notes(8000).length).toBe(0)
   })
   it('nor when the microphone wakes with a moment of nothing', () => {
-    for (const loud of [0.006, 0.015]) {
+    for (const loud of [0.006, 0.011]) {
       const t = new NoteTaker()
       for (let at = 0; at < 8000; at += 35) t.push(at, at < 120 ? { st: null, loud: 0 } : { st: stOf(120), loud })
       expect(t.notes(8000).length, String(loud)).toBe(0)
+    }
+  })
+  it('hears a quiet hum that starts at once', () => {
+    const t = new NoteTaker()
+    for (let at = 0; at < 2500; at += 35) t.push(at, { st: 20 + 3 * Math.floor(at / 500), loud: 0.015 })
+    expect(t.notes(2500).length).toBe(5)
+  })
+  it('takes no wobble for a new note, slow or fast, up to a semitone each way', () => {
+    for (const hz of [4, 5, 6, 7]) for (const wide of [0.5, 1]) for (const start of [0, 1.6, 3.1]) {
+      const t = new NoteTaker()
+      for (let at = 0; at < 4000; at += 35) t.push(at, { st: 24 + wide * Math.sin((2 * Math.PI * hz * at) / 1000 + start), loud: 0.08 })
+      expect(t.notes(4000).length, `${hz} Hz, ${wide}`).toBe(1)
     }
   })
   it('hears a step of one semitone', () => {

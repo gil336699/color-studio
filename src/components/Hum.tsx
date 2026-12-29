@@ -28,6 +28,8 @@ type Phase = 'ready' | 'asking' | 'listening' | 'back' | 'done'
 const OVER_MS = 2000, OVER_HAND_MS = 2600
 /** Nothing heard for this long: it says so; and for this long: it lets the microphone go. */
 const NOTHING_MS = 7000, GIVE_UP_MS = 25_000
+/** No breath is this long: a sound that goes on for this long is a machine in the room, and the tune is over. */
+const BREATH_MS = 15_000
 /** The picture as an instrument: two octaves from A2 at the bottom to A4 at the top, in whole tones. */
 const LOW_ST = stOf(110), STEPS = 12
 /** A to K on a keyboard are the notes of a major scale from A3: by their places, whatever alphabet is set. */
@@ -111,7 +113,7 @@ export function Hum(props: Props) {
       if (last === null) {
         if (at - began.current.at > NOTHING_MS) setNothing(true)
         if (at - began.current.at > GIVE_UP_MS) { finish(); setTrouble('Nothing was heard, so the microphone is off again.') }
-      } else if (at - last > (began.current.byHand ? OVER_HAND_MS : OVER_MS) || t.done.length >= MAX_NOTES) finish()
+      } else if (at - last > (began.current.byHand ? OVER_HAND_MS : OVER_MS) || t.done.length >= MAX_NOTES || t.held(at) > BREATH_MS) finish()
     }, 35)
   }, [finish])
   const start = useCallback(async () => {

@@ -45,17 +45,20 @@ export function hear(buf: Float32Array, rate: number): Heard {
 }
 
 /**
- * When a held sound has become the next note, in pieces of 35 ms: its last three are all more than a semitone and a bit away
- * (a leap), or its last five lie 0.7 of a semitone away on the whole (a small step). A wobble in the voice is neither: five
- * pieces are about one wobble, and its ups and downs cancel out.
+ * When a held sound has become the next note, in pieces of 35 ms: its last four agree with each other and are more than a
+ * semitone and a bit away (a leap), or its last eight lie 0.7 of a semitone away on the whole (a small step, judged against at least seven before). A wobble in the
+ * voice is neither: it never rests that long at one end, and over eight pieces its ups and downs cancel out.
  */
-const LEAP = { pieces: 3, away: 1.2 }, STEP = { pieces: 5, away: 0.7 }
+const LEAP = { pieces: 4, away: 1.2, agree: 0.6, before: 3 }, STEP = { pieces: 8, away: 0.7, agree: Infinity, before: 7 }
 /** Looking back this far: a long note may slowly drift. */
 const BACK = 20
 /** A gap this long ends a note; anything shorter than SHORT_MS is a click or a slip, not a note. */
 const GAP_MS = 140, SHORT_MS = 120, WAKE_MS = 200
 /** The most notes it takes: the most colours a palette holds. */
 export const MAX_NOTES = 12
+
+/** However loud the room, a sound this loud is taken for the person: a quiet hum may be the first thing heard. */
+const MOST = 0.012
 
 interface Frame { readonly at: number; readonly st: number; readonly loud: number }
 const median = (v: readonly number[]) => { const s = [...v].sort((a, b) => a - b); return s[s.length >> 1] ?? 0 }
@@ -75,7 +78,7 @@ export class NoteTaker {
   push(at: number, h: Heard, sure = false) {
     this.first ??= at
     if (at - this.first > WAKE_MS && h.loud > 1e-5) this.floor = Math.min(this.floor, h.loud)
-    const on = h.st !== null && (sure || h.loud > Math.max(0.004, Math.min(0.025, this.floor * 2.5)))
+    const on = h.st !== null && (sure || h.loud > Math.max(0.004, Math.min(MOST, this.floor * 2.5)))
     if (!on || h.st === null) {
       if (this.run.length && at - (this.lastSound ?? at) > GAP_MS) this.end(this.lastSound ?? at)
       return
@@ -83,11 +86,14 @@ export class NoteTaker {
     const f: Frame = { at, st: h.st, loud: h.loud }
     this.lastSound = at
     this.run.push(f)
-    for (const { pieces, away } of [LEAP, STEP]) {
+    for (const { pieces, away, agree, before } of [LEAP, STEP]) {
       const cut = this.run.length - pieces
-      if (cut < 3) continue
+      if (cut < before) continue
       const was = median(this.run.slice(Math.max(0, cut - BACK), cut).map((x) => x.st)), last = this.run.slice(cut), is = median(last.map((x) => x.st))
-      if (Math.abs(is - was) <= away || (pieces === LEAP.pieces && last.some((x) => Math.abs(x.st - was) <= away))) continue
+      const all = last.map((x) => x.st)
+      if (Math.abs(is - was) <= away || Math.max(...all) - Math.min(...all) > agree) continue
+      // Nearly all of them on the same side: a wobble spends half its time on the other.
+      if (all.filter((x) => (x - was) * (is - was) > 0).length < pieces - 1) continue
       // The next note begins with the first piece that is nearer to it than to the note before.
       const from = cut + Math.max(0, last.findIndex((x) => Math.abs(x.st - is) < Math.abs(x.st - was))), next = this.run.slice(from)
       this.run = this.run.slice(0, from)
@@ -101,6 +107,8 @@ export class NoteTaker {
     if (this.run.length && this.done.length < MAX_NOTES) { const n = noteOf(this.run, at); if (n.ms >= SHORT_MS) this.done.push(n) }
     this.run = []
   }
+  /** How long the note now held has sounded, in ms. */
+  held(at: number): number { return this.run.length ? at - (this.run[0]?.at ?? at) : 0 }
   /** Every note so far, with the one being held. */
   notes(at: number): Note[] {
     const n = this.run.length && this.done.length < MAX_NOTES ? noteOf(this.run, Math.max(at, this.run[0]?.at ?? at)) : null

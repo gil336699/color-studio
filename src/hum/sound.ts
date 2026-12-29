@@ -8,7 +8,9 @@ export class Sound {
   private ctx: AudioContext | null = null
   private osc: OscillatorNode | null = null
   private gain: GainNode | null = null
-  private mic: { stream: MediaStream; node: MediaStreamAudioSourceNode; ear: AnalyserNode; buf: Float32Array<ArrayBuffer> } | null = null
+  private mic: { node: MediaStreamAudioSourceNode; ear: AnalyserNode; buf: Float32Array<ArrayBuffer> } | null = null
+  /** The microphone as the browser gave it, held here from the first moment, so it can always be let go. */
+  private stream: MediaStream | null = null
   private ended = false
 
   /** Called from a press: browsers start sound only then. */
@@ -27,18 +29,18 @@ export class Sound {
       // The loudness is part of the tune, so nothing may even it out; a hum is what noise filters take away.
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
     } catch (e) { return (e as Error).name === 'NotFoundError' ? 'No microphone was found.' : 'The microphone was not allowed.' }
-    const stop = () => stream.getTracks().forEach((t) => t.stop())
-    if (this.ended) { stop(); return '' }
+    this.stream = stream
+    if (this.ended) { this.letGo(); return '' }
     try {
       // Asking can take a while, and a browser may have put the sound to sleep meanwhile.
-      if (ctx.state !== 'running') await ctx.resume()
-      if (this.ended) { stop(); return '' }
+      if (ctx.state !== 'running') await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 1500))])
+      if (this.ended) { this.letGo(); return '' }
       const node = ctx.createMediaStreamSource(stream), ear = ctx.createAnalyser()
       ear.fftSize = 4096
       node.connect(ear)
-      this.mic = { stream, node, ear, buf: new Float32Array(ear.fftSize) }
+      this.mic = { node, ear, buf: new Float32Array(ear.fftSize) }
       return ''
-    } catch { stop(); return 'The microphone could not be read in this browser.' }
+    } catch { this.letGo(); return 'The microphone could not be read in this browser.' }
   }
   get listening() { return !!this.mic }
   /** What is sounding now, by the microphone. */
@@ -49,9 +51,10 @@ export class Sound {
     return hear(m.buf, this.ctx.sampleRate)
   }
   letGo() {
-    const m = this.mic
+    this.mic?.node.disconnect()
     this.mic = null
-    if (m) { m.node.disconnect(); m.stream.getTracks().forEach((t) => t.stop()) }
+    this.stream?.getTracks().forEach((t) => t.stop())
+    this.stream = null
   }
 
   /** A soft tone that goes on until it changes or is quiet. `loud` as a hum has it: about 0.05 to 0.15. */
