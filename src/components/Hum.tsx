@@ -30,9 +30,11 @@ const OVER_MS = 2000, OVER_HAND_MS = 2600
 const NOTHING_MS = 7000, GIVE_UP_MS = 25_000
 /** The picture as an instrument: two octaves from A2 at the bottom to A4 at the top, in whole tones. */
 const LOW_ST = stOf(110), STEPS = 12
-/** A to K on a keyboard are the notes of a major scale from A3. */
-const KEYS: Readonly<Record<string, number>> = { a: 0, s: 2, d: 4, f: 5, g: 7, h: 9, j: 11, k: 12 }
+/** A to K on a keyboard are the notes of a major scale from A3: by their places, whatever alphabet is set. */
+const KEYS: Readonly<Record<string, number>> = { KeyA: 0, KeyS: 2, KeyD: 4, KeyF: 5, KeyG: 7, KeyH: 9, KeyJ: 11, KeyK: 12 }
 const HAND_LOUD = 0.08
+/** A tap is a note too, however quick: it counts as this long. */
+const TAP_MS = 200
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
 
 export function Hum(props: Props) {
@@ -40,12 +42,14 @@ export function Hum(props: Props) {
   const root = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null)
   const sound = useRef<Sound | null>(null), taker = useRef(new NoteTaker()), timer = useRef<number | undefined>(undefined), echo = useRef<number | undefined>(undefined)
   /** What the hand is playing now, and when the tune began. */
-  const hand = useRef<{ st: number; loud: number; key?: string } | null>(null), began = useRef({ at: 0, byHand: false })
+  const hand = useRef<{ st: number; loud: number; from: number; key?: string } | null>(null), began = useRef({ at: 0, byHand: false })
   const [phase, setPhase] = useState<Phase>('ready')
   const [notes, setNotes] = useState<readonly Note[]>([])
   const [lit, setLit] = useState(-1)
   const [trouble, setTrouble] = useState('')
   const [nothing, setNothing] = useState(false)
+  /** This tune is played by hand: no microphone is on. */
+  const [handed, setHanded] = useState(false)
   const onClose = useModal(root, props.onClose, '.hum-go')
 
   useEffect(() => {
@@ -73,7 +77,8 @@ export function Hum(props: Props) {
     }
     step(0)
   }, [])
-  const finish = useCallback(() => {
+  /** The tune is over. `mute`: nobody is there to hear it back. */
+  const finish = useCallback((mute = false) => {
     clearInterval(timer.current); timer.current = undefined
     sound.current?.letGo()
     sound.current?.quiet()
@@ -86,7 +91,7 @@ export function Hum(props: Props) {
     if (!all.length) { setPhase('ready'); return }
     const made = tuneOf(all, from, wall)
     // By hand every note was heard as it was played; a hum is answered.
-    if (began.current.byHand || made.notes.length < 2) { setPhase('done'); return }
+    if (mute || began.current.byHand || made.notes.length < 2) { setPhase('done'); return }
     setPhase('back')
     echo.current = window.setTimeout(() => playBack(made.notes, () => setPhase('done')), 250)
   }, [from, wall, playBack])
@@ -95,7 +100,7 @@ export function Hum(props: Props) {
     clearTimeout(echo.current); clearInterval(timer.current)
     taker.current = new NoteTaker()
     began.current = { at: performance.now(), byHand }
-    setNotes([]); setLit(-1); setTrouble(''); setNothing(false); setPhase('listening')
+    setNotes([]); setLit(-1); setTrouble(''); setNothing(false); setHanded(byHand); setPhase('listening')
     let seen = 0
     timer.current = window.setInterval(() => {
       const t = taker.current, at = performance.now(), h = hand.current
@@ -117,37 +122,60 @@ export function Hum(props: Props) {
     if (wrong) { setNotes([]); setPhase('ready'); setTrouble(`${wrong} You can still play a tune here with ${touch ? 'your finger' : 'the mouse or the keys A to K'}.`); return }
     begin(false)
   }, [begin, touch])
-  // Out of sight, it does not go on listening.
+  // Out of sight, it does not go on listening or playing.
   useEffect(() => {
-    const f = () => { if (document.hidden && timer.current !== undefined) finish() }
+    const f = () => {
+      if (!document.hidden) return
+      if (timer.current !== undefined) { finish(true); return }
+      clearTimeout(echo.current); sound.current?.quiet(); setLit(-1); setPhase((p) => (p === 'back' ? 'done' : p))
+    }
     document.addEventListener('visibilitychange', f)
     return () => document.removeEventListener('visibilitychange', f)
   }, [finish])
 
-  // ---- The picture is an instrument: higher is higher, and to the right is louder.
-  const press = useCallback((st: number, loud: number, key?: string) => {
-    if (phase === 'asking') return
+  // ---- The picture is an instrument: higher is higher. A finished tune is not played over: there, a tap lets a colour be heard.
+  const finished = notes.length > 0 && tune.colors.length > 1 && (phase === 'done' || phase === 'back')
+  const press = useCallback((st: number, key?: string) => {
+    if (phase === 'asking' || finished) return
     if (timer.current === undefined) begin(true)
-    if (!hand.current || hand.current.key !== key) taker.current.end(performance.now())
-    hand.current = { st, loud, ...(key ? { key } : {}) }
-    sound.current?.tone(st, loud)
-  }, [phase, begin])
+    const at = performance.now(), was = hand.current
+    if (was && was.key !== key) taker.current.end(Math.max(at, was.from + TAP_MS))
+    hand.current = { st, loud: HAND_LOUD, from: was && was.key === key ? was.from : at, ...(key ? { key } : {}) }
+    taker.current.push(at, hand.current, true)
+    sound.current?.tone(st, HAND_LOUD)
+  }, [phase, finished, begin])
   const release = useCallback(() => {
-    if (!hand.current) return
+    const was = hand.current
+    if (!was) return
     hand.current = null
-    taker.current.end(performance.now())
+    taker.current.end(Math.max(performance.now(), was.from + TAP_MS))
     sound.current?.quiet()
   }, [])
   const under = (e: React.PointerEvent) => {
     const r = stage.current?.getBoundingClientRect()
-    if (!r) return
-    const up = Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height)), right = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
-    press(LOW_ST + Math.round(up * STEPS) * 2, 0.03 + right * 0.1)
+    if (r) press(LOW_ST + Math.round(Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height)) * STEPS) * 2)
+  }
+  /** One colour of the finished tune, heard again. */
+  const hearOne = (e: React.PointerEvent) => {
+    const i = [...(stage.current?.children ?? [])].indexOf(e.target as Element), n = tune.notes[i]
+    if (phase !== 'done' || !n) return
+    clearTimeout(echo.current)
+    setLit(i); sound.current?.tone(n.st, n.loud)
+    echo.current = window.setTimeout(() => { sound.current?.quiet(); setLit(-1) }, 450)
+  }
+  // Not `disabled`: that would drop the keyboard's focus, and someone with closed eyes could no longer press Stop.
+  const busy = phase === 'asking' || phase === 'back'
+  const again = () => {
+    if (busy) return
+    if (phase === 'listening') { finish(); return }
+    // A tune played by hand starts over by hand; the microphone is asked for only by Start humming and Hum again.
+    if (finished && began.current.byHand) { clearTimeout(echo.current); sound.current?.quiet(); setLit(-1); setNotes([]); setPhase('ready'); return }
+    void start()
   }
   useEffect(() => {
-    const at = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey || e.altKey ? undefined : KEYS[e.key.toLowerCase()])
-    const down = (e: KeyboardEvent) => { const k = at(e); if (k === undefined) return; e.preventDefault(); if (!e.repeat) press(stOf(220) + k, HAND_LOUD, e.key.toLowerCase()) }
-    const up = (e: KeyboardEvent) => { if (hand.current?.key === e.key.toLowerCase()) release() }
+    const at = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey || e.altKey ? undefined : KEYS[e.code])
+    const down = (e: KeyboardEvent) => { const k = at(e); if (k === undefined) return; e.preventDefault(); if (!e.repeat) press(stOf(220) + k, e.code) }
+    const up = (e: KeyboardEvent) => { if (hand.current?.key === e.code) release() }
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', release)
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', release) }
   }, [press, release])
@@ -170,38 +198,37 @@ export function Hum(props: Props) {
     return () => { cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('resize', measure) }
   }, [])
 
-  const n = tune.colors.length, heard = notes.length, ready = n > 1 && (phase === 'done' || phase === 'back')
-  const byHand = touch ? 'press and slide on the picture' : 'press and slide on the picture, or hold the keys A to K'
+  const n = tune.colors.length, ready = finished
   const line = trouble || (phase === 'asking' ? 'Your browser asks for the microphone. The sound stays on this device and is not kept.'
-    : phase === 'listening' ? (nothing ? 'Nothing heard yet. Hum a little closer.' : 'Listening. When you stop, it hums your palette back: then look.')
+    : phase === 'listening' ? (handed ? 'Playing. Stop when your tune is finished.' : nothing ? 'Nothing heard yet. Hum a little closer.' : 'Listening. When you stop, you will hear your palette: then open your eyes.')
       : phase === 'back' ? 'Here it is.'
-        : phase === 'done' ? (n < 2 ? 'One note is one colour, and a palette needs two. Hum again, and go higher or lower.'
-          : `${NUMBERS[n]} colours, in the order they came. ${heard > n ? 'A note that came back gave its colour more room.' : 'The hues are the ones you had.'}`)
-          : 'Close your eyes and hum. High notes are light, long notes take more room, loud notes are more colourful.')
-  const note = phase === 'ready' ? `No microphone? ${byHand.charAt(0).toUpperCase()}${byHand.slice(1)}.` : ''
+        : phase === 'done' ? (n < 2 ? 'One note is one colour, and a palette needs two. Try again, and go higher or lower.'
+          : notes.length > n ? `${NUMBERS[n]} colours, in the order they came. A note that came back made its colour wider.` : `${NUMBERS[n]} colours, in the order they came. The hues come from the palette you had.`)
+          : 'Close your eyes and hum. High notes make light colours, long notes make wide ones.')
+  const note = phase === 'ready' && !trouble ? `The sound stays on this device and is not kept. No microphone? ${touch ? 'Tap or slide on the picture.' : 'Click or slide on the picture, or play the keys A to K.'}` : ''
 
   return (
     <div ref={root} className="apart hum" role="dialog" aria-modal="true" aria-label="Hum a palette" tabIndex={-1}>
       <div ref={bar} className="apart-bar">
         <div className="glass pill apart-name hum-name"><span>{own ? 'Your palette, as a tune' : 'Your tune, as a palette'}</span></div>
-        <button type="button" className="glass pill apart-done" onClick={onClose} data-tip="Back to the scene" data-key={touch ? undefined : 'Esc'}>Done</button>
+        <button type="button" className="glass pill apart-done" onClick={onClose} data-tip="Back to the scene, with the palette you had" data-key={touch ? undefined : 'Esc'}>{ready ? 'Cancel' : 'Done'}</button>
       </div>
-      <div ref={stage} className={`hum-stage${own ? ' own' : ''}`} aria-hidden="true"
-        onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); under(e) }} onPointerMove={(e) => { if (hand.current && !hand.current.key) under(e) }} onPointerUp={release} onPointerCancel={release}>
+      <div ref={stage} className={`hum-stage${lit >= 0 ? ' heard' : ''}${finished ? ' still' : ''}`} aria-hidden="true"
+        onPointerDown={(e) => { if (e.button) return; if (finished) { hearOne(e); return } e.currentTarget.setPointerCapture(e.pointerId); under(e) }} onPointerMove={(e) => { if (hand.current && !hand.current.key) under(e) }} onPointerUp={release} onPointerCancel={release}>
         {bands.colors.map((c, i) => (
           <i key={i} className={lit === i ? 'lit' : ''} style={{ flexGrow: bands.shares[i] ?? 0, height: `${10 + valueOf(c) * 0.88}%`, background: cssOf(makeSwatch(c, gamut), look, gamut) }} />
         ))}
         <span className="hum-axis top">high, light</span><span className="hum-axis low">low, dark</span>
       </div>
       <div ref={panel} className="apart-panel glass hum-panel">
-        <p className="apart-say" aria-live="polite"><span>{phase === 'listening' ? <em className="hum-dot" aria-hidden="true" /> : null}{line}</span></p>
+        <p className="apart-say" aria-live="polite"><span>{phase === 'listening' && !handed ? <em className="hum-dot" aria-hidden="true" /> : null}{line}</span></p>
         {note ? <p className="hum-note">{note}</p> : null}
         <div className="hum-row">
-          <button type="button" className="apart-play" disabled={phase === 'listening' || phase === 'asking' || phase === 'back'} aria-label={own ? 'Hear the palette you have' : 'Hear it again'} data-tip={own ? 'Hear the palette you have: light is high, wide is long' : 'Hear it again'} onClick={() => playBack(bands.notes, () => { /* it rests */ })}>
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M6.5 4.2v11.6L16 10z" fill="currentColor" /></svg>
+          <button type="button" className="hum-hear" aria-disabled={busy || phase === 'listening'} data-tip={own ? 'Hear the palette you have: light is high, wide is long' : undefined} onClick={() => { if (!busy && phase !== 'listening') playBack(bands.notes, () => { /* it rests */ }) }}>
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M6.5 4.2v11.6L16 10z" fill="currentColor" /></svg>Hear it
           </button>
-          <button type="button" className={ready ? 'hum-go again' : 'hum-go'} disabled={phase === 'asking' || phase === 'back'} onClick={() => (phase === 'listening' ? finish() : void start())}>{phase === 'listening' ? 'Stop' : phase === 'done' ? 'Hum again' : 'Start humming'}</button>
-          {ready ? <button type="button" className="apart-take" onClick={() => props.onTake(tune.colors, tune.shares)} data-tip="Make them your palette, each with the room its note took">{`Take these ${n} colours`}</button> : null}
+          <button type="button" className={ready ? 'hum-go again' : 'hum-go'} aria-disabled={busy} onClick={again}>{phase === 'listening' ? 'Stop' : ready ? (handed ? 'Start again' : 'Hum again') : 'Start humming'}</button>
+          {ready ? <button type="button" className="apart-take" onClick={() => props.onTake(tune.colors, tune.shares)}>{`Take these ${n} colours`}</button> : null}
         </div>
       </div>
     </div>

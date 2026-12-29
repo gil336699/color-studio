@@ -35,6 +35,12 @@ describe('hearing a note', () => {
       expect(Math.abs(h.st! - stOf(hz)), `${hz} Hz`).toBeLessThan(0.5)
     }
   })
+  it('hears a whistle', () => {
+    for (const hz of [1200, 1700, 2300]) { const x = Float32Array.from({ length: 4096 }, (_, i) => 0.05 * Math.sin((2 * Math.PI * hz * i) / RATE)); expect(Math.abs((hear(x, RATE).st ?? 0) - stOf(hz)), `${hz} Hz`).toBeLessThan(0.5) }
+  })
+  it('does not fall an octave on a high note with strong overtones', () => {
+    for (const rate of [44_100, 48_000]) for (const hz of [880, 1050]) { const w = (2 * Math.PI * hz) / rate, x = Float32Array.from({ length: 4096 }, (_, i) => 0.05 * (0.35 * Math.sin(w * i) + 0.8 * Math.sin(2 * w * i) + 0.45 * Math.sin(3 * w * i))); expect(Math.abs((hear(x, rate).st ?? 0) - stOf(hz)), `${hz} at ${rate}`).toBeLessThan(0.5) }
+  })
   it('hears no note in silence, breath or rustle', () => {
     expect(hear(new Float32Array(4096), RATE).st).toBeNull()
     for (let i = 0; i < 20; i++) expect(hear(Float32Array.from({ length: 4096 }, () => noise() * 0.1), RATE).st).toBeNull()
@@ -63,6 +69,16 @@ describe('taking notes', () => {
     const t = new NoteTaker()
     for (let at = 0; at < 8000; at += 35) t.push(at, { st: stOf(120), loud: 0.006 })
     expect(t.notes(8000).length).toBe(0)
+  })
+  it('nor when the microphone wakes with a moment of nothing', () => {
+    for (const loud of [0.006, 0.015]) {
+      const t = new NoteTaker()
+      for (let at = 0; at < 8000; at += 35) t.push(at, at < 120 ? { st: null, loud: 0 } : { st: stOf(120), loud })
+      expect(t.notes(8000).length, String(loud)).toBe(0)
+    }
+  })
+  it('hears a step of one semitone', () => {
+    expect(listen(voice([rest, { hz: 220, ms: 500 }, { hz: 233.1, ms: 500 }, rest])).length).toBe(2)
   })
   it('stops at as many notes as a palette holds colours', () => {
     const t = new NoteTaker()

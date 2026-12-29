@@ -6,8 +6,8 @@ export interface Heard { readonly st: number | null; readonly loud: number }
 /** One hummed note: its height in semitones, how long it was held, how loud it was. */
 export interface Note { readonly st: number; readonly ms: number; readonly loud: number }
 
-/** The voices it listens for: from a deep hum to a high whistle-like one. */
-const LOW_HZ = 65, HIGH_HZ = 1100
+/** What it listens for: from a deep hum to a whistle. */
+const LOW_HZ = 65, HIGH_HZ = 2600
 /** How alike a sound must be to itself one wave later to count as a note (1 is a pure tone; speech hiss and rustle are far below). */
 const CLEAR = 0.82
 export const stOf = (hz: number) => 12 * Math.log2(hz / 55)
@@ -15,10 +15,10 @@ export const hzOf = (st: number) => 55 * 2 ** (st / 12)
 
 /**
  * The note in a piece of sound, by the McLeod pitch method (McLeod & Wyvill 2005): slide the wave along itself and find the
- * first shift where it fits again. A quarter of the sample rate is plenty for a hum, and sixteen times less work.
+ * first shift where it fits again. About 24,000 samples a second are plenty, at a quarter of the work.
  */
 export function hear(buf: Float32Array, rate: number): Heard {
-  const D = 4, n = Math.floor(buf.length / D), r = rate / D, x = new Float32Array(n)
+  const D = Math.max(1, Math.round(rate / 24_000)), n = Math.floor(buf.length / D), r = rate / D, x = new Float32Array(n)
   let mean = 0
   for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < D; k++) s += buf[i * D + k] ?? 0; x[i] = s / D; mean += s / D }
   mean /= Math.max(1, n)
@@ -44,10 +44,16 @@ export function hear(buf: Float32Array, rate: number): Heard {
   return hz < LOW_HZ || hz > HIGH_HZ ? { st: null, loud } : { st: stOf(hz), loud }
 }
 
-/** Further than this from the note so far, for this long, is the next note; a wobble in the voice is neither. */
-const AWAY = 1.2, AWAY_MS = 90
+/**
+ * When a held sound has become the next note, in pieces of 35 ms: its last three are all more than a semitone and a bit away
+ * (a leap), or its last five lie 0.7 of a semitone away on the whole (a small step). A wobble in the voice is neither: five
+ * pieces are about one wobble, and its ups and downs cancel out.
+ */
+const LEAP = { pieces: 3, away: 1.2 }, STEP = { pieces: 5, away: 0.7 }
+/** Looking back this far: a long note may slowly drift. */
+const BACK = 20
 /** A gap this long ends a note; anything shorter than SHORT_MS is a click or a slip, not a note. */
-const GAP_MS = 140, SHORT_MS = 120
+const GAP_MS = 140, SHORT_MS = 120, WAKE_MS = 200
 /** The most notes it takes: the most colours a palette holds. */
 export const MAX_NOTES = 12
 
@@ -59,16 +65,16 @@ const noteOf = (f: readonly Frame[], end: number): Note => ({ st: median(f.map((
 export class NoteTaker {
   readonly done: Note[] = []
   private run: Frame[] = []
-  private away: Frame[] = []
-  private centre = 0
   /** When the last note sounded, or null before the first. */
   lastSound: number | null = null
-  /** The quietest it has been: the room's own noise. */
+  /** The quietest it has been: the room's own noise. The first moment does not count: the microphone may still be waking. */
   private floor = Infinity
+  private first: number | null = null
 
   /** One piece of sound, heard at `at` (ms). `sure` is a sound the person plays, not one that is listened for. */
   push(at: number, h: Heard, sure = false) {
-    this.floor = Math.min(this.floor, h.loud)
+    this.first ??= at
+    if (at - this.first > WAKE_MS && h.loud > 1e-5) this.floor = Math.min(this.floor, h.loud)
     const on = h.st !== null && (sure || h.loud > Math.max(0.004, Math.min(0.025, this.floor * 2.5)))
     if (!on || h.st === null) {
       if (this.run.length && at - (this.lastSound ?? at) > GAP_MS) this.end(this.lastSound ?? at)
@@ -76,18 +82,24 @@ export class NoteTaker {
     }
     const f: Frame = { at, st: h.st, loud: h.loud }
     this.lastSound = at
-    if (!this.run.length) { this.run = [f]; this.away = []; this.centre = f.st; return }
-    if (Math.abs(f.st - this.centre) <= AWAY) { this.run.push(f); this.away = []; this.centre += (f.st - this.centre) * 0.2; return }
-    this.away.push(f)
-    if (at - (this.away[0]?.at ?? at) < AWAY_MS) return
-    const next = this.away
-    this.end(next[0]?.at ?? at)
-    this.run = next; this.centre = f.st
+    this.run.push(f)
+    for (const { pieces, away } of [LEAP, STEP]) {
+      const cut = this.run.length - pieces
+      if (cut < 3) continue
+      const was = median(this.run.slice(Math.max(0, cut - BACK), cut).map((x) => x.st)), last = this.run.slice(cut), is = median(last.map((x) => x.st))
+      if (Math.abs(is - was) <= away || (pieces === LEAP.pieces && last.some((x) => Math.abs(x.st - was) <= away))) continue
+      // The next note begins with the first piece that is nearer to it than to the note before.
+      const from = cut + Math.max(0, last.findIndex((x) => Math.abs(x.st - is) < Math.abs(x.st - was))), next = this.run.slice(from)
+      this.run = this.run.slice(0, from)
+      this.end(next[0]?.at ?? at)
+      this.run = next
+      return
+    }
   }
   /** The note being held ends here. */
   end(at: number) {
     if (this.run.length && this.done.length < MAX_NOTES) { const n = noteOf(this.run, at); if (n.ms >= SHORT_MS) this.done.push(n) }
-    this.run = []; this.away = []
+    this.run = []
   }
   /** Every note so far, with the one being held. */
   notes(at: number): Note[] {

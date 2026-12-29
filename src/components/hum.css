@@ -2,9 +2,9 @@
    tall as its colour is light and as wide as the note was long. */
 .hum-stage { position: absolute; display: flex; align-items: flex-end; gap: 4px; touch-action: none; cursor: ns-resize; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; border-radius: 22px; }
 .hum-stage i { flex: 1 1 0; min-width: 10px; border-radius: 14px 14px 8px 8px; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .14); transition: height .22s cubic-bezier(.2, .8, .2, 1), flex-grow .22s, background-color .22s, opacity .3s, transform .18s; transform-origin: bottom; }
-/* The palette you have stands back a little: it is there to show the rule and to be heard. */
-.hum-stage.own i { opacity: .55; }
-.hum-stage.own i.lit { opacity: 1; }
+/* While a tune sounds, the other colours stand back. */
+.hum-stage.heard i:not(.lit) { opacity: .4; }
+.hum-stage.still { cursor: pointer; }
 .hum-stage i.lit { transform: scaleY(1.03); }
 .hum-axis { position: absolute; left: 0; padding: 3px 9px; border-radius: 999px; background: var(--glass-dense); color: var(--label-2); font: 500 12px var(--font); pointer-events: none; }
 .hum-axis.top { top: 0; }
@@ -15,10 +15,13 @@
 .hum-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; }
 .hum-go { min-height: max(var(--target), 42px); padding: 0 20px; border-radius: 999px; font-weight: 600; background: var(--tint-fill); color: var(--on-tint); }
 .hum-go:hover:not(:disabled) { background: var(--tint-fill-hover); }
+/* Hear it, and Hum again: the quiet ones beside Take. */
+.hum-hear { display: inline-flex; align-items: center; gap: 6px; min-height: max(var(--target), 42px); padding: 0 16px 0 12px; border-radius: 999px; font-weight: 600; background: var(--well); color: var(--label); }
+.hum-hear:hover:not(:disabled) { background: var(--well-strong); }
 .hum-go.again { background: var(--well); color: var(--label); }
 .hum-go.again:hover:not(:disabled) { background: var(--well-strong); }
 .hum-row .apart-take { border-radius: 999px; padding: 0 20px; }
-.hum-row button:disabled { opacity: .45; }
+.hum-row button[aria-disabled="true"] { opacity: .45; cursor: default; }
 .hum-dot { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #d70015; }
 @media (max-width: 640px) { .hum .hum-panel { width: calc(100vw - 16px); } }
 @media (max-height: 500px) { .hum .hum-panel { width: min(330px, 46vw); } }

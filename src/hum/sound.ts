@@ -27,12 +27,18 @@ export class Sound {
       // The loudness is part of the tune, so nothing may even it out; a hum is what noise filters take away.
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
     } catch (e) { return (e as Error).name === 'NotFoundError' ? 'No microphone was found.' : 'The microphone was not allowed.' }
-    if (this.ended) { stream.getTracks().forEach((t) => t.stop()); return '' }
-    const node = ctx.createMediaStreamSource(stream), ear = ctx.createAnalyser()
-    ear.fftSize = 4096
-    node.connect(ear)
-    this.mic = { stream, node, ear, buf: new Float32Array(ear.fftSize) }
-    return ''
+    const stop = () => stream.getTracks().forEach((t) => t.stop())
+    if (this.ended) { stop(); return '' }
+    try {
+      // Asking can take a while, and a browser may have put the sound to sleep meanwhile.
+      if (ctx.state !== 'running') await ctx.resume()
+      if (this.ended) { stop(); return '' }
+      const node = ctx.createMediaStreamSource(stream), ear = ctx.createAnalyser()
+      ear.fftSize = 4096
+      node.connect(ear)
+      this.mic = { stream, node, ear, buf: new Float32Array(ear.fftSize) }
+      return ''
+    } catch { stop(); return 'The microphone could not be read in this browser.' }
   }
   get listening() { return !!this.mic }
   /** What is sounding now, by the microphone. */
