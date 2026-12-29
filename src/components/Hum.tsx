@@ -35,6 +35,7 @@ const LOW_ST = stOf(110), STEPS = 12
 /** A to K on a keyboard are the notes of a major scale from A3: by their places, whatever alphabet is set. */
 const KEYS: Readonly<Record<string, number>> = { KeyA: 0, KeyS: 2, KeyD: 4, KeyF: 5, KeyG: 7, KeyH: 9, KeyJ: 11, KeyK: 12 }
 const HAND_LOUD = 0.08
+const OPENING_MS = 350
 /** A tap is a note too, however quick: it counts as this long. */
 const TAP_MS = 200
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
@@ -54,9 +55,12 @@ export function Hum(props: Props) {
   const [handed, setHanded] = useState(false)
   const onClose = useModal(root, props.onClose, '.hum-go')
 
+  /** When it opened. The Enter that opened it (typed after “hum”) may still arrive at Start, which has the focus by then: that is no yes to the microphone. */
+  const opened = useRef(Infinity)
   useEffect(() => {
     const s = new Sound()
     sound.current = s
+    opened.current = performance.now()
     return () => { clearInterval(timer.current); clearTimeout(echo.current); s.end(); sound.current = null }
   }, [])
 
@@ -168,7 +172,7 @@ export function Hum(props: Props) {
   // Not `disabled`: that would drop the keyboard's focus, and someone with closed eyes could no longer press Stop.
   const busy = phase === 'asking' || phase === 'back'
   const again = () => {
-    if (busy) return
+    if (busy || performance.now() - opened.current < OPENING_MS) return
     if (phase === 'listening') { finish(); return }
     // A tune played by hand starts over by hand; the microphone is asked for only by Start humming and Hum again.
     if (finished && began.current.byHand) { clearTimeout(echo.current); sound.current?.quiet(); setLit(-1); setNotes([]); setPhase('ready'); return }
@@ -229,7 +233,7 @@ export function Hum(props: Props) {
           <button type="button" className="hum-hear" aria-disabled={busy || phase === 'listening'} data-tip={own ? 'Hear the palette you have: light is high, wide is long' : undefined} onClick={() => { if (!busy && phase !== 'listening') playBack(bands.notes, () => { /* it rests */ }) }}>
             <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M6.5 4.2v11.6L16 10z" fill="currentColor" /></svg>Hear it
           </button>
-          <button type="button" className={ready ? 'hum-go again' : 'hum-go'} aria-disabled={busy} onClick={again}>{phase === 'listening' ? 'Stop' : ready ? (handed ? 'Start again' : 'Hum again') : 'Start humming'}</button>
+          <button type="button" className={ready ? 'hum-go again' : 'hum-go'} aria-disabled={busy} onKeyDown={(e) => { if (e.repeat) e.preventDefault() }} onClick={again}>{phase === 'listening' ? 'Stop' : ready ? (handed ? 'Start again' : 'Hum again') : 'Start humming'}</button>
           {ready ? <button type="button" className="apart-take" onClick={() => props.onTake(tune.colors, tune.shares)}>{`Take these ${n} colours`}</button> : null}
         </div>
       </div>
