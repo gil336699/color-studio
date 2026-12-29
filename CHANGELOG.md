@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.1 2026-12-28
+
+Colour names you can trust.
+
+- **A name now says the colour's own hue.** Teals were called "Storm" or "Denim", a purple "Steel", and dull browns "Taupe", because a name was chosen mostly by how dark the colour is. Hue and vividness now count double. On 66 paintings, 26 of 447 colours had a name of another hue. Now none has.
+- **Plain colours have plain names.** Pure white, mid grey, black and purple are now White, Grey, Black and Purple (mid grey was "Taupe"). 38 names are new, such as Dark teal, Mocha, Heather and Spring green.
+- **In a palette, a second green stays a green.** When Sage is taken, the next green is Jade. It was Turquoise.
+- Palettes you saved keep the names they were saved with.
+
 ## 0.11.0 2026-12-28
 
 **Take it apart**: see what your picture is made of.
