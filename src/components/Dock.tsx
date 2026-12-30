@@ -11,7 +11,9 @@ import { css } from '../modes/shared/kit'
 import type { Pal } from '../frame/types'
 import type { NextStep } from '../lib/path'
 
-export interface Offer { readonly id: string; readonly name: string; readonly lesson: string; readonly pal: Pal }
+export interface Offer { readonly id: string; readonly name: string; readonly lesson: string; readonly pal: Pal
+  /** The check it mends, when it is a Fix. */
+  readonly check?: string }
 export interface Check {
   readonly id: string
   readonly label: string

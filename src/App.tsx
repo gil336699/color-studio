@@ -202,6 +202,13 @@ const sameKnobs = (a: Readonly<Record<string, number>>, b: Readonly<Record<strin
 const toPal = (colors: readonly Swatch[], shares: readonly number[]): Pal => ({ colors: colors.map((c) => c.lch), shares })
 /** A short fingerprint of a palette (colours and shares, rounded), to tell a scene's own colours from an edited set. */
 
+/** `f`, worked out once for each key. */
+function once<K, V>(f: (k: K) => V): (k: K) => V {
+  const had = new Map<K, V>()
+  return (k) => { const v = had.get(k) ?? f(k); had.set(k, v); return v }
+}
+/** No kept variations: one list, so nothing that depends on it runs again. */
+const NO_CHIPS: readonly VarId[] = []
 /** Which variation fixes a weak check, in the order most likely to help without breaking another check. */
 const FIXES: Partial<Record<Reason['id'], readonly VarId[]>> = {
   'value-steps': ['contrast', 'fewer', 'deeper', 'lighter'],
@@ -343,7 +350,7 @@ export function App() {
   const pressedAt = useRef(0)
   const [drags, setDrags] = useState(0)
   // Kept variations stay on as chips ("Warmer ×"): the next scene palette gets them too, until they are turned off.
-  const [chips, setChips] = useState<readonly VarId[]>([])
+  const chips = palette.chips ?? NO_CHIPS
   const sawDrag = useCallback(() => { setSeen(true); if (firstDrag.current === null) firstDrag.current = now(); tipDone('drag') }, [tipDone])
   const dragged = useCallback(() => setDrags((d) => d + 1), [])
   // Only the moments the tips wait for are kept: 20 s after the first drag, and 8 s without doing anything.
@@ -522,21 +529,44 @@ export function App() {
     const k = keepLocked(p.colors, p.shares, palette)
     return { colors: k.list, shares: k.shares ?? p.shares }
   }, [palette])
-  const offers: Offer[] = useMemo(() => offer(pal).map((id) => ({ id, name: VAR[id].name, lesson: VAR[id].lesson, pal: withLocks(vary(pal, id, gamut, palette.locked)) })), [pal, gamut, withLocks, palette.locked])
+  // A variation as it will land: inside the press's range when For print is on, and around the locked colours. So the
+  // preview, the check and the click all have the same colours.
+  // Fitting to the press takes about a tenth of a second for all of them, so it waits until the palette rests: never in a drag.
+  const land = useCallback((id: VarId): Pal => {
+    const p = vary(pal, id, gamut, palette.locked)
+    return withLocks(fitPrint ? { ...p, colors: p.colors.map(fitPrint) } : p)
+  }, [pal, gamut, palette.locked, withLocks, fitPrint])
+  const [rested, setRested] = useState<Pal | null>(null)
+  useEffect(() => {
+    if (!fitPrint) return
+    let t = 0
+    const rest = () => { t = window.setTimeout(() => { 
+      if (pressed.current) { rest(); return }
+      setRested(pal)
+      // A preview that came up while it waited shows the fitted colours now.
+      setPreview((o) => (o ? { ...o, pal: land(o.id as VarId) } : o))
+    }, 150) }
+    rest()
+    return () => clearTimeout(t)
+  }, [pal, fitPrint, land])
+  const waits = !!fitPrint && rested !== pal
+  const varied = useMemo(() => once((id: VarId): Pal => (waits ? withLocks(vary(pal, id, gamut, palette.locked)) : land(id))), [pal, gamut, palette.locked, withLocks, waits, land])
+  /** The first variation that mends this check, measured on the colours `make` gives. */
+  const fixFor = useCallback((id: Reason['id'], make: (v: VarId) => Pal): Offer | undefined => {
+    for (const v of FIXES[id] ?? []) {
+      const p = make(v), sw = p.colors.map((c) => makeSwatch(c, gamut))
+      if (passes(id, scorePalette(sw, 'any', { harmony }).find((x) => x.id === id)?.verdict)) return { id: v, name: VAR[v].name, lesson: VAR[v].lesson, pal: p, check: id }
+    }
+    return undefined
+  }, [gamut, harmony])
+  const offers: Offer[] = useMemo(() => offer(pal).map((id) => ({ id, name: VAR[id].name, lesson: VAR[id].lesson, pal: varied(id) })), [pal, varied])
   const reasons = useMemo(() => scorePalette(colors, 'any', { harmony }), [colors, harmony])
   const checks: Check[] = useMemo(() => CHECKS.map(({ id, label, short }) => {
     const r = reasons.find((x) => x.id === id)
     const ok = passes(id, r?.verdict)
-    let fixOffer: Offer | undefined
-    if (!ok) {
-      for (const v of FIXES[id] ?? []) {
-        const p = withLocks(vary(pal, v, gamut, palette.locked))
-        const sw = p.colors.map((c) => makeSwatch(c, gamut))
-        if (passes(id, scorePalette(sw, 'any', { harmony }).find((x) => x.id === id)?.verdict)) { fixOffer = { id: v, name: VAR[v].name, lesson: VAR[v].lesson, pal: p }; break }
-      }
-    }
+    const fixOffer = ok ? undefined : fixFor(id, varied)
     return { id, label: id === 'contrast' && r ? `Text ${r.text}` : label, ...(short ? { short } : {}), ok, tip: r ? checkTip(id, r, colors) : label, ...(fixOffer ? { fix: fixOffer } : {}) }
-  }), [reasons, pal, gamut, harmony, withLocks, colors, palette.locked])
+  }), [reasons, varied, fixFor, colors])
 
   // A check is something to see, not only read: tapping "Reads in grey" shows everything in grey, "Red–green safe" shows
   // it as a red–green colour-blind eye may see it. Tapping again goes back to normal vision.
@@ -564,7 +594,8 @@ export function App() {
   const lockedCount = palette.locked.filter(Boolean).length
   // A run of − and + walks back through the same palettes, so + then − gives exactly what was there.
   const ladder = useRef<{ at: string; steps: Map<number, Pal> }>({ at: '', steps: new Map() })
-  const setCount = useCallback((asked: number, line?: string) => {
+  // `exact`: the palette that was offered and previewed (Fewer colours, and Fix), so exactly that one lands.
+  const setCount = useCallback((asked: number, line?: string, exact?: Pal) => {
     const least = Math.max(MIN_COUNT, lockedCount), want = Math.min(MAX_COUNT, Math.max(least, asked))
     const n = colors.length
     if (want === n) {
@@ -576,7 +607,7 @@ export function App() {
     setPreview(null)
     const src = stage.current?.source
     // A scene's own palette is read again from the same scene: more of its real colours, or fewer.
-    if (palette.fromScene && !inside && src?.again && palette.scene?.source === src.id) {
+    if (!exact && palette.fromScene && !inside && src?.again && palette.scene?.source === src.id) {
       live.current.count = want
       stepName.current = `${want} colours`
       src.again()
@@ -590,26 +621,29 @@ export function App() {
     const key = (hexes: readonly string[], sh: readonly number[]) => `${hexes.join()}|${sh.map((v) => v.toFixed(3)).join()}|${held}`
     if (ladder.current.at !== key(colors.map((c) => c.hex), shares)) ladder.current = { at: '', steps: new Map([[n, pal]]) }
     const how = keepsApart(rule) ? 'apart' as const : 'between' as const
-    const next = ladder.current.steps.get(want) ?? toCount(pal, want, gamut, palette.locked, how, fitPrint && wall.cMax)
+    const next = exact ?? ladder.current.steps.get(want) ?? toCount(pal, want, gamut, palette.locked, how, fitPrint && wall.cMax)
     ladder.current.steps.set(want, next)
     ladder.current.at = key(next.colors.map((c) => makeSwatch(fitPrint ? fitPrint(c) : c, gamut).hex), next.shares)
-    dispatch({ type: 'set-palette', colors: next.colors, shares: next.shares, at: now(), text: `${want} colours`, keepLocked: true, close: true, counted: true, ...(fitPrint ? { fit: fitPrint } : {}) })
+    dispatch({ type: 'set-palette', colors: next.colors, shares: next.shares, at: now(), text: `${want} colours`, keepLocked: true, close: true, counted: true, ...(palette.varied || (exact && palette.fromScene) ? { chips } : {}), ...(fitPrint ? { fit: fitPrint } : {}) })
     if (want === n) return
     const fresh = want === n + 1 ? next.colors.find((c) => !pal.colors.includes(c)) : undefined
     say(line ?? (want < n ? `${want} colours: ${n - want === 1 ? 'of the two closest, one went and the other took its room' : 'the closest ones became one'}.`
       : fresh ? `${want} colours: ${nameOf(fresh)} is ${how === 'apart' ? 'as far from the others as it can be, for colour-blind eyes too' : 'a step between two of yours'}.` : `${want} colours: the new ones are ${how === 'apart' ? 'as far from the others as they can be' : 'steps between yours'}.`))
-  }, [colors, shares, pal, palette, lockedCount, inside, rule, gamut, fitPrint, wall, say])
+  }, [colors, shares, pal, palette, chips, lockedCount, inside, rule, gamut, fitPrint, wall, say])
 
-  const keep = useCallback((o: Offer) => {
-    if (o.id === 'fewer') { tipDone('vary'); setCount(o.pal.colors.length, o.lesson); return }
+  const keep = useCallback((offered: Offer) => {
+    // Clicked before the press fit was ready: worked out now, so it lands as it should and a Fix still mends its check.
+    const o = !waits ? offered : offered.check ? fixFor(offered.check as Reason['id'], land) : { ...offered, pal: land(offered.id as VarId) }
+    if (!o) { say('No one-step fix with colours a press can print. Open a colour’s card to move it, or space the values in Look inside → Shape.'); return }
+    if (o.id === 'fewer') { tipDone('vary'); setCount(o.pal.colors.length, o.lesson, o.pal); return }
     // On a scene, a kept variation stays on as a chip, so the next drag keeps it (Picture and Look inside have no drag).
-    const chip = !!palette.fromScene && !onPicture && !inside && o.id in VAR
-    dispatch({ type: 'set-palette', colors: o.pal.colors, shares: o.pal.shares, at: now(), text: o.name, keepLocked: true, close: true, counted: !!live.current.count, ...(fitPrint ? { fit: fitPrint } : {}) })
+    // Up to three: the second one starts from colours that only the first has changed.
+    const id = o.id in VAR && (palette.fromScene || palette.varied) && !onPicture && !inside ? o.id as VarId : null
+    dispatch({ type: 'set-palette', colors: o.pal.colors, shares: o.pal.shares, at: now(), text: o.name, keepLocked: true, close: true, counted: !!live.current.count, ...(id ? { chips: chips.includes(id) ? chips : [...chips, id].slice(-3) } : {}), ...(fitPrint ? { fit: fitPrint } : {}) })
     setPreview(null)
     tipDone('vary')
-    if (chip) { const id = o.id as VarId; setChips((c) => (c.includes(id) ? c : [...c, id].slice(-3))); say(`${o.lesson} ${o.name} stays on for the next drag.`) }
-    else say(o.lesson)
-  }, [say, fitPrint, palette.fromScene, onPicture, inside, tipDone, setCount])
+    say(id ? `${o.lesson} ${o.name} stays on for the next drag.` : o.lesson)
+  }, [say, fitPrint, palette.fromScene, palette.varied, chips, onPicture, inside, tipDone, setCount, waits, fixFor, land])
 
   // ---- Space: a new scene from the source, or (on the Picture and inside) a new palette from the rule.
   // `first`: the rule was just picked or typed. A colour idea then starts from the hue on screen ("complementary" shows
@@ -692,7 +726,9 @@ export function App() {
   const [curveChannel, setCurveChannel] = useState<CurveChannel>('value')
   const lastView = useRef<Partial<Record<StepId, InsideId>>>({})
   const setView = useCallback((v: InsideId) => { lastView.current[stepOf(v).id] = v; setInside(v) }, [])
-  const goStep = useCallback((id: StepId) => { const st = PATH_STEPS.find((x) => x.id === id); if (st) setView(lastView.current[id] ?? st.views[0]!.id) }, [setView])
+  /** Go to another view by hand: what was said about the last one goes with it. */
+  const visit = useCallback((v: InsideId) => { setWhisper(null); setView(v) }, [setView])
+  const goStep = useCallback((id: StepId) => { const st = PATH_STEPS.find((x) => x.id === id); if (st) visit(lastView.current[id] ?? st.views[0]!.id) }, [visit])
   // ---- Look inside: 0.2's views over the scene. The scene sleeps meanwhile and wakes without replacing the palette.
   const openInside = useCallback((v0: InsideId) => {
     // Seeing in grey asks about values: Look inside opens on Values then.
@@ -996,6 +1032,8 @@ export function App() {
     const paste = (e: ClipboardEvent) => {
       const t = e.target instanceof Element ? e.target : null
       if (t && (t.closest('input, textarea, select, [contenteditable]'))) return
+      // Under Hum a palette the palette is in use: nothing may change it from behind.
+      if (document.querySelector('.hum')) return
       const shot = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'))
       const text = e.clipboardData?.getData('text') ?? ''
       // A spreadsheet copies its cells as text and as a picture: colours in the text come first.
@@ -1003,7 +1041,7 @@ export function App() {
       if (text.trim()) { e.preventDefault(); loadText(text, 'pasted text') }
     }
     const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() }
-    const drop = (e: DragEvent) => { const f = e.dataTransfer?.files[0]; if (f) { e.preventDefault(); openFile(f) } }
+    const drop = (e: DragEvent) => { const f = e.dataTransfer?.files[0]; if (f) { e.preventDefault(); if (!document.querySelector('.hum')) openFile(f) } }
     document.addEventListener('paste', paste)
     window.addEventListener('dragover', over)
     window.addEventListener('drop', drop)
@@ -1425,7 +1463,7 @@ export function App() {
           ) : null}
         </nav>
       ) : (
-        <InsideBar view={inside} onStep={goStep} onView={setView} onDone={() => closeInside()} />
+        <InsideBar view={inside} onStep={goStep} onView={visit} onDone={() => closeInside()} />
       )}
 
       {nowCard && !inside ? (
@@ -1582,12 +1620,12 @@ export function App() {
         <Dock colors={shownColors} shares={shownShares} locked={preview ? [] : palette.locked} previewing={previewOffer?.id ?? null} open={card?.i ?? -1} selected={selected} look={look} gamut={gamut}
           gradient={gradLine} gradientTip={gradTip} gradientLabel={natural && natural.length > 1 && source ? GRAD_LABEL[source.id] ?? 'The scene’s gradient' : 'Light to dark'}
           next={inside ? nextStep(inside, { grey: checks.find((c) => c.id === 'value-steps')?.ok ?? true, redGreen: checks.find((c) => c.id === 'red-green')?.ok ?? true, count: colors.length, even: palette.curves?.set.value.law === 'even' && palette.curves.set.value.amt === 1 }) : null}
-          onNext={(to) => (to === 'make' ? openMake() : setView(to))}
+          onNext={(to) => (to === 'make' ? openMake() : visit(to))}
           offers={offers} showVariations={!inside} quietVariations={quietVariations} checks={checks} calmChecks={calmChecks} whisper={card === null ? whisper?.text ?? null : null}
           chips={inside ? [] : [...chips.map((id) => ({ id, name: VAR[id].name })), ...(count ? [{ id: 'count', name: `${count} colours`, tip: 'Turn this off: the next scene or rule chooses its own number of colours' }] : [])]}
           kept={!!kept} shelf={shelf.length} onShelve={keepNow} onShelf={openShelf}
           count={colors.length} fewest={Math.max(MIN_COUNT, lockedCount)} most={MAX_COUNT} onCount={(n) => setCount(n)}
-          onChipOff={(id) => { if (id === 'count') { dispatch({ type: 'free-count' }); say('The number is free again. The next scene or rule chooses its own.'); return } setChips((c) => c.filter((x) => x !== id)); const v = VAR[id as VarId]; if (v) say(`${v.name} is off. The next drag gives the scene’s own colours.`) }}
+          onChipOff={(id) => { if (id === 'count') { dispatch({ type: 'free-count' }); say('The number is free again. The next scene or rule chooses its own.'); return } const v = VAR[id as VarId]; dispatch({ type: 'drop-chip', id: id as VarId }); const on = chips.filter((x) => x !== id).map((x) => VAR[x].name); if (v) say(on.length ? `${v.name} is off. ${on.join(' and ')} ${on.length > 1 ? 'stay' : 'stays'} on.` : `${v.name} is off. The next drag gives the scene’s own colours.`) }}
           natural={!!palette.fromScene} onWhisperHold={(h) => setWhisperHeld(h ? whisper?.text ?? null : null)} onWhy={() => setWhisper((w) => (w ? { ...w, at: now(), why: true } : w))}
           showing={{ 'value-steps': s.squint, 'red-green': s.vision !== 'normal' }}
           onPreview={setPreview} onKeep={keep} onOpen={openCard} onExplain={explain} onGradient={() => openMake('grad-css')}

@@ -159,3 +159,44 @@ describe('the number of colours a person chose', () => {
     expect(reducer(b, { type: 'free-count' }).palette.fromScene).toBe(true)
   })
 })
+
+describe('kept variations stay on, and Undo takes them off', () => {
+  const sky = (s: StudioState, colors: Oklch[], at: number) => set(s, colors, at, { scene: scene(at), close: true, keepLocked: true })
+  it('a second one can stay on too, because only a variation has changed the scene’s colours', () => {
+    let s = sky(initialState(), A, 1)
+    s = set(s, B, 2, { chips: ['cooler'], close: true })
+    expect(s.palette.fromScene).toBe(false)
+    expect(s.palette.varied).toBe(true)
+    s = set(s, A, 3, { chips: ['cooler', 'deeper'], close: true })
+    s = sky(s, B, 4)
+    expect(s.palette.chips).toEqual(['cooler', 'deeper'])
+    expect(s.palette.fromScene).toBe(true)
+  })
+  it('an edited colour or share, or a rule, ends that', () => {
+    const s = set(sky(initialState(), A, 1), B, 2, { chips: ['cooler'], close: true })
+    expect(reducer(s, { type: 'set-color', index: 0, lch: { l: 0.5, c: 0.1, h: 30 }, at: 3, text: 'picked' }).palette.varied).toBe(false)
+    expect(reducer(s, { type: 'shares', shares: [0.1, 0.2, 0.3, 0.4], ratio: null, at: 3, text: 'shares' }).palette.varied).toBe(false)
+    expect(set(s, A, 3, { scene: null }).palette.varied).toBe(false)
+    expect(reducer(s, { type: 'lock', index: 0, at: 3 }).palette.varied).toBe(true)
+  })
+  it('Undo takes the chip off with the colours, and Redo puts both back', () => {
+    const s = set(sky(initialState(), A, 1), B, 2, { chips: ['cooler'], close: true })
+    const back = reducer(s, { type: 'undo', at: 3 })
+    expect(back.palette.chips ?? []).toEqual([])
+    expect(back.palette.fromScene).toBe(true)
+    expect(reducer(back, { type: 'redo', at: 4 }).palette.chips).toEqual(['cooler'])
+  })
+  it('a palette from the shelf or a file does not bring back a chip that was turned off', () => {
+    const s = set(sky(initialState(), A, 1), B, 2, { chips: ['cooler'], close: true }), kept = s.palette
+    const off = reducer(s, { type: 'drop-chip', id: 'cooler' })
+    expect(reducer(off, { type: 'load', palette: kept, at: 3, text: 'From the shelf' }).palette.chips).toEqual([])
+    expect(reducer(s, { type: 'load', palette: initialState().palette, at: 3, text: 'A file' }).palette.chips).toEqual(['cooler'])
+  })
+  it('× turns one off without an undo step, and keeps the colours', () => {
+    const s = set(sky(initialState(), A, 1), B, 2, { chips: ['cooler', 'deeper'], close: true })
+    const off = reducer(s, { type: 'drop-chip', id: 'cooler' })
+    expect(off.palette.chips).toEqual(['deeper'])
+    expect(off.palette.colors).toBe(s.palette.colors)
+    expect(off.past.length).toBe(s.past.length)
+  })
+})

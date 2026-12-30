@@ -1,5 +1,6 @@
 // The studio's state as a pure reducer: palette, recipe, locks, view settings, undo history and the "what changed" log.
 // Everything random comes in with the action (a new seed), so the reducer is deterministic and testable.
+import type { VarId } from './frame/variations'
 import type { Wall } from './lib/wall'
 import { applyCurves, CURVE_CHANNELS, deltaEOK, generate, makeSwatch, normalShares, oklchToOklab, NOTE_NAMES, noteOfHue, ratioPreset, renamed, RULE_NAMES, valueOf, type Curves, type Gamut, type Oklch, type RatioId, type Recipe, type Station, type Swatch, type Vision } from './engine'
 
@@ -29,6 +30,11 @@ export interface Palette {
    *  opened or made by a rule since. Switching scene replaces such a palette; any other palette stays. Locks and the
    *  press fit do not change it (they are not edits). */
   readonly fromScene?: boolean
+  /** Kept variations that stay on (the chips above the strip): the next scene palette gets them too. They are part of the
+   *  palette, so Undo takes the chip off with the colours. Not saved: a reload turns them off. */
+  readonly chips?: readonly VarId[]
+  /** True while the only changes to a scene's own colours are kept variations, so one more can stay on as well. */
+  readonly varied?: boolean
   /** The person chose how many colours (− and + under the strip, or "6 colours"): the next scenes and rules give as
    *  many. It is part of the palette, so Undo and a reload bring it back too. */
   readonly counted?: boolean
@@ -121,6 +127,8 @@ export type Action =
     scene?: SceneRef | null
     /** The person chose this number of colours (left out: as before). */
     counted?: boolean
+    /** A variation kept on a scene: the ones that are on now, this one too. */
+    chips?: readonly VarId[]
     /** The end of a drag: the next change starts a new undo step even if it comes quickly. */
     close?: boolean
     /** Not a hand edit (fitting colours to the press): the palette stays a scene's own if it was one. */
@@ -134,6 +142,8 @@ export type Action =
   | { type: 'remove'; index: number; at: number }
   /** Let scenes and rules choose the number of colours again. The colours stay. */
   | { type: 'free-count' }
+  /** Turn one kept variation off for the next drag. The colours stay. */
+  | { type: 'drop-chip'; id: VarId }
   /** Forget the undo history (the first visit's opening scene is where history starts). */
   | { type: 'clear-history' }
 
@@ -236,19 +246,21 @@ export function clampToWall(lch: Oklch, wall: Pick<Wall, 'cMax'>): { lch: Oklch;
 }
 
 /** Actions that never count as editing the colours: the scene's hand-over, a palette loaded whole (it says itself where it is from), history, the gamut and the press mode. */
-const NOT_EDITS = new Set<Action['type']>(['set-palette', 'load', 'step-scene', 'undo', 'redo', 'gamut', 'mode', 'lock', 'select', 'rename', 'vision', 'squint', 'view', 'free-count', 'clear-history', 'begin', 'cancel'])
+const NOT_EDITS = new Set<Action['type']>(['set-palette', 'load', 'step-scene', 'undo', 'redo', 'gamut', 'mode', 'lock', 'select', 'rename', 'vision', 'squint', 'view', 'free-count', 'drop-chip', 'clear-history', 'begin', 'cancel'])
 
 export function reducer(s: StudioState, a: Action): StudioState {
   let t = reduce(s, a)
   // Mood flow's path stays with whatever comes next, so its map is the same after a variation; only history takes it back.
   if (s.palette.mood && t.palette.mood === undefined && a.type !== 'undo' && a.type !== 'redo') t = { ...t, palette: { ...t.palette, mood: s.palette.mood } }
+  // Kept variations stay on for whatever comes next, and only history takes them back.
+  if (s.palette.chips && t.palette.chips === undefined && a.type !== 'undo' && a.type !== 'redo') t = { ...t, palette: { ...t.palette, chips: s.palette.chips } }
   // Curves shape the colours they started from. A change by hand (a drag, a kept colour, dragged shares) is a new start.
   if (t.palette.curves && a.type !== 'curves' && t.palette.curves === s.palette.curves && (!sameColors(t.palette, s.palette) || !sameShares(t.palette, s.palette))) {
     t = { ...t, palette: { ...t.palette, curves: null } }
   }
   // Any other change to the colours or their shares makes the palette yours: the next scene will not replace it.
-  if (t.palette.fromScene && !NOT_EDITS.has(a.type) && (!sameColors(t.palette, s.palette) || !sameShares(t.palette, s.palette))) {
-    return { ...t, palette: { ...t.palette, fromScene: false } }
+  if ((t.palette.fromScene || t.palette.varied) && !NOT_EDITS.has(a.type) && (!sameColors(t.palette, s.palette) || !sameShares(t.palette, s.palette))) {
+    return { ...t, palette: { ...t.palette, fromScene: false, varied: false } }
   }
   return t
 }
@@ -311,8 +323,9 @@ function reduce(s: StudioState, a: Action): StudioState {
     case 'select':
       return a.index >= 0 && a.index < s.palette.colors.length ? { ...s, selected: a.index } : s
     case 'load':
+      // The variations that are on now stay as they are: one that was on when the palette went to the shelf does not come back.
       // A file made in the other gamut brings its gamut along, in the same undo step.
-      return { ...s, ...remember(s), palette: a.palette, gamut: a.gamut ?? s.gamut, selected: 0, log: logged(s, a.text, a.at) }
+      return { ...s, ...remember(s), palette: { ...a.palette, varied: false, chips: s.palette.chips ?? [] }, gamut: a.gamut ?? s.gamut, selected: 0, log: logged(s, a.text, a.at) }
     case 'rename': {
       const name = a.name.slice(0, 80)
       if (name === s.palette.name) return s
@@ -373,6 +386,8 @@ function reduce(s: StudioState, a: Action): StudioState {
     }
     case 'free-count':
       return s.palette.counted ? { ...s, palette: { ...s.palette, counted: false } } : s
+    case 'drop-chip':
+      return s.palette.chips?.includes(a.id) ? { ...s, palette: { ...s.palette, chips: s.palette.chips.filter((x) => x !== a.id) } } : s
     case 'clear-history':
       return { ...s, past: [], future: [], log: [], held: null, group: null }
     case 'set-palette': {
@@ -389,6 +404,8 @@ function reduce(s: StudioState, a: Action): StudioState {
         scene: a.scene === undefined ? s.palette.scene ?? null : a.scene,
         fromScene: a.scene ? true : a.edit === false ? !!s.palette.fromScene : false,
         counted: a.counted ?? !!s.palette.counted,
+        varied: a.chips ? true : a.edit === false ? !!s.palette.varied : false,
+        ...(a.chips ? { chips: a.chips } : {}),
         ...(a.mood ? { mood: a.mood } : {}),
         // No shares given: the user's shares stay when the count does (a preset is re-applied to the new colours).
         ...(sh ? { shares: normalShares(sh), ratio: null } : carryShares(colors, s.palette)),
@@ -399,7 +416,7 @@ function reduce(s: StudioState, a: Action): StudioState {
       // The same palette again (a second tap on the same spot): no new undo step, but the scene still follows.
       // A closed group stays closed: a late echo of the same colours must not reopen it and swallow the next drag.
       const sceneMoved = !!a.step && JSON.stringify(palette.scene ?? null) !== JSON.stringify(s.palette.scene ?? null)
-      if (sameColors(palette, s.palette) && sameShares(palette, s.palette) && !sceneMoved) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene, counted: palette.counted, ...(a.mood ? { mood: a.mood } : {}) } }
+      if (sameColors(palette, s.palette) && sameShares(palette, s.palette) && !sceneMoved) return { ...s, group: s.group ? group : null, palette: { ...s.palette, scene: palette.scene ?? null, fromScene: palette.fromScene, counted: palette.counted, varied: palette.varied, ...(a.chips ? { chips: a.chips } : {}), ...(a.mood ? { mood: a.mood } : {}) } }
       return { ...s, ...remember(s), group, palette: { ...palette, changes: changed(s.palette) }, selected, log: logged(s, a.text, a.at) }
     }
     case 'step-scene': {
