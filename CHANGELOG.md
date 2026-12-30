@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.13.0 2026-12-30
+
+**What stays**: your palette is taken away, and you put back what you remember.
+
+- **Look for five seconds. Then it is gone.** Open Help (?) and press Try it beside What stays, or type *memory*. When your colours have gone, press the empty picture and slide: up is light, left and right change the hue. Nothing on the screen gives a hint.
+- **What you forget is gone.** When you are done, the old palette comes back beside yours, and the app says how they differ: lighter, darker, more vivid or greyer. There is no score.
+- **What stays can be your palette.** Press Take these colours. One Undo brings the old one back.
+
+Fixes from the daily check:
+
+- **Fix now does what it shows.** On a sky, a leaf or a flame, Fix with Fewer colours read the scene again instead of using the palette it had just shown, so the check could still fail. Now the palette you see is the one you get, and its check passes, also with a locked colour or For print on.
+- **Two or three kept variations all stay on.** Keep Cooler, then Deeper, and the next drag of the sun keeps both. Only the first one did.
+- **Undo takes a kept variation off.** The colours went back, but its chip stayed on, and the next drag changed them again.
+- **For print: a variation shows the colours you will get.** The preview left out the press's limits.
+- In Look inside, a message about one view goes when you move to the next.
+
 ## 0.12.0 2026-12-29
 
 **Hum a palette**: make one with your eyes closed.
