@@ -14,6 +14,7 @@ import { insetsFor, safeArea } from './lib/insets'
 import type { YourPicture } from './components/YourPicture'
 import type { Apart } from './components/Apart'
 import type { Hum } from './components/Hum'
+import type { Recall } from './components/Recall'
 import { freshMemory, markDone, nextTip, noteShown, readMemory, snoozes, SNOOZE_S, splitWhisper, TIPS_KEY, whisperMs, type TipId, type TipMemory } from './lib/tips'
 import { HelpDialog } from './components/Help'
 import { childWord, PICTURE_WORDS, type ChildWord } from './lib/child-words'
@@ -280,6 +281,9 @@ export function App() {
   /** Hum a palette is open, over the scene. */
   const [humming, setHumming] = useState(false)
   const [HumView, setHumView] = useState<typeof Hum | null>(null)
+  /** What stays is open: the palette is being put back from memory. */
+  const [recalling, setRecalling] = useState(false)
+  const [RecallView, setRecallView] = useState<typeof Recall | null>(null)
   const [askOpen, setAskOpen] = useState(false)
   const [askFocus, setAskFocus] = useState(false)
   // Read to me: whispers and tips spoken by the browser's own voice (kept on this device).
@@ -751,6 +755,15 @@ export function App() {
       if (!insideRef.current) stage.current?.sleep(true)
     }, () => status('This could not load. Check the connection and try again.'))
   }, [status])
+  /** What stays: the palette goes, and is put back from memory. */
+  const openRecall = useCallback(() => {
+    import('./components/Recall').then((m) => {
+      setRecallView(() => m.Recall)
+      setCard(null); setWhisper(null); setMore(false); setHelp(false); setNowCard(null); setPreview(null)
+      setRecalling(true)
+      if (!insideRef.current) stage.current?.sleep(true)
+    }, () => status('This could not load. Check the connection and try again.'))
+  }, [status])
   /** Go to the scene that knows this word, and say the plain line instead of the scene's own. */
   const landOn = useCallback((cw: ChildWord): boolean => {
     if (cw.colour) { const rgb = parseHex(cw.colour); if (rgb) { yourColour(rgb, cw.line); return true } }
@@ -776,6 +789,7 @@ export function App() {
   const findExact = useCallback((w: string): boolean => {
     const st = stage.current
     if (/^(hum|humming|sing|singing|whistle)( a palette| a tune)?$/.test(w)) { openHum(); return true }
+    if (/^(memory|remember|from memory|recall|forget|what stays)$/.test(w)) { openRecall(); return true }
     // A child's first words ("pink", "ocean", "rainbow") land on the nearest real thing, with a short line of their own.
     const cw = childWord(w)
     if (cw && landOn(cw)) return true
@@ -806,7 +820,7 @@ export function App() {
       return true
     }
     return false
-  }, [say, go, generate, keep, pal, colors.length, palette.locked, rule, gamut, fitPrint, wall, withLocks, landOn, openInside, openHum])
+  }, [say, go, generate, keep, pal, colors.length, palette.locked, rule, gamut, fitPrint, wall, withLocks, landOn, openInside, openHum, openRecall])
   /** The words as typed, then without what people put around them: "autumn palette", "warm colours". */
   const find = useCallback((w: string): boolean => {
     if (findExact(w)) return true
@@ -963,6 +977,7 @@ export function App() {
   const closeApart = useCallback(() => { setApart(false); wakeScene() }, [wakeScene])
   /** Closes it. A scene it put to sleep wakes; under Look inside the scene sleeps on. */
   const closeHum = useCallback(() => { setHumming(false); if (!insideRef.current) wakeScene() }, [wakeScene])
+  const closeRecall = useCallback(() => { setRecalling(false); if (!insideRef.current) wakeScene() }, [wakeScene])
   const openFile = useCallback((f: File) => {
     if (f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|svg|avif|heic|heif|tiff?)$/i.test(f.name)) { showYours(f); return }
     if (f.size > 2_000_000) { status('That file is too large for a palette (over 2 MB).'); return }
@@ -1032,7 +1047,7 @@ export function App() {
     const paste = (e: ClipboardEvent) => {
       const t = e.target instanceof Element ? e.target : null
       if (t && (t.closest('input, textarea, select, [contenteditable]'))) return
-      // Under Hum a palette the palette is in use: nothing may change it from behind.
+      // Under Hum a palette and What stays the palette is in use: nothing may change it from behind.
       if (document.querySelector('.hum')) return
       const shot = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'))
       const text = e.clipboardData?.getData('text') ?? ''
@@ -1072,18 +1087,20 @@ export function App() {
   }, [wakeScene])
 
   // ---- The browser's Back button closes what covers the scene, one layer at a time, and Forward opens it again.
-  const layers = useMemo<readonly Layer[]>(() => [...(inside ? ['inside' as const] : []), ...(apart ? ['apart' as const] : []), ...(humming ? ['hum' as const] : []), ...(shelfOpen ? ['shelf' as const] : []), ...(exporting ? ['make' as const] : []), ...(help ? ['help' as const] : [])], [inside, apart, humming, shelfOpen, exporting, help])
+  const layers = useMemo<readonly Layer[]>(() => [...(inside ? ['inside' as const] : []), ...(apart ? ['apart' as const] : []), ...(humming ? ['hum' as const] : []), ...(recalling ? ['recall' as const] : []), ...(shelfOpen ? ['shelf' as const] : []), ...(exporting ? ['make' as const] : []), ...(help ? ['help' as const] : [])], [inside, apart, humming, recalling, shelfOpen, exporting, help])
   const lastInside = useRef<InsideId>('explore')
   const showLayers = (to: readonly Layer[]) => {
     if (!to.includes('help')) setHelp(false)
     if (!to.includes('make')) setExporting(false)
     if (!to.includes('shelf')) setShelfOpen(false)
     if (humming && !to.includes('hum')) closeHum()
+    if (recalling && !to.includes('recall')) closeRecall()
     if (apart && !to.includes('apart')) closeApart()
     if (inside && !to.includes('inside')) closeInside()
     if (!inside && to.includes('inside')) openInside(lastInside.current)
     if (!apart && to.includes('apart')) { if (!yours) showYours(null); openApart() }
     if (!humming && to.includes('hum')) openHum()
+    if (!recalling && to.includes('recall')) openRecall()
     if (!shelfOpen && to.includes('shelf')) openShelf()
     if (!exporting && to.includes('make')) openMake()
     if (!help && to.includes('help')) openHelp()
@@ -1229,7 +1246,7 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null
       if (e.key === 'Tab') tabbed.current = true
-      if (help || exporting || shelfOpen || apart || humming || (t && t.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable], .dialog'))) return
+      if (help || exporting || shelfOpen || apart || humming || recalling || (t && t.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable], .dialog'))) return
       const mod = e.metaKey || e.ctrlKey
       if (mod) {
         const k = e.key.toLowerCase()
@@ -1301,7 +1318,7 @@ export function App() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [help, exporting, apart, humming, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, goStep, closeInside, closeCard, closeYours, yours, removeColour, openMake, openHelp, shelfOpen, openShelf, keepNow])
+  }, [help, exporting, apart, humming, recalling, card, hold, nowCard, inside, colors, selected, s.squint, s.vision, sourceIndex, wall, undo, saveFile, renew, go, goStep, closeInside, closeCard, closeYours, yours, removeColour, openMake, openHelp, shelfOpen, openShelf, keepNow])
 
   // ---- The colour card, opened from the strip.
   const openCard = useCallback((i: number) => {
@@ -1346,7 +1363,7 @@ export function App() {
   const narrow = useMedia('(max-width: 1100px)')
 
   // ---- The one tip on screen now, and where it points.
-  const tipBusy = !!inside || !!card || !!hold || help || exporting || shelfOpen || humming || more || askOpen || !!nowCard || !!previewOffer || !!yours || (onPicture && rule === 'mood')
+  const tipBusy = !!inside || !!card || !!hold || help || exporting || shelfOpen || humming || recalling || more || askOpen || !!nowCard || !!previewOffer || !!yours || (onPicture && rule === 'mood')
   const tip = nextTip(tipMem, { source: source?.id ?? '', busy: tipBusy, returning, today, sinceDrag: clock.sinceDrag, idle: clock.idle, drags, snoozed, showing: shownTip })
   // A new tip came on screen: a returning visit counts it against its one a day.
   if (tip && tip !== shownTip) { setShownTip(tip); if (returning) setTipMem((m) => noteShown(m, true, today)) }
@@ -1605,6 +1622,15 @@ export function App() {
           }} />
       ) : null}
 
+      {recalling && RecallView ? (
+        <RecallView colors={colors} shares={shares} locked={palette.locked} gamut={gamut} wall={wall.cMax} fit={fitPrint} touch={coarse} onClose={closeRecall}
+          onTake={(list, sh) => {
+            closeRecall()
+            dispatch({ type: 'set-palette', colors: list, shares: sh, at: now(), text: 'What you remembered', keepLocked: true, ...(fitPrint ? { fit: fitPrint } : {}) })
+            say(palette.locked.some(Boolean) ? 'What you remembered, with the colours you locked. Undo brings back the last palette.' : `What you remembered is your palette: ${list.length} colours. Undo brings back the last one.`)
+          }} />
+      ) : null}
+
       {yours && YoursCard && !inside ? (
         <YoursCard colors={shownLch} file={yours.file} touch={coarse} room={win.h - insets.top - insets.bottom - (onPicture ? 258 : 192)} onFile={(f) => showYours(f)} onSay={say} onClose={closeYours}
           onSaved={(b, name) => { download(b, name); status(`Saved ${name}`) }}
@@ -1689,7 +1715,7 @@ export function App() {
           onKeep={keepNow} onUse={bringBack} onRemove={takeOff} onUndo={undoRemove} onRename={(id, label) => changeShelf(renameKept(shelf, id, label))}
           onSave={saveShelf} onOpen={() => fileInput.current?.click()} onClose={() => setShelfOpen(false)} />
       ) : null}
-      {help ? <HelpDialog version={__APP_VERSION__} readAloud={readAloud} onReadAloud={(on) => { setReadAloud(on); if (on) speak('I will read the short lines aloud.') }} onHum={openHum} mode={inside && inside !== 'previews' && inside !== 'bench' && inside !== 'curves' ? modeInfo : null} onClose={() => setHelp(false)}
+      {help ? <HelpDialog version={__APP_VERSION__} readAloud={readAloud} onReadAloud={(on) => { setReadAloud(on); if (on) speak('I will read the short lines aloud.') }} onHum={openHum} onRecall={openRecall} mode={inside && inside !== 'previews' && inside !== 'bench' && inside !== 'curves' ? modeInfo : null} onClose={() => setHelp(false)}
         onTipsAgain={() => { setTipMem(freshMemory()); setReturning(false); setSnoozed(new Set()); setShownTip(null); firstDrag.current = null; setHelp(false) }} /> : null}
       <TooltipLayer />
     </div>

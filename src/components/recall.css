@@ -1,0 +1,26 @@
+/* What stays. The bar, the panel and the buttons are Take it apart's and Hum a palette's; here are the palette that goes,
+   the empty picture, and the two palettes side by side. */
+.recall-stage { position: absolute; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.recall-row { display: flex; gap: 4px; width: 100%; height: 100%; min-height: 0; }
+.recall-row i { flex: 1 1 0; min-width: 10px; border-radius: 14px; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .14); }
+.recall-row i.none { box-shadow: none; outline: 1.5px dashed var(--label-3); outline-offset: -1.5px; }
+/* A locked colour: the strip's dot. */
+.recall-row i.kept { position: relative; }
+.recall-row i.kept::after { content: ''; position: absolute; left: 50%; bottom: 8px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: rgba(255, 255, 255, .92); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.recall-stage.put { touch-action: none; cursor: crosshair; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--well-strong); }
+/* A colour put back. Its middle is its place, so it may reach a little over the edge. */
+.recall-spot { position: absolute; width: 72px; height: 72px; min-height: 0; margin: -36px 0 0 -36px; padding: 0; border-radius: 50%; touch-action: none; cursor: grab; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .2); transition: transform .16s cubic-bezier(.2, .8, .2, 1); }
+.recall-spot.on { z-index: 1; box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+/* Under a finger it grows, so the colour can be seen. */
+.recall-spot.held { cursor: grabbing; transform: scale(1.5); }
+.recall-pair { display: grid; grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; height: 100%; }
+.recall-pair .hum-axis { position: static; justify-self: start; }
+.recall-left { font-variant-numeric: tabular-nums; }
+.recall-vivid { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.recall-vivid label { display: flex; align-items: center; gap: 10px; flex: 0 1 340px; min-width: 0; font-size: 13px; color: var(--label-2); }
+.recall-vivid input { flex: 1; min-width: 0; height: max(var(--target), 24px); }
+.recall-off { padding: 0 16px; white-space: nowrap; }
+.recall-off[aria-disabled="true"], .recall-vivid input:disabled { opacity: .45; cursor: default; }
+@media (pointer: coarse) { .recall-spot.held { transform: scale(1.9); } }
+@media (max-height: 500px) { .recall-vivid { flex-wrap: wrap; gap: 6px; } .recall-spot { width: 60px; height: 60px; margin: -30px 0 0 -30px; } }
+@media (prefers-reduced-motion: reduce) { .recall-spot { transition: none; } }

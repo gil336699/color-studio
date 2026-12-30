@@ -178,6 +178,7 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | Your picture | Top right (in ⋯ on phones) | A drawing or photo in the palette's colours. Use mine opens a file (or drop or paste one; Escape closes the card), Keep light and dark changes only hue and vividness, Take its colours makes a palette from it, the arrow saves a PNG, press and hold shows it as it was |
 | Take it apart | In Your picture | Five stops on one line: Picture, Sort (each column light to dark), Tidy (bands as wide as each colour's share), Measure (columns as tall as the share), Relate (every pixel near its own colour in OKLab). It plays once by itself; drag the line, press Play or pick a stop. Tap a colour, in the strip or on the pixels, to light its pixels in the picture. Take these colours makes them your palette, one Undo returns |
 | Hum a palette | **?** (Help), or type *hum* | Close your eyes and hum a tune: each note is a colour. High is light, long takes more room, loud is more colourful, and the hues are the ones you had. When you stop, it hums the palette back. Hear it plays the palette on screen. Without a microphone, tap or slide on the picture or play the keys A to K. The sound stays on the device and is not kept |
+| What stays | **?** (Help), or type *memory* | Your palette shows for five seconds and is taken away. Press the empty picture and slide to put back the colours you remember: up is light, left and right change the hue, and a slider makes it grey or vivid. It shows true colours, also when you look in grey. Then the old palette stands beside yours. Take makes what stayed your palette, each colour with the room it had; locked colours stay as they are |
 | Rule | Skin, top | The rule Space and New use: nine rules, seven jobs and nine colour ideas |
 | Animals | Skin, top | Twenty animal coats from most ground to least; drag or tap (arrow keys step). On a phone, swipe the row |
 | Genes and ⚄ Invent | Skin, under the animals | The animal's six genes; tap one to change it, and Undo takes back one gene at a time. ⚄ Invent throws a new animal |
@@ -195,6 +196,7 @@ Make first asks what the palette is for. Paint and print lists the PNG and SVG c
 | Colour ideas | complementary, split complementary, triad, square, analogous, monochrome; hue, value, chroma; primary, secondary | A palette that shows the idea, on Skin, starting from the hue on screen. Hue and Chroma change only that one thing, so both turn into a single grey. Primary goes through the sets of paint, light and ink |
 | Eyes | afterimage, illusion | The experiments in Room |
 | Without looking | hum, sing, whistle | Hum a palette |
+| From memory | memory, remember, recall, forget | What stays |
 | Together | 6 colours; 7 colours for a protein diagram; blue app; sunset in 5 colours; autumn palette | The number, the hue and the word, in one line |
 
 A locked colour leads: the wheel ideas and Harmony are built on its hue, and it becomes the main colour of an app or brand set. In a chart or a diagram it comes first, and the others are picked far from it, for red–green colour-blind eyes too (with For print on, among the colours the press can print); if two locked colours look alike to those eyes, the app names them. Words match as whole words, so "campus" is not a camp fire.
@@ -211,13 +213,14 @@ A locked colour leads: the wheel ideas and Harmony are built on its hue, and it 
 | F, ⇧F | Keep the palette on the shelf (again takes it off); open the shelf |
 | L | Lock or unlock the open colour |
 | A to K (Hum a palette) | The notes of a scale; a longer press is a wider colour |
+| N, arrows, ⇧ ↑ ↓, Delete (What stays) | A new colour; move it (lighter, darker, along the hues); more or less vivid; take it away |
 | Delete | Remove the open colour |
 | ⌘Z, ⇧⌘Z | Undo, redo |
 | ⌘O, ⌘S, ⌘E | Open, save the palette file, Make |
 | ⌘V | Paste hex codes, a palette file, a Coolors link or a picture |
 | In Take it apart: Space, ← →, 1 to 5, Esc | Play or pause, one stop back or on, a stop, let go of the picked colour and then close |
 | Esc | Close Make or Help; otherwise the bubble, then the card, then Look inside |
-| The browser's Back | Closes Look inside, Take it apart, Hum a palette, the shelf, Make or Help, one at a time, and leaves the app only from the scene. Forward opens it again |
+| The browser's Back | Closes Look inside, Take it apart, Hum a palette, What stays, the shelf, Make or Help, one at a time, and leaves the app only from the scene. Forward opens it again |
 | ? | Help |
 
 In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → its hue by 5°, Shift + ↑ ↓ its chroma; 1 to 4 pick a step; S squints; V the next colour-vision look. See: M next model, K next cut, then the map, C cloud, cells, smooth or blocks, I value lines, G maps, `,` and `.` move the knife, N scan. Garden: M mutate or split, U use the leaves. Room: A afterimage, C two rooms, W which is lighter, K keep.
@@ -264,6 +267,7 @@ In Look inside: [ and ] select a colour, ↑ ↓ change its value by 2, ← → 
 - Take it apart shows a sample of a large picture, so a detail smaller than one dot may be missing. Its groups are a choice: with four main colours instead of six, the shares change.
 - The 3D view turns and zooms but does not pan.
 - Hum a palette: that higher notes go with lighter colours is well supported (Marks 1974; Hubbard 1996; Ward, Huckstep and Tsakanikos 2006). Length as room and loudness as chroma are this app's choice, and no hue belongs to a note, so the hues come from your palette. The note is found with the McLeod pitch method (2005) between 65 and 2,600 Hz, so a whistle works too. A noisy room, or speech, gives stray notes.
+- What stays: colours in memory drift toward the best example of their kind (Bae, Olkkonen, Allred and Flombaum 2015), and Josef Albers opened *Interaction of Color* with how badly we remember one red. The app pairs what you put back with the old colours so that all the distances together are smallest (ΔE OK2). A colour farther than 0.17 from every free old one counts as new; that limit is this app's choice. It is not a memory test: screens differ, and five seconds is a choice too.
 - Mood flow's feelings are predictions for flat colours on grey. Very warm and very passive together cannot be reached: warmth needs chroma, and chroma reads as active. The three scales leave almost no free choice of hue, so Shuffle barely changes a Mood palette.
 - Garden's Split can make up to 64 colours; a palette holds up to 12, so "Use 12 of these" keeps 12 spread evenly round the circle.
 - The flock simulates 600 starlings and draws each with two companions; real murmurations can hold tens of thousands. Birds are left out of the palette, and they hide when the system asks for less motion.
@@ -299,6 +303,7 @@ src/
   modes/               Explore (three.js solid, Voronoi cells, maps), Garden, Room, Grow, each plain TypeScript
   views/               Previews, the four pictures that wear a palette, the Gradient tile, Bench, pixel painting
   apart/               Take it apart: the pixels and their groups, the five stops, the camera, the lines, the WebGL stage
+  recall/              What stays: a place as a colour, and pairing what came back with what was there
   hum/                 Hum a palette: hearing a note, taking notes, a tune as colours, the microphone and the tone
   lib/                 the shelf, typed words, the Back button's steps, walls, print conditions, gradient settings, value text, Voronoi, downloads
 vendor/color-engine/   the shared engine, a git submodule: spaces, gamut, differences, colour blindness,

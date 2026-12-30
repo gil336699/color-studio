@@ -1,12 +1,12 @@
 // Hum a palette: close your eyes, hum a tune, and it is your palette. Each note is a colour: high is light, long takes more
 // room, loud is more colourful, and the hues are the ones you had. When you stop, it hums the palette back, which is how
 // you know to look. Without a microphone the picture itself is the instrument, by finger, mouse or keys.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { makeSwatch, valueOf, type Gamut, type Oklch, type Swatch } from '../engine'
 import { MAX_NOTES, NoteTaker, stOf, type Note } from '../hum/listen'
 import { Sound } from '../hum/sound'
 import { tuneFrom, tuneOf } from '../hum/tune'
-import { safeArea } from '../lib/insets'
+import { useStageRoom } from '../lib/stage-room'
 import { useModal } from '../lib/use-modal'
 import { cssOf, type Look } from '../views/raster'
 import './apart.css'
@@ -187,22 +187,7 @@ export function Hum(props: Props) {
   }, [press, release])
 
   // ---- Layout: the picture has the room between the bar and the panel (beside it, on a phone held sideways).
-  useLayoutEffect(() => {
-    const measure = () => {
-      const p = panel.current?.getBoundingClientRect(), b = bar.current?.getBoundingClientRect(), s = stage.current, sa = safeArea()
-      if (!p || !b || !s) return
-      const side = window.innerHeight <= 500, left = Math.max(16, sa.left)
-      s.style.left = `${left}px`; s.style.top = `${b.bottom + 14}px`
-      s.style.width = `${Math.max(60, (side ? p.left - 12 : window.innerWidth - Math.max(16, sa.right)) - left)}px`
-      s.style.height = `${Math.max(60, (side ? window.innerHeight - Math.max(10, sa.bottom) : p.top - 14) - b.bottom - 14)}px`
-    }
-    measure()
-    let raf = 0
-    const ro = new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(measure) })
-    if (panel.current) ro.observe(panel.current)
-    window.addEventListener('resize', measure)
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('resize', measure) }
-  }, [])
+  useStageRoom(bar, panel, stage)
 
   const n = tune.colors.length, ready = finished
   const line = trouble || (phase === 'asking' ? 'Your browser asks for the microphone. The sound stays on this device and is not kept.'
