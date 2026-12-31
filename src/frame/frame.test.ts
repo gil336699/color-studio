@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { oklabToOklch, oklchToOklab, valueOf, type Oklch } from '../engine'
 import { mainColours } from './extract'
-import { offer, vary, withValue, VAR, type VarId } from './variations'
+import { nothingLeft, offer, vary, withValue, VAR, type VarId } from './variations'
 import { makeByRule, RULES } from './rules'
 import { museumShares } from './generator'
 import type { Pal } from './types'
@@ -126,5 +126,19 @@ describe('rules and museum shares', () => {
     expect(s[0]).toBe(Math.min(...s))
     expect(s.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9)
     expect(museumShares([])).toEqual([])
+  })
+})
+
+describe('a variation that cannot change anything', () => {
+  const flat: Pal = { colors: [30, 100, 170, 250, 320].map((h) => withValue(60, h, 0.09)), shares: [0.2, 0.2, 0.2, 0.2, 0.2] }
+  it('is not offered: colours of one value cannot be spread apart', () => {
+    expect(offer(flat)).not.toContain('contrast')
+    expect(offer(flat)).toHaveLength(6)
+  })
+  it('says why, in words that fit the palette', () => {
+    expect(nothingLeft('contrast', flat)).toMatch(/same value/)
+    expect(nothingLeft('contrast', { colors: [withValue(6, 30, 0.02), withValue(97, 30, 0.01)], shares: [0.5, 0.5] })).toMatch(/as far apart/)
+    expect(nothingLeft('bolder', flat, [true, true, true, true, true])).toMatch(/locked/)
+    expect(nothingLeft('fewer', flat, [true, true, true, true, false])).toMatch(/locked colours stay/)
   })
 })

@@ -120,6 +120,10 @@
 @media (pointer: coarse) { :root { --target: 44px; } .switch::before { content: ''; position: absolute; inset: -8px -2px; } }
 /* Room and Grow fill the stage with a colour that is often light. In dark mode, thin dark glass over it turns a muddy
    grey and its text fails contrast, so the glass there is dense, as with increased contrast. */
+@media (prefers-color-scheme: light) {
+  /* The glass takes on the colour behind it, so the quiet text on it is darker here than on the app's grey ground. */
+  .mode-room, .mode-grow { --label-2: rgba(0, 0, 0, .8); }
+}
 @media (prefers-color-scheme: dark) {
   .studio:has(.mode-room), .studio:has(.mode-grow) { --glass: rgba(32, 32, 34, .95); --label-2: rgba(255, 255, 255, .85); --label-3: rgba(255, 255, 255, .7); }
 }

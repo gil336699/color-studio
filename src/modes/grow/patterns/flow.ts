@@ -30,7 +30,7 @@ const ease = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3)
 export class FlowLines implements Pattern {
   readonly id = 'flow'
   readonly label = 'Flow lines'
-  readonly caption = 'Strokes follow a current, one colour each. The ground fills what the strokes leave, so its share sets their width; the others share the strokes by length. Try 60 · 30 · 10, then Equal.'
+  readonly caption = 'Strokes follow a current, one colour each. The ground fills what the strokes leave, so its share sets their width; the others share the strokes by length. Drag a line in the strip to give one more room.'
   readonly hint = 'Tap to add a swirl'
   readonly kind = 'svg' as const
   readonly picture = 'area' as const

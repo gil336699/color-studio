@@ -19,6 +19,24 @@ export const VAR: Record<VarId, { name: string; lesson: string }> = {
   accent: { name: 'One accent', lesson: 'All quiet but the smallest colour. Small and loud, big and quiet.' },
 }
 
+/** What to say when a variation cannot change these colours any further: the lesson would claim something that did not happen. */
+export function nothingLeft(id: VarId, pal: Pal, locked: readonly boolean[] = []): string {
+  if (pal.colors.length > 0 && pal.colors.every((_, i) => locked[i])) return 'Every colour is locked, so nothing changed. Unlock one in its card.'
+  switch (id) {
+    case 'contrast': return valueRange(pal) < SAME_VALUE ? 'These colours all have the same value, so there is nothing to spread. Look inside → Shape gives each its own.' : 'These values are as far apart as they go.'
+    case 'bolder': return 'Already as vivid as these values allow.'
+    case 'calmer': return 'There is hardly any chroma left to take away.'
+    case 'lighter': return 'Already as light as they go.'
+    case 'deeper': return 'Already as dark as they go.'
+    case 'fewer': return pal.colors.length > 2 ? 'The locked colours stay, so none can go.' : 'Two colours is the fewest a palette can have.'
+    case 'accent': return 'One colour already stands out as far as it can.'
+    case 'tint': case 'warmer': case 'cooler': return 'These hues have already turned that way.'
+  }
+}
+/** Values closer than this read as one. */
+const SAME_VALUE = 2
+const valueRange = (pal: Pal) => { const v = pal.colors.map(valueOf); return Math.max(...v) - Math.min(...v) }
+
 const norm = (h: number) => ((h % 360) + 360) % 360
 const turn = (h: number, toward: number, by: number) => norm(h + ((((toward - h) % 360) + 540) % 360 - 180) * by)
 
@@ -69,13 +87,13 @@ export function offer(pal: Pal): VarId[] {
   if (!cs.length) return []
   const meanC = cs.reduce((a, p) => a + p.c, 0) / cs.length
   const v = cs.map(valueOf)
-  const range = Math.max(...v) - Math.min(...v)
+  const range = valueRange(pal)
   const warm = cs.reduce((a, p, i) => a + Math.cos(((p.h - 55) * Math.PI) / 180) * p.c * (pal.shares[i] ?? 0), 0) > 0
   const meanV = v.reduce((a, b) => a + b, 0) / v.length
   const picks = [
     warm ? 'cooler' : 'warmer',
     meanC > 0.07 ? 'calmer' : 'bolder',
-    range < 55 ? 'contrast' : meanV > 55 ? 'deeper' : 'lighter',
+    range < 55 && range >= SAME_VALUE ? 'contrast' : meanV > 55 ? 'deeper' : 'lighter',
     'accent',
     'tint',
     cs.length > 3 ? 'fewer' : meanV > 55 ? 'deeper' : 'lighter',
@@ -83,7 +101,7 @@ export function offer(pal: Pal): VarId[] {
   // Two picks can land on the same idea; top up from the rest so the row always holds six different ones.
   for (const id of ['lighter', 'deeper', 'contrast', 'calmer', 'bolder', 'fewer'] as const) {
     if (picks.length >= 6) break
-    if (!picks.includes(id) && (id !== 'fewer' || cs.length > 2)) picks.push(id)
+    if (!picks.includes(id) && (id !== 'fewer' || cs.length > 2) && (id !== 'contrast' || range >= SAME_VALUE)) picks.push(id)
   }
   return picks
 }
