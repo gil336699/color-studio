@@ -204,7 +204,7 @@ export function Recall(props: Props) {
         {/* There from the start, so the picture keeps its size when the first colour comes. */}
         {phase === 'put' ? (
           <div className="recall-vivid">
-            <label><span>Grey</span><input type="range" min={0} max={100} value={Math.round((current?.vivid ?? 0.5) * 100)} disabled={!current} aria-label="How vivid" onChange={(e) => { const v = Number(e.target.value) / 100; if (current) change(current.id, () => ({ vivid: v })) }} /><span aria-hidden="true">Vivid</span></label>
+            <label><span>Grey</span><input type="range" min={0} max={100} value={Math.round((current?.vivid ?? 0.5) * 100)} disabled={!current} style={{ ['--fill' as string]: `${(current?.vivid ?? 0.5) * 100}%` }} aria-label="How vivid" onChange={(e) => { const v = Number(e.target.value) / 100; if (current) change(current.id, () => ({ vivid: v })) }} /><span aria-hidden="true">Vivid</span></label>
             <button type="button" className="hum-hear recall-off" aria-disabled={!current} onClick={remove}>Remove</button>
           </div>
         ) : null}

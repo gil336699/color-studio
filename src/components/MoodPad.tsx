@@ -113,7 +113,7 @@ export function MoodPad(props: { path: readonly Station[]; colors: readonly Swat
         {path.map((s, i) => (
           <label key={i} className="mood-lane" data-tip="Passive (left) to active (right), as people label colours (Ou et al. 2018). Mostly set by chroma; a grey of middle value reads most passive.">
             <span>{i + 1}</span>
-            <input type="range" min={-3} max={3} step={0.1} value={s[2]} aria-label={`Station ${i + 1}: passive to active`}
+            <input type="range" min={-3} max={3} step={0.1} value={s[2]} style={{ ['--fill' as string]: `${((s[2] + 3) / 6) * 100}%` }} aria-label={`Station ${i + 1}: passive to active`}
               onChange={(e) => props.onPath(path.map((p, k) => (k === i ? [p[0], p[1], r1(Number(e.target.value))] as Station : p)), `Mood: station ${i + 1} ${Number(e.target.value) > 0 ? 'more active' : 'more passive'}`, `mood-lane-${i}`)} />
             <small>{s[2] > 0.5 ? 'active' : s[2] < -0.5 ? 'passive' : 'between'}</small>
           </label>

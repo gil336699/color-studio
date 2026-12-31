@@ -173,7 +173,9 @@ function renderXY(body: HTMLElement, ctx: MapCtx) {
   const lvl = el('input') as HTMLInputElement
   lvl.type = 'range'; lvl.min = '0.3'; lvl.max = '0.95'; lvl.step = '0.01'; lvl.value = String(X.level); lvl.setAttribute('aria-label', 'Lightness of the cells')
   const lvlLbl = el('span', 'lbl', `Lightness ${X.level.toFixed(2)}`)
-  lvl.addEventListener('input', () => { X.level = Number(lvl.value); lvlLbl.textContent = `Lightness ${X.level.toFixed(2)}` })
+  const lvlFill = () => lvl.style.setProperty('--fill', `${((X.level - 0.3) / 0.65) * 100}%`)
+  lvlFill()
+  lvl.addEventListener('input', () => { X.level = Number(lvl.value); lvlFill(); lvlLbl.textContent = `Lightness ${X.level.toFixed(2)}` })
   lvl.addEventListener('change', draw)
   levelRow.append(lvlLbl, lvl)
   body.replaceChildren(seg<XyMode>([['plain', 'Plain'], ['deutan', 'Deutan'], ['protan', 'Protan'], ['tritan', 'Tritan'], ['cells', 'Even cells']], X.mode, (v) => { X.mode = v; draw() }), box, levelRow, cap)
