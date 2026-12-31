@@ -54,7 +54,7 @@ import { DEFAULT_GRADIENT, type GradientSettings } from './lib/gradient-settings
 import { SourceStage } from './frame/stage'
 import { arrowTo } from './lib/keys'
 import type { Frame, Pal, Source, Why } from './frame/types'
-import { nothingLeft, offer, VAR, vary, type VarId } from './frame/variations'
+import { didNothing, nothingLeft, offer, VAR, vary, type VarId } from './frame/variations'
 import { MAX_COUNT, MIN_COUNT, toCount } from './frame/count'
 import { keepsApart, leadColour, makeByRule, RULE_GROUPS, RULES, type RuleId } from './frame/rules'
 import { SkySource } from './sources/sky'
@@ -640,7 +640,7 @@ export function App() {
     const o = !waits ? offered : offered.check ? fixFor(offered.check as Reason['id'], land) : { ...offered, pal: land(offered.id as VarId) }
     if (!o) { say('No one-step fix with colours a press can print. Open a colour’s card to move it, or space the values in Look inside → Shape.'); return }
     // Nothing to change (every value is the same, or as vivid as it gets): say so, and leave no empty step in Undo.
-    const same = o.id in VAR && o.pal.colors.length === colors.length && o.pal.colors.every((c, i) => makeSwatch(c, gamut).hex === colors[i]?.hex)
+    const same = !o.check && o.id in VAR && didNothing(o.id as VarId, o.pal.colors.map((c, i) => (fitPrint && !palette.locked[i] ? fitPrint(c) : c)), pal.colors, !!fitPrint)
     if (same && (o.id === 'fewer' || onPicture || !!inside || chips.includes(o.id as VarId))) { setPreview(null); say(nothingLeft(o.id as VarId, pal, palette.locked)); return }
     if (o.id === 'fewer') { tipDone('vary'); setCount(o.pal.colors.length, o.lesson, o.pal); return }
     // On a scene, a kept variation stays on as a chip, so the next drag keeps it (Picture and Look inside have no drag).
@@ -651,7 +651,7 @@ export function App() {
     tipDone('vary')
     const line = same ? nothingLeft(o.id as VarId, pal, palette.locked) : o.lesson
     say(id ? `${line} ${o.name} stays on for the next drag.` : line)
-  }, [say, fitPrint, palette.fromScene, palette.varied, palette.locked, pal, colors, gamut, chips, onPicture, inside, tipDone, setCount, waits, fixFor, land])
+  }, [say, fitPrint, palette.fromScene, palette.varied, palette.locked, pal, chips, onPicture, inside, tipDone, setCount, waits, fixFor, land])
 
   // ---- Space: a new scene from the source, or (on the Picture and inside) a new palette from the rule.
   // `first`: the rule was just picked or typed. A colour idea then starts from the hue on screen ("complementary" shows

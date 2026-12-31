@@ -1,7 +1,7 @@
 // Named variations that work on any palette (from a sky, a leaf, a photo or a generator). Each changes one idea and
 // keeps the others, so its name is its lesson: "Warmer" turns hues and keeps every value, so the picture still reads
 // the same in grey.
-import { cMax, valueOf, type Gamut, type Oklch } from '../engine'
+import { cMax, deltaEOK, oklchToOklab, valueOf, type Gamut, type Oklch } from '../engine'
 import { oneFewer } from './count'
 import type { Pal } from './types'
 
@@ -22,20 +22,38 @@ export const VAR: Record<VarId, { name: string; lesson: string }> = {
 /** What to say when a variation cannot change these colours any further: the lesson would claim something that did not happen. */
 export function nothingLeft(id: VarId, pal: Pal, locked: readonly boolean[] = []): string {
   if (pal.colors.length > 0 && pal.colors.every((_, i) => locked[i])) return 'Every colour is locked, so nothing changed. Unlock one in its card.'
+  if (id === 'fewer') return pal.colors.length > 2 ? 'The locked colours stay, so none can go.' : 'Two colours is the fewest a palette can have.'
+  if (locked.some(Boolean)) return 'The unlocked colours cannot go further this way, and the locked ones stay.'
+  if (pal.colors.every((c) => c.c < GREY) && (id === 'warmer' || id === 'cooler' || id === 'tint' || id === 'calmer')) return 'These are greys, so there is no hue to change.'
   switch (id) {
-    case 'contrast': return valueRange(pal) < SAME_VALUE ? 'These colours all have the same value, so there is nothing to spread. Look inside → Shape gives each its own.' : 'These values are as far apart as they go.'
+    case 'contrast': return valueRange(pal.colors) < SAME_VALUE ? 'These colours all have the same value, so there is nothing to spread. Look inside → Shape gives each its own.' : 'These values are as far apart as they go.'
     case 'bolder': return 'Already as vivid as these values allow.'
     case 'calmer': return 'There is hardly any chroma left to take away.'
     case 'lighter': return 'Already as light as they go.'
     case 'deeper': return 'Already as dark as they go.'
-    case 'fewer': return pal.colors.length > 2 ? 'The locked colours stay, so none can go.' : 'Two colours is the fewest a palette can have.'
     case 'accent': return 'One colour already stands out as far as it can.'
     case 'tint': case 'warmer': case 'cooler': return 'These hues have already turned that way.'
   }
 }
+/** The same palette, colour by colour, within `by` in OKLab. */
+export const sameLook = (a: readonly Oklch[], b: readonly Oklch[], by = 0.01): boolean => a.length === b.length && a.every((c, i) => deltaEOK(oklchToOklab(c), oklchToOklab(b[i]!)) < by)
+/**
+ * Whether a variation did what its name says. On screen, at its limit, it gives the same colours again. Fitting to a
+ * press (`press`) shifts every colour by a hair each time, so there a difference nobody can see counts as none, and
+ * Bolder counts only added chroma, More contrast only added range.
+ */
+export function didNothing(id: VarId, after: readonly Oklch[], before: readonly Oklch[], press = false): boolean {
+  if (after.length !== before.length) return false
+  if (!press) return sameLook(after, before, 0.0015)
+  if (id === 'bolder') return after.every((c, i) => c.c - before[i]!.c < 0.005)
+  if (id === 'contrast') return valueRange(after) - valueRange(before) < 0.5
+  return sameLook(after, before)
+}
+/** Below this chroma a colour is a grey here. */
+const GREY = 0.02
 /** Values closer than this read as one. */
 const SAME_VALUE = 2
-const valueRange = (pal: Pal) => { const v = pal.colors.map(valueOf); return Math.max(...v) - Math.min(...v) }
+const valueRange = (cs: readonly Oklch[]) => { const v = cs.map(valueOf); return Math.max(...v) - Math.min(...v) }
 
 const norm = (h: number) => ((h % 360) + 360) % 360
 const turn = (h: number, toward: number, by: number) => norm(h + ((((toward - h) % 360) + 540) % 360 - 180) * by)
@@ -87,7 +105,7 @@ export function offer(pal: Pal): VarId[] {
   if (!cs.length) return []
   const meanC = cs.reduce((a, p) => a + p.c, 0) / cs.length
   const v = cs.map(valueOf)
-  const range = valueRange(pal)
+  const range = valueRange(pal.colors)
   const warm = cs.reduce((a, p, i) => a + Math.cos(((p.h - 55) * Math.PI) / 180) * p.c * (pal.shares[i] ?? 0), 0) > 0
   const meanV = v.reduce((a, b) => a + b, 0) / v.length
   const picks = [

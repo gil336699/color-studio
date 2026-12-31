@@ -161,7 +161,7 @@ export const mount: MountMode = (host_el, host, first) => {
     picker.append(b)
   }
   // Phones: the picture comes first, so what it teaches, its presets and its tools fold away behind one button.
-  const btnMore = pill('More', 'What this pattern teaches, its presets, and pause, step, seed and clear')
+  const btnMore = pill('More', 'More for this pattern: its presets, and pause, step, seed and clear')
   btnMore.classList.add('g-more')
   btnMore.setAttribute('aria-expanded', 'false')
   btnMore.addEventListener('click', () => {

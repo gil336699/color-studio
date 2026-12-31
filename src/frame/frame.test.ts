@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { oklabToOklch, oklchToOklab, valueOf, type Oklch } from '../engine'
 import { mainColours } from './extract'
-import { nothingLeft, offer, vary, withValue, VAR, type VarId } from './variations'
+import { didNothing, nothingLeft, offer, sameLook, vary, withValue, VAR, type VarId } from './variations'
 import { makeByRule, RULES } from './rules'
 import { museumShares } from './generator'
 import type { Pal } from './types'
@@ -139,6 +139,26 @@ describe('a variation that cannot change anything', () => {
     expect(nothingLeft('contrast', flat)).toMatch(/same value/)
     expect(nothingLeft('contrast', { colors: [withValue(6, 30, 0.02), withValue(97, 30, 0.01)], shares: [0.5, 0.5] })).toMatch(/as far apart/)
     expect(nothingLeft('bolder', flat, [true, true, true, true, true])).toMatch(/locked/)
+    expect(nothingLeft('warmer', { colors: [20, 50, 80].map((v) => withValue(v, 0, 0)), shares: [0.3, 0.3, 0.4] })).toMatch(/greys/)
+    expect(nothingLeft('lighter', flat, [true, false, false, false, false])).toMatch(/locked ones stay/)
     expect(nothingLeft('fewer', flat, [true, true, true, true, false])).toMatch(/locked colours stay/)
   })
+})
+
+it('two versions of a palette look the same only when nobody could tell them apart', () => {
+  const a = [withValue(60, 30, 0.1), withValue(40, 200, 0.08)]
+  expect(sameLook(a, a.map((c) => ({ ...c, l: c.l + 0.003 })))).toBe(true)
+  expect(sameLook(a, [a[0]!, withValue(45, 200, 0.08)])).toBe(false)
+  expect(sameLook(a, a.slice(0, 1))).toBe(false)
+})
+
+it('knows when a variation did nothing, on screen and at the press', () => {
+  const a = [withValue(60, 300, 0.1)]
+  expect(didNothing('bolder', [withValue(62, 300, 0.1)], a, true)).toBe(true)
+  expect(didNothing('lighter', [withValue(63, 300, 0.1)], a, true)).toBe(false)
+  expect(didNothing('bolder', [withValue(60, 300, 0.12)], a, true)).toBe(false)
+  // Three colours close in value: More contrast moves them by little, but it moves them.
+  const near: Pal = { colors: [withValue(58, 95, 0.06), withValue(60, 165, 0.06), withValue(61, 315, 0.06)], shares: [0.3, 0.3, 0.4] }
+  expect(didNothing('contrast', vary(near, 'contrast').colors, near.colors)).toBe(false)
+  expect(didNothing('contrast', vary(near, 'contrast').colors, near.colors, true)).toBe(false)
 })
