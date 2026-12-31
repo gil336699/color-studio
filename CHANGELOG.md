@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.14.0 2026-12-31
+
+**Step back**: walk away from the screen, and see which of your colours melt together first.
+
+- **Walking is the control.** Open Help (?) and press Try it beside Step back, or type *far*. Pairs of your colours stand there as fine stripes. Walk away and look back: one by one, the stripes melt into plain colours.
+- **Come back and touch the pair that melted first.** The app shows the two values, and the greys they turn into. In fine detail the eye loses hue first, and light and dark last.
+- **Move them apart.** The two change in value and keep their hues. White stays white, a locked colour stays, and a check that passed keeps passing, or the app tells you first. Take these colours makes it your palette, and one Undo brings the old one back.
+- **No room to walk?** Make the stripes finer with the slider. No camera and no measuring.
+
+Fixes from the daily check:
+
+- **A variation that changes nothing says so.** Typing *contrast* on the colour wheel said "Values spread apart" when nothing had moved, and left an empty step in Undo. More contrast is no longer offered when every colour has the same value.
+- **Grow on a phone held sideways shows its pattern.** The controls covered most of it. More opens the rest of them.
+- **Grow's and Room's small text is easier to read** over dark and strong colours.
+- **Sliders:** the blue part now ends at the thumb in What stays, Mood flow and the CIE chart.
+- Flow lines no longer tells you to try two buttons that are gone.
+
 ## 0.13.0 2026-12-30
 
 **What stays**: your palette is taken away, and you put back what you remember.
