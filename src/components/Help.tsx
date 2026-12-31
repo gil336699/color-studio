@@ -26,9 +26,10 @@ const SHORTCUTS: [string, string][] = [
   ['Take it apart', 'In Your picture: its pixels sort, stack and fly to colour space. Space plays, ← → or 1 to 5 go to a stop, Esc closes'],
   ['Hum a palette', 'Here in Help, or type hum. A to K play it by hand, Esc closes'],
   ['What stays', 'Here in Help, or type memory. N puts back a colour, the arrows move it, ⇧ ↑ ↓ makes it more or less vivid, Delete takes it away, Esc closes'],
+  ['Step back', 'Here in Help, or type far. Tab goes from patch to patch, Enter picks one, Esc closes'],
   ['⌘V', 'Paste hex codes, a palette file, a Coolors link or a picture'],
   ['Esc', 'Close the card; in Look inside, leave an experiment, then Look inside'],
-  ['The browser’s Back', 'Close Look inside, Take it apart, Hum a palette, What stays, the shelf, Make or this help, one at a time; Forward opens it again'],
+  ['The browser’s Back', 'Close Look inside, Take it apart, Hum a palette, What stays, Step back, the shelf, Make or this help, one at a time; Forward opens it again'],
   ['?', 'This help'],
 ]
 
@@ -43,13 +44,14 @@ const INSIDE_KEYS: [string, string][] = [
   ['V', 'The next colour-vision simulation (green-blind, red-blind, blue-blind, then normal)'],
 ]
 
-export function HelpDialog(props: { version: string; onClose: () => void; mode?: { label: string; keys: readonly (readonly [string, string])[] } | null; onTipsAgain?: () => void; readAloud?: boolean; onReadAloud?: (on: boolean) => void; onHum?: () => void; onRecall?: () => void }) {
+export function HelpDialog(props: { version: string; onClose: () => void; mode?: { label: string; keys: readonly (readonly [string, string])[] } | null; onTipsAgain?: () => void; readAloud?: boolean; onReadAloud?: (on: boolean) => void; onHum?: () => void; onRecall?: () => void; onStepBack?: () => void }) {
   return (
     <Dialog title="Color Studio" wide onClose={props.onClose}>
       <p className="note" style={{ marginTop: 0 }}>Version {props.version}. Nature makes colour combinations by a few laws; drag one and keep the palette it makes. Every colour in the Sky, Leaf and Glow scenes is computed from light, not picked from a table. Look inside shows where the colours sit among all colours, in OKLab: a colour space built so that equal steps look about equal, with lightness up, hue around and chroma (colourfulness) out.</p>
       {props.onReadAloud ? <div className="help-read"><Switch label="Read to me" checked={!!props.readAloud} onChange={props.onReadAloud} tip="The browser's own voice reads the short lines and tips aloud. Nothing leaves this device." /></div> : null}
       {props.onHum ? <div className="help-other"><p><b>Hum a palette.</b> Make one with your eyes closed: high notes are light, long notes are wide.</p><button type="button" aria-label="Hum a palette" onClick={props.onHum}>Try it</button></div> : null}
       {props.onRecall ? <div className="help-other"><p><b>What stays.</b> Your palette is taken away. Put back what you remember, and that is your palette.</p><button type="button" aria-label="What stays" onClick={props.onRecall}>Try it</button></div> : null}
+      {props.onStepBack ? <div className="help-other"><p><b>Step back.</b> Walk away from the screen, and see which of your colours melt together first.</p><button type="button" aria-label="Step back" onClick={props.onStepBack}>Try it</button></div> : null}
       <h3 className="sec">Shortcuts</h3>
       <table className="keys"><tbody>{SHORTCUTS.map(([k, d]) => <tr key={k}><td>{d}</td><td>{k}</td></tr>)}</tbody></table>
       <h3 className="sec">In Look inside</h3>
@@ -67,6 +69,7 @@ export function HelpDialog(props: { version: string; onClose: () => void; mode?:
         <tr><td>Your picture</td><td>The picture’s main colours are found by grouping its pixels in OKLab, then paired with your palette by value: its darkest colour becomes your darkest. Each spot takes its new hue from the main colours near it, and its value from one rising curve, so whatever was lighter stays lighter. Keep light and dark leaves the curve out: only hue and chroma change. It pairs by value only, so it does not know skin from sky. The picture stays on this device.</td></tr>
         <tr><td>Take it apart</td><td>About 107,000 pixels are picked evenly from your picture (all of them from a small one). Every dot keeps its own colour and stays to the end. The app chose the groups: up to six main colours, plus small vivid ones that averaging would hide. Another number of groups would give other shares. In Relate, light is up, hue goes round and vivid colours stand outside. Sideways is drawn twice as wide as up and down, so quiet pictures are not a thin stick. Pixels of one colour share one place, so they pack into a ball: a bigger ball means more pixels. The ring is OKLCH’s; other wheels put other colours opposite. Each pixel is measured alone, but your eye sees colours beside each other, and a colour can look different there.</td></tr>
         <tr><td>What stays</td><td>An exact colour is hard to keep in mind: when Josef Albers asked his students for the red of Coca-Cola, they chose many different reds. In lab tests, a remembered colour drifts toward the best example of its kind, so a teal may come back bluer or greener (Bae and others, 2015). Here that drift is the point: what you forget is gone, and what comes back is yours. The app pairs your colours with the old ones by distance in OKLab, with hue and vividness counting double, all of them together. One that is far from every old colour counts as new. It shows true colours even when you look in grey or as a colour-blind eye.</td></tr>
+        <tr><td>Step back</td><td>The eye sees fine stripes of two hues only up to about 11 or 12 pairs in one degree of view (Mullen, 1985); stripes of light and dark hold when they are much finer. So as you walk away, colours of the same value melt first. How far depends on your screen, your eyes and the light, so the app does not name a distance. Finer stripes near you do the same as wide ones far away. Move them apart changes only the value of the two, to at least 14 apart, and as much of their chroma as the new value has room for.</td></tr>
         <tr><td>Seeing</td><td>Spectra become colours through the CIE 1931 standard observer (Wyman, Sloan and Shirley’s fit: within 1.5 % of the tables, but short in the deep red, so glows below about 1,500 K come out a little less red). Surfaces are lit by daylight, approximated as a 6500 K glow, and seen by an eye adapted to it. In the Sky, bright light is brought to screen range with the Khronos PBR Neutral tone map (with less desaturation than its default, 0.05 instead of 0.15, so a bright midday sky stays blue); Glow uses a curve that keeps hue.</td></tr>
       </tbody></table>
       <h3 className="sec">The animals in Skin</h3>

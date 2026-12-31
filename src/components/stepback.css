@@ -1,0 +1,26 @@
+/* Step back. The bar, the panel and the buttons are Take it apart's and Hum a palette's; here are the striped patches. */
+.far-stage { position: absolute; display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+.far-stage.n1 { grid-template-columns: minmax(0, 1fr); }
+.far-duo { position: relative; min-height: 0; padding: 0; overflow: hidden; border-radius: 18px; background: none; }
+.far-duo:hover:not(:disabled) { background: none; }
+/* No press animation: a stripe that moves by part of a dot is blurred. */
+.far .far-duo, .far .far-duo:active:not(:disabled) { transform: none; transition: none; }
+.far-duo canvas { position: absolute; left: 0; width: 100%; image-rendering: pixelated; pointer-events: none; }
+.far-duo[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--ink); }
+/* The pair that moved: a mark that can be seen from across the room. */
+.far-duo.parted:not([aria-pressed="true"]) { box-shadow: 0 0 0 3px var(--paper), 0 0 0 7px var(--tint); }
+.far .apart-say { min-height: 42px; display: grid; align-content: center; }
+.far-mid { display: grid; gap: 8px; align-content: center; min-height: max(var(--target), 42px); }
+.far-mid .hum-note { margin: 0; }
+.far-proof { display: flex; justify-content: center; align-items: center; gap: 12px; }
+.far-proof b { white-space: nowrap; font: 500 12px var(--font); color: var(--label-2); }
+.far-proof span { display: flex; width: 116px; height: 32px; overflow: hidden; border-radius: 10px; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .14); }
+.far-proof i { flex: 1; }
+/* It takes the focus when Step back opens, so no patch looks chosen; it is no control, so it has no ring. */
+.far .far-stage:focus-visible { outline: none; box-shadow: none; }
+.far-fine { display: flex; justify-content: center; min-height: max(var(--target), 42px); }
+.far-fine label { display: flex; align-items: center; gap: 10px; flex: 0 1 460px; min-width: 0; font-size: 13px; color: var(--label-2); white-space: nowrap; }
+.far-fine input { flex: 1; min-width: 60px; height: max(var(--target), 24px); }
+@media (orientation: portrait) { .far-stage { grid-template-columns: repeat(2, minmax(0, 1fr)); } .far-stage:is(.n1, .n3) { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .far .apart-say { min-height: 63px; } .far-fine label { white-space: normal; line-height: 1.3; } .far-fine label span { flex: 0 1 130px; } .far-fine input { flex: 1 1 0; } }
+@media (max-height: 500px) { .far-fine label { white-space: normal; line-height: 1.3; } .far .hum-row + .hum-row, .far .far-fine + .hum-row { margin-top: -2px; } .far-stage { gap: 10px; } .far-proof span { height: 24px; } }
