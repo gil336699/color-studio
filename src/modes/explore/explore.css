@@ -132,6 +132,7 @@
 /* A short stage (a phone with the sheet open) keeps only the solid and the dock; so does a phone with Look open. */
 .mode-explore .x-cramped .x-card, .mode-explore .x-cramped .x-rail, .mode-explore .x-cramped .x-note { display: none; }
 @media (max-width: 640px) { .mode-explore:has(.x-pop:not([hidden])) .x-card, .mode-explore:has(.x-pop:not([hidden])) .x-rail { display: none; } }
+.mode-explore .x-note.x-short:not(:hover, :focus-visible) p:not(.x-tip-line) { display: none; }
 .mode-explore .x-note.quiet p { display: none; }
 .mode-explore .x-note.quiet h3 { margin: 0; }
 .mode-explore .x-note.quiet { padding: 8px 14px; opacity: .85; cursor: default; }

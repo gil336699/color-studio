@@ -11,6 +11,7 @@ import {
 import { ExportDialog, type Format } from './components/ExportDialog'
 import { Tip, type TipSpec } from './components/Tip'
 import { insetsFor, safeArea } from './lib/insets'
+import { readSave, writeSave } from './lib/autosave'
 import type { YourPicture } from './components/YourPicture'
 import type { Apart } from './components/Apart'
 import type { Hum } from './components/Hum'
@@ -63,7 +64,6 @@ import { LeafSource } from './sources/leaf'
 import { GlowSource } from './sources/glow'
 import { PictureSource } from './sources/picture'
 
-const SAVE_KEY = 'color-studio/state/v1'
 const SHELF_VIEW_KEY = 'color-studio/shelf-view/v1'
 const VISION_CYCLE: Vision[] = ['normal', 'deutan', 'protan', 'tritan']
 const SOURCE_IDS = ['sky', 'leaf', 'glow', 'picture'] as const
@@ -136,12 +136,16 @@ function SeeingFilters() {
 }
 
 
+/** A shared link that cannot be read. */
+const NO_PALETTE = 'This link holds no palette Color Studio can read. Nothing was changed.'
+/** A part of the app that did not arrive: no connection, or a new version went live while this tab was open. Only a reload helps then. */
+const NOT_LOADED = 'could not load. Check the connection, then reload the page.'
+
 interface Saved { state: StudioState; source: number; rule: RuleId; path: Station[] | null; seen: boolean; older?: boolean }
 /** The autosaved palette, its scene, the source on screen and the Picture rule, if there is a good save. */
-function saved(): Saved | null {
+const saved = (): Saved | null => readSave(fromSave)
+function fromSave(raw: string): Saved | null {
   try {
-    const raw = localStorage.getItem(SAVE_KEY)
-    if (!raw) return null
     const j = JSON.parse(raw) as { doc: unknown; curves?: unknown; mode?: unknown; scene?: unknown; fromScene?: unknown; counted?: unknown; source?: unknown; rule?: unknown; path?: unknown; seen?: unknown }
     const p = parsePalette(JSON.stringify(j.doc))
     if (!p.ok) return null
@@ -167,6 +171,8 @@ function boot(): Boot {
   try {
     const link = typeof location !== 'undefined' ? parseShare(location.hash) : null
     const f = link ? fitDoc(link, 'This link') : null
+    // A link cut short on its way here: say so, and open as usual.
+    if (!link && /[#&]p=/.test(location.hash)) return before ? { ...before, opened: NO_PALETTE } : { state: initialState(), source: 0, rule: 'natural', path: null, seen: false, opened: NO_PALETTE, fresh: true }
     if (f && !f.ok) return before ? { ...before, opened: f.error } : { state: initialState(), source: 0, rule: 'natural', path: null, seen: false, opened: f.error }
     if (f?.ok) {
       const shared = f.doc
@@ -761,7 +767,7 @@ export function App() {
       setCard(null); setWhisper(null); setMore(false); setHelp(false); setNowCard(null); setPreview(null)
       setHumming(true)
       if (!insideRef.current) stage.current?.sleep(true)
-    }, () => status('This could not load. Check the connection and try again.'))
+    }, () => status(`This ${NOT_LOADED}`))
   }, [status])
   /** What stays: the palette goes, and is put back from memory. */
   const openRecall = useCallback(() => {
@@ -770,7 +776,7 @@ export function App() {
       setCard(null); setWhisper(null); setMore(false); setHelp(false); setNowCard(null); setPreview(null)
       setRecalling(true)
       if (!insideRef.current) stage.current?.sleep(true)
-    }, () => status('This could not load. Check the connection and try again.'))
+    }, () => status(`This ${NOT_LOADED}`))
   }, [status])
   /** Step back: which colours melt together from far away. */
   const openStepBack = useCallback(() => {
@@ -779,7 +785,7 @@ export function App() {
       setCard(null); setWhisper(null); setMore(false); setHelp(false); setNowCard(null); setPreview(null)
       setStepping(true)
       if (!insideRef.current) stage.current?.sleep(true)
-    }, () => status('This could not load. Check the connection and try again.'))
+    }, () => status(`This ${NOT_LOADED}`))
   }, [status])
   /** Go to the scene that knows this word, and say the plain line instead of the scene's own. */
   const landOn = useCallback((cw: ChildWord): boolean => {
@@ -981,7 +987,7 @@ export function App() {
       setYours({ file })
       tipDone('yours')
       say(file ? `${shortName(file.name)}, in your palette’s colours: press and hold it to see it as it was. It stays on this device.` : 'Your palette, on a real picture: press and hold it to see it as it was. Change the colours and it follows.')
-    }, () => status('Your picture could not load. Check the connection and try again.'))
+    }, () => status(`Your picture ${NOT_LOADED}`))
   }, [say, status, tipDone, wakeScene])
   /** Take it apart: Your picture's own pixels, sorted. The scene sleeps meanwhile, as under Look inside. */
   const openApart = useCallback(() => {
@@ -990,7 +996,7 @@ export function App() {
       setCard(null); setWhisper(null); setMore(false)
       setApart(true)
       stage.current?.sleep(true)
-    }, () => status('Take it apart could not load. Check the connection and try again.'))
+    }, () => status(`Take it apart ${NOT_LOADED}`))
   }, [status])
   const closeApart = useCallback(() => { setApart(false); wakeScene() }, [wakeScene])
   /** Closes it. A scene it put to sleep wakes; under Look inside the scene sleeps on. */
@@ -1055,7 +1061,7 @@ export function App() {
       if (!hash) return
       history.replaceState(null, '', location.pathname + location.search)
       if (first) return
-      if (!openLink(hash)) status('This link holds no palette Color Studio can read. Nothing was changed.')
+      if (!openLink(hash)) status(NO_PALETTE)
     }
     open(true)
     const onHash = () => open(false)
@@ -1083,17 +1089,21 @@ export function App() {
   }, [loadText, openFile])
 
   // Autosave, so a reload keeps the palette, its scene, the source and the rule.
+  const toldUnkept = useRef(false)
+  const changed = s.past.length > start.state.past.length
   useEffect(() => {
     const t = setTimeout(() => {
-      try {
-        localStorage.setItem(SAVE_KEY, JSON.stringify({
-          doc: toDoc(colors, { name: titleOf(palette.name), gamut, recipe: palette.recipe, locked: palette.locked, ...(palette.shares ? { shares: palette.shares } : {}) }),
-          curves: curvesOut(palette), mode, scene: palette.scene ?? null, fromScene: !!palette.fromScene, counted: !!palette.counted, source: SOURCE_IDS[sourceIndex], rule, path: padPath, seen, version: 3,
-        }))
-      } catch { /* storage full or blocked */ }
+      const where = writeSave(JSON.stringify({
+        doc: toDoc(colors, { name: titleOf(palette.name), gamut, recipe: palette.recipe, locked: palette.locked, ...(palette.shares ? { shares: palette.shares } : {}) }),
+        curves: curvesOut(palette), mode, scene: palette.scene ?? null, fromScene: !!palette.fromScene, counted: !!palette.counted, source: SOURCE_IDS[sourceIndex], rule, path: padPath, seen, version: 3,
+      }))
+      // Said once, and only when there is something of the person's own to lose.
+      if (where === 'kept' || !changed || toldUnkept.current) return
+      toldUnkept.current = true
+      status(`This browser could not store your palette, so it goes when you ${where === 'tab' ? 'close this tab' : 'reload or close the page'}. Make can save it as a palette file.`)
     }, 300)
     return () => clearTimeout(t)
-  }, [colors, palette, gamut, mode, sourceIndex, rule, padPath, seen])
+  }, [colors, palette, gamut, mode, sourceIndex, rule, padPath, seen, changed, status])
 
   /** `focus`: where the keyboard goes next, instead of the colour that was selected. */
   const closeInside = useCallback((focus?: 'ask') => {

@@ -1,7 +1,6 @@
 // If something breaks while drawing, show what happened and a way out, instead of a blank page.
 import { Component, type ErrorInfo, type ReactNode } from 'react'
-
-const SAVE_KEY = 'color-studio/state/v1'
+import { clearSave } from '../lib/autosave'
 
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   override state: { error: Error | null } = { error: null }
@@ -17,7 +16,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
   override render() {
     if (!this.state.error) return this.props.children
     const fresh = () => {
-      try { localStorage.removeItem(SAVE_KEY) } catch { /* private mode */ }
+      clearSave()
       location.hash = ''
       location.reload()
     }

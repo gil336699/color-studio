@@ -495,6 +495,8 @@ export const mount: MountMode = (root, host, state0) => {
       if (k === 'level' && was !== 'map') { const p = camera.position.clone(); glideTo(new THREE.Vector3(p.x, Math.hypot(p.x, p.z) * 0.95, p.z)) }
     }
     card.hidden = k === 'off' || k === 'map'
+    // The map is as wide as the stage: its note keeps to the line about the map, so no blue at the map's left edge lies under it.
+    note.classList.toggle('x-short', k === 'map')
     updateKnife(true)
     showModel()
   }
@@ -972,10 +974,15 @@ export const mount: MountMode = (root, host, state0) => {
     root.style.setProperty('--x-side', `${ins.side ?? 0}px`)
     root.style.setProperty('--x-gap', S.dark ? 'rgb(51, 51, 51)' : 'rgb(230, 230, 230)')
   }
+  /** The map spans the stage, so it starts below the note's short form, where the stage is wide enough for a note (explore.css).
+   *  Not measured: the note may be stepped aside at this moment, and it is lower once it has gone quiet. */
+  const underNote = () => (isMap() && !S.insets.side && innerWidth > 900 && !cramped() ? 84 : 0)
+  /** Too short for everything: the note, the card and the rail step aside. */
+  const cramped = () => root.clientHeight - S.insets.top - S.insets.bottom < 340
   /** The map is as wide as the stage lets it be, and never taller than the free height. */
   function mapDistance(): number {
     const w = root.clientWidth || innerWidth, h = root.clientHeight || innerHeight, ins = S.insets, tan = Math.tan((camera.fov * Math.PI) / 360) * 2
-    const freeW = Math.max(120, w - ins.left - ins.right - (ins.side ?? 0) - 24), freeH = Math.max(100, h - ins.top - (ins.side ? 90 : ins.bottom + dock.offsetHeight + 24))
+    const freeW = Math.max(120, w - ins.left - ins.right - (ins.side ?? 0) - 24), freeH = Math.max(100, h - ins.top - underNote() - (ins.side ? 90 : ins.bottom + dock.offsetHeight + 24))
     return Math.min(controls.maxDistance, Math.max((2 * Math.PI * WIDE * 1.04 * h) / (tan * freeW), (2.15 * h) / (tan * freeH)) + 0.5)
   }
   function solidDistance(): number {
@@ -999,7 +1006,7 @@ export const mount: MountMode = (root, host, state0) => {
     resized = true
     // Keep the solid centred in the space the panels leave free.
     const drawerW = !drawer.hidden && w > 900 ? 448 : 0
-    const ox = (ins.left - ins.right - drawerW) / 2, oy = (ins.top - ins.bottom - under) / 2
+    const ox = (ins.left - ins.right - drawerW) / 2, oy = (ins.top + underNote() - ins.bottom - under) / 2
     camera.setViewOffset(w, h, -ox, -oy, w, h)
     camera.updateProjectionMatrix()
   }
@@ -1023,7 +1030,7 @@ export const mount: MountMode = (root, host, state0) => {
   function fitPanels() {
     if (!alive) return
     root.style.setProperty('--x-dock-h', `${dock.offsetHeight}px`)
-    root.classList.toggle('x-cramped', root.clientHeight - S.insets.top - S.insets.bottom < 340)
+    root.classList.toggle('x-cramped', cramped())
     // When the dock (centred on the free stage) reaches over the slice card, the card narrows to clear it; if that
     // would leave it too small, it rises above the dock instead.
     const wide = innerWidth > 640
