@@ -1,0 +1,17 @@
+/* Bring a thing. The bar, the panel and the buttons are Take it apart's and Hum a palette's; here is the map of colours
+   that the thing slides over, and the ring that marks the place. */
+.thing-stage { position: absolute; overflow: hidden; border-radius: 22px; background: #fff; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; box-shadow: 0 0 0 .5px var(--well-strong); }
+.thing-stage.find { touch-action: none; cursor: crosshair; }
+.thing-stage canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
+.thing-stage .hum-axis.top { top: 8px; left: 8px; }
+.thing-stage .hum-axis.thing-right { left: auto; right: 8px; bottom: 8px; }
+/* Open in the middle, so the place itself can be seen. */
+.thing-ring { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; pointer-events: none; box-shadow: inset 0 0 0 2.5px #fff, 0 0 0 1.5px rgba(0, 0, 0, .75), inset 0 0 0 4px rgba(0, 0, 0, .55); }
+.thing .apart-say { min-height: 42px; display: grid; align-content: center; }
+.thing-found { display: flex; justify-content: center; gap: 3px; }
+.thing-found i { width: 34px; height: 26px; border-radius: 8px; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .14); }
+.thing-found i:first-child { border-radius: 13px 8px 8px 13px; }
+.thing-found i:last-child { border-radius: 8px 13px 13px 8px; }
+.thing-back { padding: 0 16px; }
+@media (max-width: 640px) { .thing .apart-say { min-height: 63px; } .thing-found i { flex: 0 1 34px; width: auto; } }
+@media (max-height: 500px) { .thing-found i { flex: 0 1 30px; width: auto; height: 20px; } .thing .hum-note { font-size: 12px; } }
