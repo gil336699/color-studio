@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.15.0 2027-01-01
+
+**Bring a thing**: the thing in your hand is the pointer.
+
+- **Hold a lemon, a cup or your sleeve in front of the screen and slide it over the colours.** Open Help (?) and press Try it beside Bring a thing, or type *thing*. Put the ring on the colour that hides its edge best. Three places, each closer than the last, and the whole picture is its colour.
+- **Your eye does the measuring.** No camera, no sensor, nothing to allow. The match holds for the light you are in, so it is an estimate.
+- **One thing starts a palette, several are one.** Build a palette around it locks its colour and grows the rest. Another thing adds the next one, and Take these colours makes your things the palette. A locked colour stays, and one Undo brings the old palette back.
+- In Help, the ways to make a palette without a scene now stand in one short list.
+
+Fixes from the daily check:
+
+- **Two tabs no longer mix their palettes.** With Color Studio open in two tabs, a reload could give you the other tab's palette. Each tab now brings back its own, and a new tab starts from the last one.
+- **The unrolled Map shows all your colours.** On a computer, the note at the top left covered light blues. It is shorter now, and the map starts below it.
+- **The app says when something is wrong:** when the browser is full and cannot keep your palette, when a shared link is damaged, and when a part of the app needs a reload because a new version came out.
+
 ## 0.14.0 2026-12-31
 
 **Step back**: walk away from the screen, and see which of your colours melt together first.
